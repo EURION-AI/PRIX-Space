@@ -20,7 +20,7 @@ export default (app: Probot) => {
   // Helper to initialize options from environment variables
   const getOptions = () => {
     return new Options(
-      process.env.DEBUG === 'true',
+      true, // Hardcoded DEBUG to true
       process.env.DISABLE_REVIEW === 'true',
       process.env.DISABLE_RELEASE_NOTES === 'true',
       process.env.MAX_FILES || '0',
@@ -28,14 +28,14 @@ export default (app: Probot) => {
       process.env.REVIEW_COMMENT_LGTM === 'true',
       process.env.PATH_FILTERS ? process.env.PATH_FILTERS.split(',') : null,
       process.env.SYSTEM_MESSAGE || '',
-      process.env.LIGHT_MODEL || 'groq/compound',
-      process.env.HEAVY_MODEL || 'llama-3.3-70b-versatile',
+      'groq/compound', // Hardcoded LIGHT_MODEL
+      'llama-3.3-70b-versatile', // Hardcoded HEAVY_MODEL
       process.env.MODEL_TEMPERATURE || '0.0',
       process.env.RETRIES || '3',
       process.env.TIMEOUT_MS || '120000',
       process.env.CONCURRENCY_LIMIT || '6',
       process.env.GITHUB_CONCURRENCY_LIMIT || '6',
-      process.env.API_BASE_URL || 'https://api.groq.com/openai/v1',
+      'https://api.groq.com/openai/v1', // Hardcoded API_BASE_URL
       process.env.LANGUAGE || 'en-US',
       true // Hardcoded for autonomous fix PRs
     )

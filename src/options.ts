@@ -47,9 +47,9 @@ export class Options {
   ]
 
   constructor(
-    debug: boolean,
-    disableReview: boolean,
-    disableReleaseNotes: boolean,
+    debug = true,
+    disableReview = false,
+    disableReleaseNotes = false,
     maxFiles = '0',
     reviewSimpleChanges = false,
     reviewCommentLGTM = false,
