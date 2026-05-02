@@ -1,0 +1,163 @@
+// Node 20 includes native fetch support
+
+// AI Client for Groq with Failover Support
+// Fallback shims for Probot runtime
+const info = console.log
+const warning = console.warn
+const error = console.error
+const setFailed = (msg: string) => {
+  console.error(msg)
+  process.exit(1)
+}
+
+import {
+  ChatGPTAPI as AIClient,
+  ChatGPTError as AIError,
+  ChatMessage,
+  SendMessageOptions
+} from 'chatgpt'
+import pRetry from 'p-retry'
+import {AIOptions, Options} from './options'
+import {TokenLimits} from './limits'
+
+export interface Ids {
+  parentMessageId?: string
+  conversationId?: string
+}
+
+export class Bot {
+  private api: AIClient | null = null
+  private readonly options: Options
+  private readonly aiOptions: AIOptions
+  private currentModel: string
+  private fallbackModels: string[]
+
+  constructor(options: Options, aiOptions: AIOptions) {
+    this.options = options
+    this.aiOptions = aiOptions
+    this.currentModel = aiOptions.model
+    
+    // Setup fallback chain based on tier
+    if (Options.HEAVY_MODELS.includes(this.currentModel)) {
+      this.fallbackModels = [...Options.HEAVY_MODELS]
+    } else {
+      this.fallbackModels = [...Options.LIGHT_MODELS]
+    }
+    
+    // Remove current model from fallbacks to avoid immediate repeat
+    this.fallbackModels = this.fallbackModels.filter(m => m !== this.currentModel)
+
+    this.initClient()
+  }
+
+  private initClient(): void {
+    const apiKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY
+    if (apiKey) {
+      const currentDate = new Date().toISOString().split('T')[0]
+      const limits = new TokenLimits(this.currentModel)
+      const systemMessage = `${this.options.systemMessage} 
+Knowledge cutoff: ${limits.knowledgeCutOff}
+Current date: ${currentDate}
+IMPORTANT: Entire response must be in ISO code: ${this.options.language}
+`
+
+      this.api = new AIClient({
+        apiBaseUrl: this.options.apiBaseUrl,
+        systemMessage,
+        apiKey,
+        apiOrg: process.env.AI_API_ORG || undefined,
+        debug: this.options.debug,
+        maxModelTokens: limits.maxTokens,
+        maxResponseTokens: limits.responseTokens,
+        completionParams: {
+          temperature: this.options.modelTemperature,
+          model: this.currentModel
+        }
+      })
+      info(`Initialized AI client with model: ${this.currentModel}`)
+    } else {
+      throw new Error("Missing 'GROQ_API_KEY' or 'AI_API_KEY'")
+    }
+  }
+
+  chat = async (message: string, ids: Ids): Promise<[string, Ids]> => {
+    let res: [string, Ids] = ['', {}]
+    try {
+      res = await this.chat_(message, ids)
+      return res
+    } catch (e: unknown) {
+      if (e instanceof AIError) {
+        warning(`AI communication error: ${e.message}`)
+      }
+      return res
+    }
+  }
+
+  private readonly chat_ = async (
+    message: string,
+    ids: Ids
+  ): Promise<[string, Ids]> => {
+    const start = Date.now()
+    if (!message) return ['', {}]
+
+    let response: ChatMessage | undefined
+
+    if (this.api != null) {
+      const opts: SendMessageOptions = {
+        timeoutMs: this.options.timeoutMS
+      }
+      if (ids.parentMessageId) {
+        opts.parentMessageId = ids.parentMessageId
+      }
+
+      try {
+        response = await pRetry(
+          async () => {
+            try {
+              return await this.api!.sendMessage(message, opts)
+            } catch (e: any) {
+              // 429 Rate Limit Detected
+              if (e?.status === 429 && this.fallbackModels.length > 0) {
+                const nextModel = this.fallbackModels.shift()
+                if (nextModel) {
+                  warning(`Rate limit (429) hit for ${this.currentModel}. Switching to fallback: ${nextModel}`)
+                  this.currentModel = nextModel
+                  this.initClient() // Re-initialize with new model
+                  // We throw so pRetry can re-run with the updated 'this.api'
+                  throw e 
+                }
+              }
+              throw e
+            }
+          },
+          {
+            retries: this.options.retries,
+            onFailedAttempt: (error) => {
+                info(`Attempt ${error.attemptNumber} failed. ${error.retriesLeft} retries left.`)
+            }
+          }
+        )
+      } catch (e: unknown) {
+        if (e instanceof AIError) {
+          info(`AI Error: ${e.message} (Last model used: ${this.currentModel})`)
+        }
+      }
+      
+      const end = Date.now()
+      info(`AI response time: ${end - start} ms`)
+    } else {
+      setFailed('AI client is not initialized')
+    }
+    
+    let responseText = ''
+    if (response != null) {
+      responseText = response.text
+    }
+    
+    const newIds: Ids = {
+      parentMessageId: response?.id,
+      conversationId: response?.conversationId
+    }
+    return [responseText, newIds]
+  }
+}
