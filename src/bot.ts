@@ -116,11 +116,12 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
             try {
               return await this.api!.sendMessage(message, opts)
             } catch (e: any) {
-              // 429 Rate Limit Detected
-              if (e?.status === 429 && this.fallbackModels.length > 0) {
+              // 429 Rate Limit or 413 Payload Too Large Detected
+              if ((e?.status === 429 || e?.status === 413) && this.fallbackModels.length > 0) {
                 const nextModel = this.fallbackModels.shift()
                 if (nextModel) {
-                  warning(`Rate limit (429) hit for ${this.currentModel}. Switching to fallback: ${nextModel}`)
+                  const errorType = e?.status === 429 ? 'Rate limit' : 'Payload size'
+                  warning(`${errorType} hit for ${this.currentModel}. Switching to fallback: ${nextModel}`)
                   this.currentModel = nextModel
                   this.initClient() // Re-initialize with new model
                   // We throw so pRetry can re-run with the updated 'this.api'
