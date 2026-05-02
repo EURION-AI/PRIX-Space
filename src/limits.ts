@@ -4,7 +4,7 @@ export class TokenLimits {
   responseTokens: number
   knowledgeCutOff: string
 
-  constructor(model = 'llama-3.1-8b-instant') {
+  constructor(model = 'groq/compound') {
     this.knowledgeCutOff = '2023-12-01'
     
     // Default for modern large context models

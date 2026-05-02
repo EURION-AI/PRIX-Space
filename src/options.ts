@@ -55,7 +55,7 @@ export class Options {
     reviewCommentLGTM = false,
     pathFilters: string[] | null = null,
     systemMessage = '',
-    lightModel = 'llama-3.1-8b-instant',
+    lightModel = 'groq/compound',
     heavyModel = 'llama-3.3-70b-versatile',
     modelTemperature = '0.0',
     retries = '3',
@@ -169,7 +169,7 @@ export class AIOptions {
   model: string
   tokenLimits: TokenLimits
 
-  constructor(model = 'llama-3.1-8b-instant', tokenLimits: TokenLimits | null = null) {
+  constructor(model = 'groq/compound', tokenLimits: TokenLimits | null = null) {
     this.model = model
     if (tokenLimits != null) {
       this.tokenLimits = tokenLimits

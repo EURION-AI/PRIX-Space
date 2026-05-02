@@ -28,7 +28,7 @@ export default (app: Probot) => {
       process.env.REVIEW_COMMENT_LGTM === 'true',
       process.env.PATH_FILTERS ? process.env.PATH_FILTERS.split(',') : null,
       process.env.SYSTEM_MESSAGE || '',
-      process.env.LIGHT_MODEL || 'llama-3.1-8b-instant',
+      process.env.LIGHT_MODEL || 'groq/compound',
       process.env.HEAVY_MODEL || 'llama-3.3-70b-versatile',
       process.env.MODEL_TEMPERATURE || '0.0',
       process.env.RETRIES || '3',
