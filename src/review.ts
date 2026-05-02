@@ -12,7 +12,7 @@ let info = console.log
 let warning = console.warn
 
 import pLimit from 'p-limit'
-import {Bot} from './bot'
+import {Bot, Ids} from './bot'
 import {
   Commenter,
   COMMENT_REPLY_TAG,
@@ -1817,7 +1817,7 @@ const getFileContext = (
       const ext = filename.split('.').pop()
       if (ext === 'ts' || ext === 'js' || ext === 'tsx' || ext === 'jsx') {
         const sourceFile = project.getSourceFile(filename) || project.createSourceFile(filename, fileContent, {overwrite: true})
-        const node = sourceFile.getDescendantAtPos(sourceFile.getPositionOfLineAndColumn(start, 1))
+        const node = sourceFile.getDescendantAtPos(sourceFile.getOffsetAtLineAndColumn(start, 1))
         if (node) {
           const parent = node.getFirstAncestor(a => 
             a.getKind() === SyntaxKind.FunctionDeclaration || 
