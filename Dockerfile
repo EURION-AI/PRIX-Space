@@ -22,7 +22,7 @@ COPY . .
 
 # Compile TypeScript and then prune devDependencies
 RUN npm run build && \
-    npm prune --production
+    npm prune --omit=dev
 
 # Stage 2: Production Runtime (Final)
 FROM node:20-slim
