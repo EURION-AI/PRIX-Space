@@ -862,7 +862,9 @@ ${
           )
           reviewsFailed.push(`${filename} (${e as string})`)
         }
+      }
     }
+
 
     const reviewPromises = []
     for (const [filename, fileContent, , patches] of filesAndChangesReview) {
