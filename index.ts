@@ -9,6 +9,7 @@ import {setOctokit} from './src/octokit'
 import {checkoutRepo} from './src/checkout'
 import {rmSync} from 'fs'
 import {join} from 'path'
+import {tmpdir} from 'os'
 
 /**
  * PRIX (AI PR Reviewer and Auditor)
@@ -59,7 +60,7 @@ export default (app: Probot) => {
         const prompts = new Prompts()
 
         // Create a unique temporary directory for this audit
-        const tempDir = join(process.cwd(), `tmp_${payload.pull_request.id}_${Date.now()}`)
+        const tempDir = join(tmpdir(), `prix_audit_${payload.pull_request.id}_${Date.now()}`)
 
         // Create a safe, isolated execution context
         await als.run({

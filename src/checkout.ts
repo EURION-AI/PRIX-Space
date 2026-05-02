@@ -12,7 +12,10 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   if (!ctx) throw new Error('No context available for checkout')
 
   const {owner, repo} = ctx.repo
-  const installationId = ctx.probotContext.payload.installation.id
+  const installationId = ctx.probotContext.payload.installation?.id
+  if (!installationId) {
+    throw new Error('Installation ID missing from payload. Ensure the app is correctly installed on the repository.')
+  }
   
   // We need an installation token for cloning
   // Probot context provides this through 'context.octokit' if needed,
