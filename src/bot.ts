@@ -160,7 +160,8 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
                   warning(`${errorType} hit for ${this.currentModel}. Switching to fallback: ${nextModel}`)
                   this.currentModel = nextModel
                   this.initClient() // Re-initialize with new model
-                  // We throw so pRetry can re-run with the updated 'this.api'
+                  // A5 Fix: clear conversation chain — new client has no message history
+                  delete opts.parentMessageId
                   throw e 
                 }
               }

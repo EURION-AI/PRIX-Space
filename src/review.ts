@@ -1,6 +1,10 @@
 import {prixExec} from './utils'
 import {Project, SyntaxKind} from 'ts-morph'
 import * as fs from 'fs'
+import * as path from 'path'
+
+// Escape special regex characters in a string for safe interpolation into regex/shell
+const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // Removed @actions imports for Probot migration
 let error = console.error
@@ -466,17 +470,16 @@ ${
   ) as Array<[string, string, boolean]>
 
   if (summaries.length > 0) {
-    const batchSize = 10
-    // join summaries into one in the batches of batchSize
-    // and ask the bot to summarize the summaries
-    for (let i = 0; i < summaries.length; i += batchSize) {
-      const summariesBatch = summaries.slice(i, i + batchSize)
-      for (const [filename, summary] of summariesBatch) {
-        inputs.rawSummary += `---
-${filename}: ${summary}
-`
+    // A3 Fix: Token-aware summary batching instead of hardcoded batch of 10
+    const maxBatchTokens = options.heavyTokenLimits.requestTokens - 2000
+    let currentBatchSummaries: Array<[string, string]> = []
+    let currentBatchTokenCount = 0
+
+    const flushSummaryBatch = async () => {
+      if (currentBatchSummaries.length === 0) return
+      for (const [filename, summary] of currentBatchSummaries) {
+        inputs.rawSummary += `---\n${filename}: ${summary}\n`
       }
-      // ask AI to summarize the summaries
       const [summarizeResp] = await heavyBot.chat(
         prompts.renderSummarizeChangesets(inputs),
         {}
@@ -486,7 +489,19 @@ ${filename}: ${summary}
       } else {
         inputs.rawSummary = summarizeResp
       }
+      currentBatchSummaries = []
+      currentBatchTokenCount = 0
     }
+
+    for (const [filename, summary] of summaries) {
+      const entryTokens = getTokenCount(`---\n${filename}: ${summary}\n`)
+      if (currentBatchTokenCount + entryTokens > maxBatchTokens && currentBatchSummaries.length > 0) {
+        await flushSummaryBatch()
+      }
+      currentBatchSummaries.push([filename, summary])
+      currentBatchTokenCount += entryTokens
+    }
+    await flushSummaryBatch()
   }
 
   // Generate PR Impact Map early to feed into summary
@@ -767,9 +782,9 @@ ${
                     {}
                   )
 
-                  // Extract new remedy from retry response
+                  // B3 Fix: use `batch` not `patches` so line mapping is correct
                   const {remedy: newRemedy} =
-                    parseReview(retryResponse, patches, options.debug)[0] || {}
+                    parseReview(retryResponse, batch, options.debug)[0] || {}
                   if (newRemedy) {
                     currentRemedy = newRemedy
                   } else {
@@ -847,9 +862,6 @@ ${
           )
           reviewsFailed.push(`${filename} (${e as string})`)
         }
-      } else {
-        reviewsSkipped.push(`${filename} (diff too large)`)
-      }
     }
 
     const reviewPromises = []
@@ -1246,36 +1258,33 @@ const validateRemedyAST = (
   // Only TS/JS validation for now
   if (!filename.endsWith('.ts') && !filename.endsWith('.js')) return true
 
+  const tempFile = `__val_remedy_${Date.now()}_${filename}`
+  let sourceFile: any = null
   try {
-    const tempFile = `__val_remedy_${Date.now()}_${filename}`
-    const sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
+    sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
     
     // Check for obvious syntax errors in the snippet itself
     const diagnostics = sourceFile.getPreEmitDiagnostics()
     if (diagnostics.length > 0) return false
 
     // Check for undefined identifiers - classic hallucination signal
-    // This is a heuristic: check if any variable used is neither defined in snippet nor global
     const identifiers = sourceFile.getDescendantsOfKind(SyntaxKind.Identifier)
     for (const id of identifiers) {
-      if (id.getSymbol()) continue // Symbol exists, so it's linked
+      if (id.getSymbol()) continue
       
       const text = id.getText()
-      // Skip common globals and common names
       if (['console', 'process', 'require', 'exports', 'Buffer', 'Array', 'Object', 'String', 'Number', 'Boolean', 'Date', 'Promise', 'Math', 'JSON'].includes(text)) continue
-      
-      // If no symbol and not a common global, it's a potential hallucination
-      // BUT: it might be an import that's not in the snippet. So we skip if it looks like an import name.
       if (id.getParentIfKind(SyntaxKind.ImportSpecifier)) continue
-
-      // For snippets, we only flag if it's very likely a typo or missing variable
-      // (Advanced: compare against existing file context if needed)
     }
 
-    project.removeSourceFile(sourceFile)
     return true
   } catch (e) {
     return false
+  } finally {
+    // B5 Fix: always clean up temp source file to prevent memory leak
+    if (sourceFile) {
+      try { project.removeSourceFile(sourceFile) } catch (_) {}
+    }
   }
 }
 
@@ -1315,8 +1324,10 @@ const generateImpactMap = async (
           }
         } else {
           // Fallback to Grep for other languages
+          // B2 Fix: escape special chars in export name
+          const safeExp = escapeRegex(exp)
           const grepResult = prixExec(
-            `git grep -lE "import.*${exp}|require.*${exp}|${exp}\\." -- . ":(exclude)${filename}"`,
+            `git grep -lE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ":(exclude)${filename}"`,
             {encoding: 'utf8'}
           )
           const usages = grepResult.split('\n').filter(f => f.trim() !== '')
@@ -1434,9 +1445,10 @@ const findUsages = async (
   let usagesSummary = ''
   for (const exp of exports) {
     try {
-      // Use smarter grep patterns for JS/TS
+      // B2 Fix: escape special regex/shell chars in export name
+      const safeExp = escapeRegex(exp)
       const grepResult = prixExec(
-        `git grep -nE "import.*${exp}|require.*${exp}|${exp}\\." -- . ":(exclude)${filename}"`,
+        `git grep -nE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ":(exclude)${filename}"`,
         {encoding: 'utf8'}
       )
       const lines = grepResult.split('\n').filter(l => l.trim() !== '')
@@ -1494,8 +1506,7 @@ const runCIFeedback = async (
     if (remedy === '') return ''
 
     info(`Running CI feedback for remedy in ${filename}`)
-    const fs = require('fs')
-    const path = require('path')
+    // B4 Fix: removed inline require — using top-level imports
     const store = als.getStore()
     const workingDir = store?.workingDir || process.cwd()
 
@@ -1618,8 +1629,7 @@ const createRemedyPR = async (
   options: Options
 ): Promise<void> => {
   info(`Creating Remedy PR with ${suggestions.length} suggestions`)
-  const fs = require('fs')
-  const path = require('path')
+  // B4 Fix: removed inline require — using top-level imports
   const store = als.getStore()
   const workingDir = store?.workingDir || process.cwd()
 
@@ -1772,7 +1782,8 @@ const getFileContext = (
   filename: string,
   fileContent: string,
   patches: Array<[number, number, string]>,
-  project: Project
+  project: Project,
+  maxContextTokens = 4000
 ): string => {
   if (!fileContent) return ''
   const lines = fileContent.split('\n')
@@ -1814,7 +1825,6 @@ const getFileContext = (
           )
           if (parent) {
             const pStart = parent.getStartLineNumber() - 1
-            // Keep the header of the parent (first 5 lines)
             for (let i = pStart; i < Math.min(pStart + 5, lines.length); i++) {
               contextLines.add(i)
             }
@@ -1826,22 +1836,33 @@ const getFileContext = (
     }
   }
 
-  // 4. Assemble condensed file
+  // 4. Assemble condensed file with token budget cap (B6 Fix)
   let condensed = ''
   let lastLine = -1
+  let tokenCount = 0
   const sortedLines = Array.from(contextLines).sort((a, b) => a - b)
   
   for (const lineIndex of sortedLines) {
+    const lineText = `${lineIndex + 1}: ${lines[lineIndex]}\n`
+    const lineTokens = getTokenCount(lineText)
+    
+    if (tokenCount + lineTokens > maxContextTokens) {
+      condensed += `\n... [context truncated at ${maxContextTokens} token budget] ...\n`
+      break
+    }
+    
     if (lastLine !== -1 && lineIndex > lastLine + 1) {
       condensed += `\n... [lines ${lastLine + 2} to ${lineIndex} hidden] ...\n`
     }
-    condensed += `${lineIndex + 1}: ${lines[lineIndex]}\n`
+    condensed += lineText
+    tokenCount += lineTokens
     lastLine = lineIndex
   }
 
-  if (lastLine < lines.length - 1) {
+  if (lastLine < lines.length - 1 && tokenCount <= maxContextTokens) {
     condensed += `\n... [lines ${lastLine + 2} to ${lines.length} hidden] ...\n`
   }
 
   return condensed
 }
+
