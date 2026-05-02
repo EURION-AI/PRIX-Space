@@ -15,7 +15,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install all dependencies (including devDeps for compilation)
-RUN npm ci
+RUN npm install
 
 # Copy project source
 COPY . .
