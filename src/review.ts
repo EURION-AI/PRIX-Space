@@ -1,5 +1,6 @@
 import {prixExec} from './utils'
 import {Project, SyntaxKind} from 'ts-morph'
+import * as fs from 'fs'
 
 // Removed @actions imports for Probot migration
 let error = console.error
@@ -56,6 +57,18 @@ export const codeReview = async (
     await Parser.init()
   } catch (e) {
     info(`Failed to initialize tree-sitter: ${e}`)
+  }
+
+  // Bug #6 Fix: read arch rules once per PR, not once per file
+  let archRules = ''
+  try {
+    if (fs.existsSync('clean-architecture.md')) {
+      archRules = fs.readFileSync('clean-architecture.md', 'utf8')
+    } else if (fs.existsSync('arch-rules.md')) {
+      archRules = fs.readFileSync('arch-rules.md', 'utf8')
+    }
+  } catch (e) {
+    info(`Failed to read architectural rules: ${e}`)
   }
 
   const aiConcurrencyLimit = pLimit(options.concurrencyLimit)
@@ -346,7 +359,14 @@ ${
     }
 
     ins.filename = filename
-    
+
+    // Bug #5 Fix: doc-only check before chunking (was removed during refactor)
+    const isDocumentationOnly = checkIfDocumentationOnly(fileDiff)
+    if (isDocumentationOnly && options.reviewSimpleChanges === false) {
+      info(`summarize: skipping review for documentation-only change: ${filename}`)
+      return [filename, 'Documentation/Comment changes only.', false]
+    }
+
     // Split diff into manageable chunks if it exceeds the limit
     const diffLines = fileDiff.split('\n')
     const diffChunks: string[] = []
@@ -619,19 +639,7 @@ ${
       const ins: Inputs = inputs.clone()
       ins.filename = filename
 
-      // Architectural Guard: Check for architecture rules
-      let archRules = ''
-      try {
-        const fs = require('fs')
-        if (fs.existsSync('clean-architecture.md')) {
-          archRules = fs.readFileSync('clean-architecture.md', 'utf8')
-        } else if (fs.existsSync('arch-rules.md')) {
-          archRules = fs.readFileSync('arch-rules.md', 'utf8')
-        }
-      } catch (e) {
-        info(`Failed to read architectural rules: ${e}`)
-      }
-
+      // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
         ins.description += `\n\n### Architectural Rules\n${archRules}`
       }

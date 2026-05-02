@@ -38,8 +38,8 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
 
   console.log(`Cloning ${owner}/${repo} into ${tempDir}...`)
   
-  // Clone and fetch the specific PR branch
-  prixExec(`git clone --no-checkout ${cloneUrl} .`, {cwd: tempDir, stdio: 'inherit'})
+  // Bug #11 Fix: use 'pipe' not 'inherit' — prevents token leaking into public HF logs
+  prixExec(`git clone --no-checkout ${cloneUrl} .`, {cwd: tempDir, stdio: 'pipe'})
   prixExec(`git fetch origin ${headSha}`, {cwd: tempDir})
   prixExec(`git checkout ${headSha}`, {cwd: tempDir})
   

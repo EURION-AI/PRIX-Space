@@ -41,8 +41,10 @@ export default (app: Probot) => {
       process.env.MODEL_TEMPERATURE || '0.0',
       process.env.RETRIES || '3',
       process.env.TIMEOUT_MS || '120000',
-      process.env.CONCURRENCY_LIMIT || '6',
-      process.env.GITHUB_CONCURRENCY_LIMIT || '6',
+      // Bug #4 Fix: concurrency of 1 ensures TokenThrottler works correctly.
+      // 6 parallel calls all bypass the throttler because they all see 0 usage simultaneously.
+      process.env.CONCURRENCY_LIMIT || '1',
+      process.env.GITHUB_CONCURRENCY_LIMIT || '3',
       'https://api.groq.com/openai/v1', // Hardcoded API_BASE_URL
       process.env.LANGUAGE || 'en-US',
       true // Hardcoded for autonomous fix PRs

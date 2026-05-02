@@ -6,8 +6,8 @@ const info = console.log
 const warning = console.warn
 const error = console.error
 const setFailed = (msg: string) => {
-  console.error(msg)
-  process.exit(1)
+  // Throw instead of process.exit to avoid killing the Probot server
+  throw new Error(msg)
 }
 
 import {
@@ -34,19 +34,25 @@ class TokenThrottler {
   private static readonly LIMIT = 11000 // 11k safe limit for 12k TPM
 
   static async throttle(estimatedTokens: number): Promise<void> {
-    const now = Date.now()
-    this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
-    
-    let currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
-    
-    if (currentTokens + estimatedTokens > this.LIMIT) {
-      const waitTime = this.WINDOW_MS - (now - this.usage[0].timestamp) + 1000
-      info(`TPM Limit approaching (${currentTokens} tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`)
-      await sleep(waitTime)
-      return this.throttle(estimatedTokens)
+    // Use while loop instead of recursion to avoid stack overflow on long waits
+    while (true) {
+      const now = Date.now()
+      this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
+      
+      const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
+      
+      if (currentTokens + estimatedTokens > this.LIMIT) {
+        // Bug #1 Fix: guard against empty array before accessing [0]
+        const oldestTimestamp = this.usage.length > 0 ? this.usage[0].timestamp : now
+        const waitTime = this.WINDOW_MS - (now - oldestTimestamp) + 1000
+        info(`TPM Limit approaching (${currentTokens}/${this.LIMIT} tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`)
+        await sleep(Math.max(waitTime, 1000))
+        continue
+      }
+      
+      this.usage.push({timestamp: Date.now(), tokens: estimatedTokens})
+      break
     }
-    
-    this.usage.push({timestamp: Date.now(), tokens: estimatedTokens})
   }
 }
 
@@ -136,8 +142,9 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
       }
 
       try {
-        // Estimate tokens and throttle if necessary
-        const estimatedTokens = getTokenCount(message) + (this.api as any)._maxResponseTokens
+        // Bug #2 Fix: use known limits instead of accessing private library field
+        const limits = new TokenLimits(this.currentModel)
+        const estimatedTokens = getTokenCount(message) + limits.responseTokens
         await TokenThrottler.throttle(estimatedTokens)
 
         response = await pRetry(
