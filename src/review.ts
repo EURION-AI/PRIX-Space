@@ -1,4 +1,4 @@
-import {prixExec} from './utils'
+import {prixExec, quote} from './utils'
 import {Project, SyntaxKind} from 'ts-morph'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -1086,7 +1086,7 @@ function parseReview(
   response = sanitizeResponse(response.trim())
 
   const lines = response.split('\n')
-  const lineNumberRangeRegex = /(?:^|\s)(\d+)-(\d+):\s*$/
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)-(\d+):\s*$/
   const commentSeparator = '---'
 
   let currentStartLine: number | null = null
@@ -1329,7 +1329,7 @@ const generateImpactMap = async (
           // B2 Fix: escape special chars in export name
           const safeExp = escapeRegex(exp)
           const grepResult = prixExec(
-            `git grep -lE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ":(exclude)${filename}"`,
+            `git grep -lE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ${quote(`:(exclude)${filename}`)}`,
             {encoding: 'utf8'}
           )
           const usages = grepResult.split('\n').filter(f => f.trim() !== '')
@@ -1450,7 +1450,7 @@ const findUsages = async (
       // B2 Fix: escape special regex/shell chars in export name
       const safeExp = escapeRegex(exp)
       const grepResult = prixExec(
-        `git grep -nE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ":(exclude)${filename}"`,
+        `git grep -nE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ${quote(`:(exclude)${filename}`)}`,
         {encoding: 'utf8'}
       )
       const lines = grepResult.split('\n').filter(l => l.trim() !== '')
@@ -1464,7 +1464,7 @@ const findUsages = async (
         }
       }
     } catch (e) {
-      // no usages found
+      info(`No usages found for ${exp} in codebase or error during grep.`)
     }
   }
   return usagesSummary.trim()
@@ -1553,7 +1553,7 @@ const runCIFeedback = async (
             fs.existsSync('.eslintrc.js') ||
             fs.existsSync('.eslintrc')
           if (hasEslint) {
-            prixExec(`npx eslint ${absTempPath}`, {stdio: 'pipe'})
+            prixExec(`npx eslint ${quote(absTempPath)}`, {stdio: 'pipe'})
             feedback += '✅ Lint passed. '
           }
         }
@@ -1566,7 +1566,7 @@ const runCIFeedback = async (
     // Syntax check for Python
     if (ext === 'py') {
       try {
-        prixExec(`PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile ${absTempPath}`, {stdio: 'pipe'})
+        prixExec(`PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile ${quote(absTempPath)}`, {stdio: 'pipe'})
         feedback += '✅ Python syntax passed. '
       } catch (e: any) {
         feedback += `❌ Python syntax error: ${e.stderr?.toString().slice(0, 150) || e.message} `
@@ -1576,7 +1576,7 @@ const runCIFeedback = async (
     // Syntax check for Go
     if (ext === 'go') {
       try {
-        prixExec(`go fmt ${absTempPath}`, {stdio: 'pipe'})
+        prixExec(`go fmt ${quote(absTempPath)}`, {stdio: 'pipe'})
         feedback += '✅ Go syntax passed. '
       } catch (e: any) {
         feedback += `❌ Go syntax error: ${e.stderr?.toString().slice(0, 150) || e.message} `
@@ -1592,7 +1592,7 @@ const runCIFeedback = async (
             fs.existsSync('node_modules/.bin/tsc')
           ) {
             prixExec(
-              `npx tsc ${absTempPath} --noEmit --esModuleInterop --skipLibCheck`,
+              `npx tsc ${quote(absTempPath)} --noEmit --esModuleInterop --skipLibCheck`,
               {
                 stdio: 'pipe'
               }
@@ -1600,7 +1600,7 @@ const runCIFeedback = async (
             feedback += '✅ TS check passed. '
           }
         } else {
-          prixExec(`node --check ${absTempPath}`, {stdio: 'pipe'})
+          prixExec(`node --check ${quote(absTempPath)}`, {stdio: 'pipe'})
           feedback += '✅ Syntax check passed. '
         }
       } catch (e: any) {
@@ -1689,52 +1689,70 @@ const createRemedyPR = async (
   }
 
   const prNumber = context.payload.pull_request.number
-  const headBranch = context.payload.pull_request.head.ref
-  const remedyBranch = `ai-remedy/pr-${prNumber}-${Date.now()}`
-
-  try {
-    // Check if we are in a git repo
-    prixExec('git rev-parse --is-inside-work-tree')
-
-    prixExec(`git checkout -b ${remedyBranch}`)
-    prixExec(`git config user.name "github-actions[bot]"`)
-    prixExec(
-      `git config user.email "github-actions[bot]@users.noreply.github.com"`
-    )
-    prixExec(`git add ${modifiedFiles.join(' ')}`)
-    // ignore if no changes (shouldn't happen if we reach here)
-    try {
-      prixExec(
-        `git commit -m "[AI-REMEDY] Automated fixes for PR #${prNumber}"`
-      )
-    } catch (e) {
-      info('No changes to commit for remedy branch.')
-      return
-    }
-
-    prixExec(`git push origin ${remedyBranch}`)
-
-    // Create PR using Octokit
-    const {data: remedyPR} = await octokit.pulls.create({
+    const headBranch = context.payload.pull_request.head.ref
+    const remedyBranchBase = `ai-remedy/pr-${prNumber}`
+    
+    // Check for existing Remedy PR to avoid spam
+    const {data: existingPRs} = await octokit.pulls.list({
       owner: repo.owner,
       repo: repo.repo,
-      title: `[AI-REMEDY] Verified Fixes for PR #${prNumber}`,
-      head: remedyBranch,
-      base: headBranch,
-      body: `This PR contains autonomous fixes for PR #${prNumber} generated by the AI PR Reviewer.
-      
+      state: 'open',
+      head: `${repo.owner}:${remedyBranchBase}`
+    })
+
+    const remedyBranch = existingPRs.length > 0 
+      ? existingPRs[0].head.ref 
+      : `${remedyBranchBase}-${Date.now()}`
+
+    try {
+      // Check if we are in a git repo
+      prixExec('git rev-parse --is-inside-work-tree')
+
+      prixExec(`git checkout -b ${quote(remedyBranch)}`)
+      prixExec(`git config user.name "github-actions[bot]"`)
+      prixExec(
+        `git config user.email "github-actions[bot]@users.noreply.github.com"`
+      )
+      prixExec(`git add ${modifiedFiles.map(quote).join(' ')}`)
+      // ignore if no changes (shouldn't happen if we reach here)
+      try {
+        prixExec(
+          `git commit -m ${quote(`[AI-REMEDY] Automated fixes for PR #${prNumber}`)}`
+        )
+      } catch (e) {
+        info('No changes to commit for remedy branch.')
+        return
+      }
+
+      // Force push if reusing branch
+      prixExec(`git push origin ${quote(remedyBranch)} ${existingPRs.length > 0 ? '--force' : ''}`)
+
+      if (existingPRs.length > 0) {
+        info(`Updated existing Remedy PR: ${existingPRs[0].html_url}`)
+        return
+      }
+
+      // Create PR using Octokit
+      const {data: remedyPR} = await octokit.pulls.create({
+        owner: repo.owner,
+        repo: repo.repo,
+        title: `[AI-REMEDY] Verified Fixes for PR #${prNumber}`,
+        head: remedyBranch,
+        base: headBranch,
+        body: `This PR contains autonomous fixes for PR #${prNumber} generated by the AI PR Reviewer.
+        
 ### Summary of Changes:
 ${suggestions
   .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
   .join('\n')}
 
 These suggestions have been verified to pass basic CI checks (lint/syntax). Please review and merge into your branch.`
-    })
+      })
 
-    info(`Created Remedy PR: ${remedyPR.html_url}`)
-  } catch (e: any) {
-    warning(`Failed to push remedy branch or create PR: ${e.message as string}`)
-  }
+      info(`Created Remedy PR: ${remedyPR.html_url}`)
+    } catch (e: any) {
+      warning(`Failed to push remedy branch or create PR: ${e.message as string}`)
+    }
 }
 
 /**
@@ -1812,11 +1830,13 @@ const getFileContext = (
       contextLines.add(i)
     }
     
-    // 3. Parent Scope Detection (TS/JS specific)
-    try {
-      const ext = filename.split('.').pop()
-      if (ext === 'ts' || ext === 'js' || ext === 'tsx' || ext === 'jsx') {
-        const sourceFile = project.getSourceFile(filename) || project.createSourceFile(filename, fileContent, {overwrite: true})
+  // 3. Parent Scope Detection (TS/JS specific)
+  try {
+    const ext = filename.split('.').pop()
+    if (ext === 'ts' || ext === 'js' || ext === 'tsx' || ext === 'jsx') {
+      const sourceFile = project.getSourceFile(filename) || project.createSourceFile(filename, fileContent, {overwrite: true})
+      
+      for (const [start, end] of patches) {
         const node = sourceFile.getDescendantAtPos(sourceFile.compilerNode.getPositionOfLineAndCharacter(start - 1, 0))
         if (node) {
           const parent = node.getFirstAncestor(a => 
@@ -1833,9 +1853,9 @@ const getFileContext = (
           }
         }
       }
-    } catch (e) {
-      // Fallback if ts-morph fails
     }
+  } catch (e) {
+    info(`Parent scope detection failed for ${filename}: ${e}`)
   }
 
   // 4. Assemble condensed file with token budget cap (B6 Fix)

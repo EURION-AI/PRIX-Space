@@ -21,3 +21,15 @@ export const prixExec = (command: string, options: ExecSyncOptions = {}): string
 export const sleep = (ms: number): Promise<void> => {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
+
+/**
+ * Safely quotes a string for use in a shell command.
+ */
+export const quote = (s: string): string => {
+  if (process.platform === 'win32') {
+    // Windows PowerShell/CMD quoting
+    return `"${s.replace(/"/g, '""')}"`
+  }
+  // POSIX shell quoting
+  return `'${s.replace(/'/g, "'\\''")}'`
+}
