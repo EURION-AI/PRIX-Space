@@ -17,6 +17,13 @@ import {tmpdir} from 'os'
  */
 export default (app: Probot) => {
   app.log.info('PRIX Service Started')
+  
+  // Sanitize Private Key (handles mangled newlines from environment variables)
+  if (process.env.PRIVATE_KEY) {
+    process.env.PRIVATE_KEY = process.env.PRIVATE_KEY
+      .replace(/\\n/g, '\n') // Fix literal \n
+      .replace(/^"(.*)"$/, '$1') // Remove surrounding quotes
+  }
 
   // Helper to initialize options from environment variables
   const getOptions = () => {
