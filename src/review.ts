@@ -1817,7 +1817,7 @@ const getFileContext = (
       const ext = filename.split('.').pop()
       if (ext === 'ts' || ext === 'js' || ext === 'tsx' || ext === 'jsx') {
         const sourceFile = project.getSourceFile(filename) || project.createSourceFile(filename, fileContent, {overwrite: true})
-        const node = sourceFile.getDescendantAtPos(sourceFile.getStartLinePos(start))
+        const node = sourceFile.getDescendantAtPos(sourceFile.compilerNode.getPositionOfLineAndCharacter(start - 1, 0))
         if (node) {
           const parent = node.getFirstAncestor(a => 
             a.getKind() === SyntaxKind.FunctionDeclaration || 
