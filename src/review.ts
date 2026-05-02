@@ -346,76 +346,83 @@ ${
     }
 
     ins.filename = filename
-    ins.fileDiff = fileDiff
+    
+    // Split diff into manageable chunks if it exceeds the limit
+    const diffLines = fileDiff.split('\n')
+    const diffChunks: string[] = []
+    let currentChunk: string[] = []
+    let currentTokens = 0
+    const maxTokens = options.lightTokenLimits.requestTokens - 1000 // Buffer for prompt overhead
 
-    // Architectural Guard: Check for architecture rules
-    let archRules = ''
-    try {
-      const fs = require('fs')
-      if (fs.existsSync('clean-architecture.md')) {
-        archRules = fs.readFileSync('clean-architecture.md', 'utf8')
-      } else if (fs.existsSync('arch-rules.md')) {
-        archRules = fs.readFileSync('arch-rules.md', 'utf8')
+    for (const line of diffLines) {
+      const lineTokens = getTokenCount(line)
+      if (currentTokens + lineTokens > maxTokens && currentChunk.length > 0) {
+        diffChunks.push(currentChunk.join('\n'))
+        currentChunk = []
+        currentTokens = 0
       }
-    } catch (e) {
-      info(`Failed to read architectural rules: ${e}`)
+      currentChunk.push(line)
+      currentTokens += lineTokens
+    }
+    if (currentChunk.length > 0) {
+      diffChunks.push(currentChunk.join('\n'))
     }
 
-    if (archRules !== '') {
-      ins.description += `\n\n### Architectural Rules\n${archRules}`
-    }
+    let finalSummary = ''
+    let needsReview = true
 
-    // render prompt based on inputs so far
-    const summarizePrompt = prompts.renderSummarizeFileDiff(
-      ins,
-      options.reviewSimpleChanges
-    )
-    const tokens = getTokenCount(summarizePrompt)
-
-    if (tokens > options.lightTokenLimits.requestTokens) {
-      info(`summarize: diff tokens exceeds limit, skip ${filename}`)
-      summariesFailed.push(`${filename} (diff tokens exceeds limit)`)
-      return null
-    }
-
-    // summarize content
     try {
-      // Before calling AI, check if it's just comments/docs
-      const isDocumentationOnly = checkIfDocumentationOnly(fileDiff)
-      if (isDocumentationOnly && options.reviewSimpleChanges === false) {
-        info(`summarize: skipping review for documentation-only change: ${filename}`)
-        return [filename, 'Documentation/Comment changes only.', false]
+      if (diffChunks.length > 1) {
+        info(`summarize: large diff detected (${diffChunks.length} chunks) for ${filename}`)
       }
 
-      const [summarizeResp] = await lightBot.chat(summarizePrompt, {})
+      for (const [i, chunk] of diffChunks.entries()) {
+        const chunkIns = ins.clone()
+        chunkIns.fileDiff = chunk
+        
+        const summarizePrompt = prompts.renderSummarizeFileDiff(
+          chunkIns,
+          options.reviewSimpleChanges
+        )
+        
+        const [summarizeResp] = await lightBot.chat(summarizePrompt, {})
+        
+        if (summarizeResp !== '') {
+          finalSummary += `\n(Part ${i + 1}): ${summarizeResp}`
+        }
+      }
 
-      if (summarizeResp === '') {
+      if (finalSummary === '') {
         info('summarize: nothing obtained from AI')
         summariesFailed.push(`${filename} (nothing obtained from AI)`)
         return null
-      } else {
-        if (options.reviewSimpleChanges === false) {
-          // parse the comment to look for triage classification
-          // Format is : [TRIAGE]: <NEEDS_REVIEW or APPROVED>
-          // if the change needs review return true, else false
-          const triageRegex = /\[TRIAGE\]:\s*(NEEDS_REVIEW|APPROVED)/
-          const triageMatch = summarizeResp.match(triageRegex)
-
-          if (triageMatch != null) {
-            const triage = triageMatch[1]
-            const needsReview = triage === 'NEEDS_REVIEW'
-
-            // remove this line from the comment
-            const summary = summarizeResp.replace(triageRegex, '').trim()
-            info(`filename: ${filename}, triage: ${triage}`)
-            return [filename, summary, needsReview]
-          }
-        }
-        return [filename, summarizeResp, true]
       }
+
+      // If we have multiple parts, do a final compression of the summary
+      if (diffChunks.length > 1) {
+        const compressIns = ins.clone()
+        compressIns.rawSummary = finalSummary
+        const [compressed] = await lightBot.chat(
+          `Consolidate these partial summaries for ${filename} into one cohesive technical summary: \n${finalSummary}`,
+          {}
+        )
+        finalSummary = compressed || finalSummary
+      }
+
+      // Triage logic
+      if (options.reviewSimpleChanges === false) {
+        const triageRegex = /\[TRIAGE\]:\s*(NEEDS_REVIEW|APPROVED)/
+        const triageMatch = finalSummary.match(triageRegex)
+        if (triageMatch != null) {
+          needsReview = triageMatch[1] === 'NEEDS_REVIEW'
+          finalSummary = finalSummary.replace(triageRegex, '').trim()
+        }
+      }
+
+      return [filename, finalSummary, needsReview]
     } catch (e: any) {
       warning(`summarize: error from AI: ${e as string}`)
-      summariesFailed.push(`${filename} (error from AI: ${e as string})})`)
+      summariesFailed.push(`${filename} (error from AI: ${e as string})`)
       return null
     }
   }
