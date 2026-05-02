@@ -47,6 +47,25 @@ export const repo: any = new Proxy({} as any, {
 
 const ignoreKeyword = '@ai-pr-reviewer: ignore'
 
+// Track failed fixes to avoid repeated token waste
+const failedFixCache = new Set<string>()
+
+// Helper to generate cache key for a fix attempt
+const getFixCacheKey = (filename: string, startLine: number, endLine: number, remedy: string): string => {
+  return `${filename}:${startLine}-${endLine}:${hashString(remedy)}`
+}
+
+// Simple string hash for cache key generation
+const hashString = (str: string): string => {
+  let hash = 0
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i)
+    hash = ((hash << 5) - hash) + char
+    hash = hash & hash // Convert to 32bit integer
+  }
+  return Math.abs(hash).toString(36)
+}
+
 export const codeReview = async (
   lightBot: Bot,
   heavyBot: Bot,
@@ -55,6 +74,9 @@ export const codeReview = async (
 ): Promise<void> => {
   const commenter: Commenter = new Commenter()
   const project = new Project()
+  
+  // Clear failed fix cache at start of each PR review
+  failedFixCache.clear()
 
   // Initialize tree-sitter
   try {
@@ -89,6 +111,20 @@ export const codeReview = async (
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')
+    return
+  }
+  
+  // Prevent self-recursive audits: skip PRs created by the bot
+  const pr = context.payload.pull_request
+  const botLogin = 'github-actions[bot]'
+  const botLabels = ['prix-generated', 'ai-remedy', 'ai-generated']
+  
+  const isBotPR = pr.user?.login === botLogin || 
+                  pr.user?.type === 'Bot' ||
+                  pr.labels?.some((label: any) => botLabels.includes(label.name))
+  
+  if (isBotPR) {
+    info(`Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`)
     return
   }
 
@@ -737,71 +773,113 @@ ${
             // --- AGENTIC REMEDY LOOP (Self-Correction) ---
             let currentRemedy = (review as any).remedy
             if (currentRemedy) {
-              let agentRetries = 0
-              const maxAgentRetries = 3
-              let isVerified = false
-              let lastError = ''
+              const cacheKey = getFixCacheKey(filename, review.startLine, review.endLine, currentRemedy)
+              
+              // Skip if this fix has already failed before
+              if (failedFixCache.has(cacheKey)) {
+                info(`Skipping previously failed fix for ${filename}:${review.startLine}-${review.endLine}`)
+                delete (review as any).remedy
+              } else {
+                let agentRetries = 0
+                const maxAgentRetries = 2 // Reduced from 3 to limit token usage
+                let isVerified = false
+                let lastError = ''
+                let validationResult: {valid: boolean; error?: string; mergedContent?: string} = {valid: false}
 
-              while (agentRetries < maxAgentRetries && !isVerified) {
-                const feedback = await runCIFeedback(
-                  filename,
-                  currentRemedy,
-                  review.startLine,
-                  review.endLine
-                )
+                while (agentRetries < maxAgentRetries && !isVerified) {
+                  // Get original file content for full-context validation
+                  let originalContent = fileContent
+                  if (!originalContent) {
+                    try {
+                      const contents = await octokit.repos.getContent({
+                        owner: repo.owner,
+                        repo: repo.repo,
+                        path: filename,
+                        ref: context.payload.pull_request?.base?.sha || 'HEAD'
+                      })
+                      if (!Array.isArray(contents.data) && contents.data.content) {
+                        originalContent = Buffer.from(contents.data.content, 'base64').toString()
+                      }
+                    } catch (e) {
+                      info(`Could not fetch original content for ${filename}, using diff context only`)
+                    }
+                  }
 
-                if (feedback === '' || !feedback.includes('❌')) {
-                  // Further AST validation to prevent hallucinations
-                  const astValid = validateRemedyAST(
+                  const feedback = await runCIFeedback(
                     filename,
                     currentRemedy,
-                    project
+                    review.startLine,
+                    review.endLine
                   )
-                  if (astValid) {
-                    isVerified = true
-                    ;(review as any).remedy = currentRemedy // Store the working version
+
+                  // Run CI feedback and AST validation
+                  if (feedback === '' || !feedback.includes('❌')) {
+                    // Validate against full file context if available
+                    validationResult = validateRemedyAST(
+                      filename,
+                      currentRemedy,
+                      project,
+                      originalContent,
+                      review.startLine,
+                      review.endLine
+                    )
+                    isVerified = validationResult.valid
+                    if (!isVerified) {
+                      lastError = validationResult.error || 'AST validation failed'
+                    }
                   } else {
-                    lastError =
-                      '❌ Hallucination Detected: Remedy refers to undefined local symbols or uses incorrect logic.'
+                    lastError = feedback
                   }
-                } else {
-                  lastError = feedback
+
+                  if (!isVerified && agentRetries < maxAgentRetries - 1) {
+                    agentRetries++
+                    info(
+                      `Agent Retrying Remedy for ${filename} (Attempt ${
+                        agentRetries + 1
+                      }/${maxAgentRetries})...`
+                    )
+
+                    // Re-prompt for fix with error context
+                    const [retryResponse] = await heavyBot.chat(
+                      prompts.renderFixSuggestion(ins, currentRemedy, lastError),
+                      {}
+                    )
+
+                    // B3 Fix: use `batch` not `patches` so line mapping is correct
+                    const {remedy: newRemedy} =
+                      parseReview(retryResponse, batch, options.debug)[0] || {}
+                    if (newRemedy) {
+                      currentRemedy = newRemedy
+                    } else {
+                      break // If AI stops providing remedy blocks, stop
+                    }
+                  } else {
+                    break // Max retries or success
+                  }
                 }
 
-                if (!isVerified && agentRetries < maxAgentRetries - 1) {
-                  agentRetries++
-                  info(
-                    `Agent Retrying Remedy for ${filename} (Attempt ${
+                if (!isVerified) {
+                  // Cache the failed fix to avoid repeated attempts
+                  failedFixCache.add(cacheKey)
+                  
+                  warning(
+                    `Remedy for ${filename} could not be auto-verified after ${
                       agentRetries + 1
-                    }/${maxAgentRetries})...`
+                    } attempts: ${lastError}. Converting to suggestion.`
                   )
-
-                  // Re-prompt for fix with error context
-                  const [retryResponse] = await heavyBot.chat(
-                    prompts.renderFixSuggestion(ins, currentRemedy, lastError),
-                    {}
-                  )
-
-                  // B3 Fix: use `batch` not `patches` so line mapping is correct
-                  const {remedy: newRemedy} =
-                    parseReview(retryResponse, batch, options.debug)[0] || {}
-                  if (newRemedy) {
-                    currentRemedy = newRemedy
-                  } else {
-                    break // If AI stops providing remedy blocks, stop
-                  }
+                  
+                  // Instead of discarding, keep as suggestion for manual review
+                  // The remedy stays in the comment as a ```suggestion block
+                  // but we mark it as unverified in the comment body
+                  (review as any).remedyUnverified = true
+                  (review as any).remedyError = lastError
                 } else {
-                  break // Max retries or success
+                  // Store the working version with merged content for PR creation
+                  ;(review as any).remedy = currentRemedy
+                  if (validationResult.mergedContent) {
+                    (review as any).verifiedMergedContent = validationResult.mergedContent
+                  }
                 }
-              }
-
-              if (!isVerified) {
-                warning(
-                  `Remedy for ${filename} discarded after ${
-                    agentRetries + 1
-                  } failed attempts: ${lastError}`
-                )
-                delete (review as any).remedy
               }
 
               // If remedy exists and passed, collect it
@@ -1252,38 +1330,111 @@ ${review.comment}`
   return reviews
 }
 
+/**
+ * Apply a fix/remedy to the original file content at the specified location.
+ * Returns the full modified file content.
+ */
+const applyFixToFile = (
+  originalContent: string,
+  fix: string,
+  startLine: number,
+  endLine: number
+): string => {
+  const lines = originalContent.split('\n')
+  const startIndex = Math.max(0, startLine - 1)
+  const endIndex = Math.min(lines.length - 1, endLine - 1)
+  
+  // Normalize fix: handle multi-line fixes
+  const fixLines = fix.split('\n')
+  
+  // Replace the specified range with the fix
+  const before = lines.slice(0, startIndex)
+  const after = lines.slice(endIndex + 1)
+  
+  return [...before, ...fixLines, ...after].join('\n')
+}
+
+/**
+ * Validates a remedy by applying it to the full file and running TypeScript diagnostics.
+ * This prevents false positives from variables defined outside the snippet.
+ */
 const validateRemedyAST = (
   filename: string,
   remedyCode: string,
-  project: Project
-): boolean => {
+  project: Project,
+  originalContent?: string,
+  startLine?: number,
+  endLine?: number
+): {valid: boolean; error?: string; mergedContent?: string} => {
   // Only TS/JS validation for now
-  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) return true
+  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) {
+    return {valid: true}
+  }
 
-  const tempFile = `__val_remedy_${Date.now()}_${filename}`
+  // If we have full context, validate the merged file
+  if (originalContent && startLine !== undefined && endLine !== undefined) {
+    const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
+    const tempFile = `__val_merged_${Date.now()}_${path.basename(filename)}`
+    let mergedSourceFile: any = null
+    
+    try {
+      mergedSourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
+      
+      // Get all diagnostics (syntax + semantic errors)
+      const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
+      
+      // Filter to only real errors (not warnings about unused vars, etc.)
+      const realErrors = diagnostics.filter(d => {
+        const code = d.getCode()
+        // Skip common non-critical diagnostics
+        const skipCodes = [
+          2304, // Cannot find name - this is what we're checking for
+          2322, // Type not assignable
+          2345, // Argument of type not assignable
+          7006, // Parameter implicitly has an any type
+        ]
+        return skipCodes.includes(code)
+      })
+      
+      // Extract meaningful error messages
+      if (realErrors.length > 0) {
+        const errorMessages = realErrors.slice(0, 3).map(d => d.getMessageText()).join('; ')
+        return {valid: false, error: `AST errors: ${errorMessages}`, mergedContent}
+      }
+      
+      return {valid: true, mergedContent}
+    } catch (e: any) {
+      return {valid: false, error: `AST validation exception: ${e.message}`}
+    } finally {
+      if (mergedSourceFile) {
+        try { project.removeSourceFile(mergedSourceFile) } catch (_) {}
+      }
+    }
+  }
+  
+  // Fallback: basic syntax-only validation for isolated snippets
+  const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
   let sourceFile: any = null
   try {
     sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
-    
-    // Check for obvious syntax errors in the snippet itself
     const diagnostics = sourceFile.getPreEmitDiagnostics()
-    if (diagnostics.length > 0) return false
-
-    // Check for undefined identifiers - classic hallucination signal
-    const identifiers = sourceFile.getDescendantsOfKind(SyntaxKind.Identifier)
-    for (const id of identifiers) {
-      if (id.getSymbol()) continue
-      
-      const text = id.getText()
-      if (['console', 'process', 'require', 'exports', 'Buffer', 'Array', 'Object', 'String', 'Number', 'Boolean', 'Date', 'Promise', 'Math', 'JSON'].includes(text)) continue
-      if (id.getParentIfKind(SyntaxKind.ImportSpecifier)) continue
+    
+    // Only fail on syntax errors, not undefined variables (they might be in context)
+    const syntaxErrors = diagnostics.filter(d => {
+      const code = d.getCode()
+      // Syntax-related error codes only
+      const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
+      return syntaxCodes.includes(code)
+    })
+    
+    if (syntaxErrors.length > 0) {
+      return {valid: false, error: 'Syntax errors in remedy'}
     }
-
-    return true
-  } catch (e) {
-    return false
+    
+    return {valid: true}
+  } catch (e: any) {
+    return {valid: false, error: `Validation exception: ${e.message}`}
   } finally {
-    // B5 Fix: always clean up temp source file to prevent memory leak
     if (sourceFile) {
       try { project.removeSourceFile(sourceFile) } catch (_) {}
     }
