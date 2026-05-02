@@ -17,3 +17,7 @@ export const prixExec = (command: string, options: ExecSyncOptions = {}): string
   
   return result ? result.toString() : ''
 }
+
+export const sleep = (ms: number): Promise<void> => {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}

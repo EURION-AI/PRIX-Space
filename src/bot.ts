@@ -19,10 +19,35 @@ import {
 import pRetry from 'p-retry'
 import {AIOptions, Options} from './options'
 import {TokenLimits} from './limits'
+import {getTokenCount} from './tokenizer'
+
+import {sleep} from './utils'
 
 export interface Ids {
   parentMessageId?: string
   conversationId?: string
+}
+
+class TokenThrottler {
+  private static usage: {timestamp: number; tokens: number}[] = []
+  private static readonly WINDOW_MS = 60000
+  private static readonly LIMIT = 11000 // 11k safe limit for 12k TPM
+
+  static async throttle(estimatedTokens: number): Promise<void> {
+    const now = Date.now()
+    this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
+    
+    let currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
+    
+    if (currentTokens + estimatedTokens > this.LIMIT) {
+      const waitTime = this.WINDOW_MS - (now - this.usage[0].timestamp) + 1000
+      info(`TPM Limit approaching (${currentTokens} tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`)
+      await sleep(waitTime)
+      return this.throttle(estimatedTokens)
+    }
+    
+    this.usage.push({timestamp: Date.now(), tokens: estimatedTokens})
+  }
 }
 
 export class Bot {
@@ -111,6 +136,10 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
       }
 
       try {
+        // Estimate tokens and throttle if necessary
+        const estimatedTokens = getTokenCount(message) + (this.api as any)._maxResponseTokens
+        await TokenThrottler.throttle(estimatedTokens)
+
         response = await pRetry(
           async () => {
             try {

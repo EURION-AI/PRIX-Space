@@ -635,103 +635,73 @@ ${
         ins.description += `\n\n### Usage Context for ${filename}\n\`\`\`text\n${usages}\n\`\`\``
       }
 
-      // calculate tokens based on inputs so far
-      let tokens = getTokenCount(prompts.renderReviewFileDiff(ins))
-      // loop to calculate total patch tokens
-      let patchesToPack = 0
-      for (const [, , patch] of patches) {
-        const patchTokens = getTokenCount(patch)
-        if (tokens + patchTokens > options.heavyTokenLimits.requestTokens) {
-          info(
-            `only packing ${patchesToPack} / ${patches.length} patches, tokens: ${tokens} / ${options.heavyTokenLimits.requestTokens}`
-          )
-          break
+      // --- HYBRID PRIX: Smart Context & Batching ---
+      ins.fileContent = getFileContext(filename, fileContent, patches, project)
+
+      const batches: Array<Array<[number, number, string]>> = []
+      let currentBatch: Array<[number, number, string]> = []
+      let currentBatchTokens = 0
+      const baseTokens = getTokenCount(prompts.renderReviewFileDiff(ins))
+
+      for (const patch of patches) {
+        const patchTokens = getTokenCount(patch[2])
+        // If a single patch is too big, we still try to review it (it will be truncated by Bot)
+        if (currentBatchTokens + patchTokens > options.heavyTokenLimits.requestTokens - baseTokens && currentBatch.length > 0) {
+          batches.push(currentBatch)
+          currentBatch = []
+          currentBatchTokens = 0
         }
-        tokens += patchTokens
-        patchesToPack += 1
+        currentBatch.push(patch)
+        currentBatchTokens += patchTokens
+      }
+      if (currentBatch.length > 0) {
+        batches.push(currentBatch)
       }
 
-      let patchesPacked = 0
-      for (const [startLine, endLine, patch] of patches) {
-        if (context.payload.pull_request == null) {
-          warning('No pull request found, skipping.')
-          continue
+      let lastIds: Ids = {}
+      for (const [batchIndex, batch] of batches.entries()) {
+        if (batches.length > 1) {
+          info(`Reviewing batch ${batchIndex + 1} / ${batches.length} for ${filename}`)
         }
-        // see if we can pack more patches into this request
-        if (patchesPacked >= patchesToPack) {
-          info(
-            `unable to pack more patches into this request, packed: ${patchesPacked}, total patches: ${patches.length}, skipping.`
-          )
-          if (options.debug) {
-            info(`prompt so far: ${prompts.renderReviewFileDiff(ins)}`)
+
+        const batchIns = ins.clone()
+        batchIns.patches = ''
+        
+        for (const [startLine, endLine, patch] of batch) {
+          if (context.payload.pull_request == null) continue
+          
+          let commentChain = ''
+          try {
+            commentChain = await commenter.getCommentChainsWithinRange(
+              context.payload.pull_request.number,
+              filename,
+              startLine,
+              endLine,
+              COMMENT_REPLY_TAG
+            )
+          } catch (e) { }
+
+          batchIns.patches += `\n${patch}\n`
+          if (commentChain !== '') {
+            batchIns.patches += `\n---comment_chains---\n\`\`\`\n${commentChain}\n\`\`\`\n`
           }
-          break
+          batchIns.patches += `\n---end_change_section---\n`
         }
-        patchesPacked += 1
 
-        let commentChain = ''
+        // perform review for this batch
         try {
-          const allChains = await commenter.getCommentChainsWithinRange(
-            context.payload.pull_request.number,
-            filename,
-            startLine,
-            endLine,
-            COMMENT_REPLY_TAG
+          const [response, newIds] = await heavyBot.chat(
+            prompts.renderReviewFileDiff(batchIns),
+            lastIds
           )
+          lastIds = newIds // Maintain conversation context between batches
 
-          if (allChains.length > 0) {
-            info(`Found comment chains: ${allChains} for ${filename}`)
-            commentChain = allChains
-          }
-        } catch (e: any) {
-          warning(
-            `Failed to get comments: ${e as string}, skipping. backtrace: ${
-              e.stack as string
-            }`
-          )
-        }
-        // try packing comment_chain into this request
-        const commentChainTokens = getTokenCount(commentChain)
-        if (
-          tokens + commentChainTokens >
-          options.heavyTokenLimits.requestTokens
-        ) {
-          commentChain = ''
-        } else {
-          tokens += commentChainTokens
-        }
-
-        ins.patches += `
-${patch}
-`
-        if (commentChain !== '') {
-          ins.patches += `
----comment_chains---
-\`\`\`
-${commentChain}
-\`\`\`
-`
-        }
-
-        ins.patches += `
----end_change_section---
-`
-      }
-
-      if (patchesPacked > 0) {
-        // perform review
-        try {
-          const [response] = await heavyBot.chat(
-            prompts.renderReviewFileDiff(ins),
-            {}
-          )
           if (response === '') {
-            info('review: nothing obtained from AI')
-            reviewsFailed.push(`${filename} (no response)`)
-            return
+            info(`review: nothing obtained from AI for batch ${batchIndex + 1}`)
+            continue
           }
-          // parse review
-          const reviews = parseReview(response, patches, options.debug)
+
+          const reviews = parseReview(response, batch, options.debug)
           for (const review of reviews) {
             // CI Feedback Loop: If remedy is provided, try to lint it
             // --- AGENTIC REMEDY LOOP (Self-Correction) ---
@@ -1778,3 +1748,85 @@ export const run = async (
   }
 }
 
+
+/**
+ * Smart Context Extraction: Extracts only the relevant parts of a large file.
+ * Includes imports, hunk windows, and parent scope headers.
+ */
+const getFileContext = (
+  filename: string,
+  fileContent: string,
+  patches: Array<[number, number, string]>,
+  project: Project
+): string => {
+  if (!fileContent) return ''
+  const lines = fileContent.split('\n')
+  const contextLines = new Set<number>()
+
+  // 1. Keep imports and global declarations (top of file)
+  for (let i = 0; i < Math.min(lines.length, 100); i++) {
+    const trimmed = lines[i].trim()
+    if (
+      trimmed.startsWith('import') || 
+      trimmed.startsWith('const') || 
+      trimmed.startsWith('let') ||
+      trimmed.startsWith('var') ||
+      trimmed.startsWith('require')
+    ) {
+      contextLines.add(i)
+    }
+  }
+
+  // 2. Keep lines around hunks and parent scope
+  for (const [start, end] of patches) {
+    // Window around hunk
+    for (let i = Math.max(0, start - 21); i < Math.min(lines.length, end + 20); i++) {
+      contextLines.add(i)
+    }
+    
+    // 3. Parent Scope Detection (TS/JS specific)
+    try {
+      const ext = filename.split('.').pop()
+      if (ext === 'ts' || ext === 'js' || ext === 'tsx' || ext === 'jsx') {
+        const sourceFile = project.getSourceFile(filename) || project.createSourceFile(filename, fileContent, {overwrite: true})
+        const node = sourceFile.getDescendantAtPos(sourceFile.getPositionOfLineAndColumn(start, 1))
+        if (node) {
+          const parent = node.getFirstAncestor(a => 
+            a.getKind() === SyntaxKind.FunctionDeclaration || 
+            a.getKind() === SyntaxKind.MethodDeclaration ||
+            a.getKind() === SyntaxKind.ClassDeclaration ||
+            a.getKind() === SyntaxKind.InterfaceDeclaration
+          )
+          if (parent) {
+            const pStart = parent.getStartLineNumber() - 1
+            // Keep the header of the parent (first 5 lines)
+            for (let i = pStart; i < Math.min(pStart + 5, lines.length); i++) {
+              contextLines.add(i)
+            }
+          }
+        }
+      }
+    } catch (e) {
+      // Fallback if ts-morph fails
+    }
+  }
+
+  // 4. Assemble condensed file
+  let condensed = ''
+  let lastLine = -1
+  const sortedLines = Array.from(contextLines).sort((a, b) => a - b)
+  
+  for (const lineIndex of sortedLines) {
+    if (lastLine !== -1 && lineIndex > lastLine + 1) {
+      condensed += `\n... [lines ${lastLine + 2} to ${lineIndex} hidden] ...\n`
+    }
+    condensed += `${lineIndex + 1}: ${lines[lineIndex]}\n`
+    lastLine = lineIndex
+  }
+
+  if (lastLine < lines.length - 1) {
+    condensed += `\n... [lines ${lastLine + 2} to ${lines.length} hidden] ...\n`
+  }
+
+  return condensed
+}
