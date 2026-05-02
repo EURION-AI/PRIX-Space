@@ -7,9 +7,9 @@ import * as path from 'path'
 const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // Removed @actions imports for Probot migration
-let error = console.error
-let info = console.log
-let warning = console.warn
+let error: (msg: string) => void = console.error
+let info: (msg: string) => void = console.log
+let warning: (msg: string) => void = console.warn
 
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
@@ -797,7 +797,7 @@ ${
                         path: filename,
                         ref: context.payload.pull_request?.base?.sha || 'HEAD'
                       })
-                      if (!Array.isArray(contents.data) && contents.data.content) {
+                      if (!Array.isArray(contents.data) && contents.data.type === 'file' && contents.data.content) {
                         originalContent = Buffer.from(contents.data.content, 'base64').toString()
                       }
                     } catch (e) {
@@ -860,24 +860,24 @@ ${
 
                 if (!isVerified) {
                   // Cache the failed fix to avoid repeated attempts
-                  failedFixCache.add(cacheKey)
+                  failedFixCache.add(cacheKey);
                   
                   warning(
                     `Remedy for ${filename} could not be auto-verified after ${
                       agentRetries + 1
                     } attempts: ${lastError}. Converting to suggestion.`
-                  )
+                  );
                   
                   // Instead of discarding, keep as suggestion for manual review
                   // The remedy stays in the comment as a ```suggestion block
                   // but we mark it as unverified in the comment body
-                  (review as any).remedyUnverified = true
-                  (review as any).remedyError = lastError
+                  (review as any).remedyUnverified = true;
+                  (review as any).remedyError = lastError;
                 } else {
                   // Store the working version with merged content for PR creation
-                  ;(review as any).remedy = currentRemedy
+                  (review as any).remedy = currentRemedy;
                   if (validationResult.mergedContent) {
-                    (review as any).verifiedMergedContent = validationResult.mergedContent
+                    (review as any).verifiedMergedContent = validationResult.mergedContent;
                   }
                 }
               }
@@ -1384,7 +1384,7 @@ const validateRemedyAST = (
       const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
       
       // Filter to only real errors (not warnings about unused vars, etc.)
-      const realErrors = diagnostics.filter(d => {
+      const realErrors = diagnostics.filter((d: any) => {
         const code = d.getCode()
         // Skip common non-critical diagnostics
         const skipCodes = [
@@ -1398,7 +1398,7 @@ const validateRemedyAST = (
       
       // Extract meaningful error messages
       if (realErrors.length > 0) {
-        const errorMessages = realErrors.slice(0, 3).map(d => d.getMessageText()).join('; ')
+        const errorMessages = realErrors.slice(0, 3).map((d: any) => d.getMessageText()).join('; ')
         return {valid: false, error: `AST errors: ${errorMessages}`, mergedContent}
       }
       
@@ -1420,7 +1420,7 @@ const validateRemedyAST = (
     const diagnostics = sourceFile.getPreEmitDiagnostics()
     
     // Only fail on syntax errors, not undefined variables (they might be in context)
-    const syntaxErrors = diagnostics.filter(d => {
+    const syntaxErrors = diagnostics.filter((d: any) => {
       const code = d.getCode()
       // Syntax-related error codes only
       const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
