@@ -1829,7 +1829,8 @@ const getFileContext = (
     for (let i = Math.max(0, start - 21); i < Math.min(lines.length, end + 20); i++) {
       contextLines.add(i)
     }
-    
+  }
+  
   // 3. Parent Scope Detection (TS/JS specific)
   try {
     const ext = filename.split('.').pop()
