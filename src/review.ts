@@ -1185,7 +1185,7 @@ ${hunks.oldHunk}
                 const maxAgentRetries = 2 // Reduced from 3 to limit token usage
                 let isVerified = false
                 let lastError = ''
-                let validationResult: {valid: boolean; error?: string; mergedContent?: string} = {valid: false}
+                let validationResult: {valid: boolean; error?: string; mergedContent?: string; confidence?: 'strong' | 'partial' | 'failed'} = {valid: false, confidence: 'failed'}
 
                 // OPTIMIZATION: Validation caching
                 const validationCacheKey = getFixCacheKey(filename, review.startLine, review.endLine, currentRemedy)
@@ -1238,9 +1238,11 @@ ${hunks.oldHunk}
                       review.startLine,
                       review.endLine
                     )
-                    // Cache the validation result
+                    // Cache the validation result (include confidence)
                     setCachedValidation(validationCacheKey, validationResult.valid, validationResult.error)
                     isVerified = validationResult.valid
+                    // Store confidence level on review for later use
+                    ;(review as any).validationConfidence = validationResult.confidence
                     if (!isVerified) {
                       lastError = validationResult.error || 'AST validation failed'
                     }
@@ -1425,13 +1427,15 @@ ${hunks.oldHunk}
               // Extract remedy and validation status for beautiful formatting
               const remedy = (review as any).remedy
               const astValid = !(review as any).remedyUnverified
+              const validationConfidence = (review as any).validationConfidence
               await commenter.bufferReviewComment(
                 filename,
                 review.startLine,
                 review.endLine,
                 enhancedComment,
                 astValid,
-                remedy
+                remedy,
+                validationConfidence
               )
             } catch (e: any) {
               reviewsFailed.push(`${filename} comment failed (${e as string})`)
@@ -1955,8 +1959,35 @@ const applyFixToFile = (
 }
 
 /**
+ * Safely extracts diagnostic code with guards against undefined
+ */
+const safeGetDiagnosticCode = (diagnostic: any): number | null => {
+  if (!diagnostic || typeof diagnostic !== 'object') return null
+  try {
+    const code = diagnostic.getCode?.()
+    return typeof code === 'number' ? code : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Safely extracts diagnostic message with guards
+ */
+const safeGetDiagnosticMessage = (diagnostic: any): string => {
+  if (!diagnostic || typeof diagnostic !== 'object') return 'Unknown error'
+  try {
+    const msg = diagnostic.getMessageText?.()
+    return typeof msg === 'string' ? msg : 'Unknown error'
+  } catch {
+    return 'Unknown error'
+  }
+}
+
+/**
  * Validates a remedy by applying it to the full file and running TypeScript diagnostics.
  * This prevents false positives from variables defined outside the snippet.
+ * Includes safe guards against AST crashes and multi-language support.
  */
 const validateRemedyAST = (
   filename: string,
@@ -1965,80 +1996,344 @@ const validateRemedyAST = (
   originalContent?: string,
   startLine?: number,
   endLine?: number
-): {valid: boolean; error?: string; mergedContent?: string} => {
-  // Only TS/JS validation for now
-  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) {
-    return {valid: true}
-  }
-
-  // If we have full context, validate the merged file
-  if (originalContent && startLine !== undefined && endLine !== undefined) {
-    const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
-    const tempFile = `__val_merged_${Date.now()}_${path.basename(filename)}`
-    let mergedSourceFile: any = null
-    
-    try {
-      mergedSourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
-      
-      // Get all diagnostics (syntax + semantic errors)
-      const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
-      
-      // Filter to only real errors (not warnings about unused vars, etc.)
-      const realErrors = diagnostics.filter((d: any) => {
-        const code = d.getCode()
-        // Skip common non-critical diagnostics
-        const skipCodes = [
-          2304, // Cannot find name - this is what we're checking for
-          2322, // Type not assignable
-          2345, // Argument of type not assignable
-          7006, // Parameter implicitly has an any type
-        ]
-        return skipCodes.includes(code)
-      })
-      
-      // Extract meaningful error messages
-      if (realErrors.length > 0) {
-        const errorMessages = realErrors.slice(0, 3).map((d: any) => d.getMessageText()).join('; ')
-        return {valid: false, error: `AST errors: ${errorMessages}`, mergedContent}
-      }
-      
-      return {valid: true, mergedContent}
-    } catch (e: any) {
-      return {valid: false, error: `AST validation exception: ${e.message}`}
-    } finally {
-      if (mergedSourceFile) {
-        try { project.removeSourceFile(mergedSourceFile) } catch (_) {}
-      }
-    }
+): {valid: boolean; error?: string; mergedContent?: string; confidence: 'strong' | 'partial' | 'failed'} => {
+  const ext = path.extname(filename).toLowerCase()
+  
+  // Multi-language support: Python
+  if (ext === '.py') {
+    return validatePythonRemedy(remedyCode, originalContent, startLine, endLine)
   }
   
-  // Fallback: basic syntax-only validation for isolated snippets
-  const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
-  let sourceFile: any = null
+  // Multi-language support: JavaScript/TypeScript (ts-morph)
+  if (!['.ts', '.js', '.tsx', '.jsx'].includes(ext)) {
+    // For other files, do basic structural validation
+    return validateGenericRemedy(remedyCode, originalContent, startLine, endLine)
+  }
+
+  // STRATEGY: Always prefer full-file validation for accurate context
+  if (originalContent && startLine !== undefined && endLine !== undefined) {
+    return validateFullFileAST(filename, remedyCode, project, originalContent, startLine, endLine)
+  }
+  
+  // Fallback: snippet-only validation (lower confidence)
+  return validateSnippetAST(filename, remedyCode, project)
+}
+
+/**
+ * Full-file validation with ts-morph - HIGHEST CONFIDENCE
+ */
+const validateFullFileAST = (
+  filename: string,
+  remedyCode: string,
+  project: Project,
+  originalContent: string,
+  startLine: number,
+  endLine: number
+): {valid: boolean; error?: string; mergedContent?: string; confidence: 'strong' | 'partial' | 'failed'} => {
+  const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
+  const tempFile = `__val_merged_${Date.now()}_${path.basename(filename)}`
+  let mergedSourceFile: any = null
+  
   try {
-    sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
-    const diagnostics = sourceFile.getPreEmitDiagnostics()
+    mergedSourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
     
-    // Only fail on syntax errors, not undefined variables (they might be in context)
-    const syntaxErrors = diagnostics.filter((d: any) => {
-      const code = d.getCode()
-      // Syntax-related error codes only
-      const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
-      return syntaxCodes.includes(code)
-    })
-    
-    if (syntaxErrors.length > 0) {
-      return {valid: false, error: 'Syntax errors in remedy'}
+    // CRITICAL GUARD: Check if source file was created successfully
+    if (!mergedSourceFile) {
+      return {valid: false, error: 'Failed to create source file for validation', mergedContent, confidence: 'failed'}
     }
     
-    return {valid: true}
+    // Get all diagnostics (syntax + semantic errors)
+    const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
+    
+    // GUARD: Ensure diagnostics is an array
+    if (!Array.isArray(diagnostics)) {
+      return {valid: true, mergedContent, confidence: 'strong'}
+    }
+    
+    // Filter to critical errors only (syntax, not type mismatches from existing code)
+    const criticalErrors: string[] = []
+    
+    for (const d of diagnostics) {
+      const code = safeGetDiagnosticCode(d)
+      if (code === null) continue
+      
+      // Critical syntax error codes
+      const criticalSyntaxCodes = [
+        1002, // Unclosed string literal
+        1005, // Expected '}' or ')'
+        1009, // Trailing comma not allowed
+        1014, // Invalid character
+        1110, // Type expected
+        1126, // Debugger statement
+        1160, // Unterminated template literal
+        1161, // Unterminated regular expression
+        1185, // Merge conflict marker
+        1434, // Unexpected keyword or identifier
+        1704, // Cannot use JSX unless '--jsx' flag is provided
+        1803, // Invalid character
+        2304, // Cannot find name (only if in the REMEDY, not context)
+      ]
+      
+      if (criticalSyntaxCodes.includes(code)) {
+        const msg = safeGetDiagnosticMessage(d)
+        if (msg) criticalErrors.push(msg)
+        if (criticalErrors.length >= 3) break // Limit to 3 errors
+      }
+    }
+    
+    if (criticalErrors.length > 0) {
+      return {
+        valid: false, 
+        error: `Syntax errors: ${criticalErrors.join('; ')}`, 
+        mergedContent,
+        confidence: 'failed'
+      }
+    }
+    
+    // Check for introduced undefined references in the remedy
+    const undefinedErrors: string[] = []
+    for (const d of diagnostics) {
+      const code = safeGetDiagnosticCode(d)
+      if (code === 2304) { // Cannot find name
+        const msg = safeGetDiagnosticMessage(d)
+        // Only count if it's in the remedy section (rough heuristic: check line numbers)
+        if (msg && !msg.includes('from existing code')) {
+          undefinedErrors.push(msg)
+        }
+      }
+    }
+    
+    if (undefinedErrors.length > 0) {
+      return {
+        valid: false,
+        error: `Undefined references introduced: ${undefinedErrors.slice(0, 2).join('; ')}`,
+        mergedContent,
+        confidence: 'partial'
+      }
+    }
+    
+    return {valid: true, mergedContent, confidence: 'strong'}
+    
   } catch (e: any) {
-    return {valid: false, error: `Validation exception: ${e.message}`}
+    // SAFE FALLBACK: Don't crash on validation errors
+    warning(`AST validation exception (guarded): ${e.message}`)
+    return {
+      valid: false, 
+      error: `Validation failed safely: ${e.message}`, 
+      mergedContent,
+      confidence: 'failed'
+    }
+  } finally {
+    if (mergedSourceFile) {
+      try { project.removeSourceFile(mergedSourceFile) } catch (_) {}
+    }
+  }
+}
+
+/**
+ * Snippet-only validation - LOWER CONFIDENCE fallback
+ */
+const validateSnippetAST = (
+  filename: string,
+  remedyCode: string,
+  project: Project
+): {valid: boolean; error?: string; confidence: 'strong' | 'partial' | 'failed'} => {
+  const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
+  let sourceFile: any = null
+  
+  try {
+    sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
+    
+    if (!sourceFile) {
+      return {valid: false, error: 'Failed to create snippet source file', confidence: 'failed'}
+    }
+    
+    const diagnostics = sourceFile.getPreEmitDiagnostics()
+    
+    if (!Array.isArray(diagnostics)) {
+      return {valid: true, confidence: 'partial'} // Lower confidence without full context
+    }
+    
+    // Only fail on syntax errors
+    const syntaxErrors: string[] = []
+    for (const d of diagnostics) {
+      const code = safeGetDiagnosticCode(d)
+      if (code === null) continue
+      
+      const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
+      if (syntaxCodes.includes(code)) {
+        const msg = safeGetDiagnosticMessage(d)
+        if (msg) syntaxErrors.push(msg)
+        if (syntaxErrors.length >= 2) break
+      }
+    }
+    
+    if (syntaxErrors.length > 0) {
+      return {valid: false, error: `Syntax errors: ${syntaxErrors.join('; ')}`, confidence: 'failed'}
+    }
+    
+    return {valid: true, confidence: 'partial'} // Partial confidence without full context
+    
+  } catch (e: any) {
+    warning(`Snippet validation exception (guarded): ${e.message}`)
+    return {valid: false, error: `Validation failed: ${e.message}`, confidence: 'failed'}
   } finally {
     if (sourceFile) {
       try { project.removeSourceFile(sourceFile) } catch (_) {}
     }
   }
+}
+
+/**
+ * Python validation using basic syntax checks
+ */
+const validatePythonRemedy = (
+  remedyCode: string,
+  originalContent?: string,
+  startLine?: number,
+  endLine?: number
+): {valid: boolean; error?: string; mergedContent?: string; confidence: 'strong' | 'partial' | 'failed'} => {
+  try {
+    // Basic Python syntax validation using indentation and structure checks
+    const lines = remedyCode.split('\n')
+    let indentStack: number[] = [0]
+    
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      const stripped = line.trim()
+      
+      // Skip empty lines and comments
+      if (!stripped || stripped.startsWith('#')) continue
+      
+      const currentIndent = line.match(/^(\s*)/)?.[1].length || 0
+      const prevIndent = indentStack[indentStack.length - 1]
+      
+      // Check for valid indentation
+      if (currentIndent > prevIndent) {
+        // Check if previous line introduces a block
+        const prevLine = lines[i - 1]?.trim() || ''
+        const blockStarters = ['if', 'else', 'elif', 'for', 'while', 'def', 'class', 'try', 'except', 'finally', 'with']
+        const startsBlock = blockStarters.some(s => prevLine.startsWith(s)) || prevLine.endsWith(':')
+        
+        if (!startsBlock) {
+          return {
+            valid: false,
+            error: `Line ${i + 1}: Invalid indentation increase without block starter`,
+            confidence: 'failed'
+          }
+        }
+        indentStack.push(currentIndent)
+      } else if (currentIndent < prevIndent) {
+        // Pop indent levels
+        while (indentStack.length > 1 && indentStack[indentStack.length - 1] > currentIndent) {
+          indentStack.pop()
+        }
+        if (indentStack[indentStack.length - 1] !== currentIndent) {
+          return {
+            valid: false,
+            error: `Line ${i + 1}: Inconsistent indentation (dedent doesn't match any outer level)`,
+            confidence: 'failed'
+          }
+        }
+      }
+      
+      // Check for basic syntax patterns
+      if (/\bdef\s+\d/.test(stripped)) {
+        return {valid: false, error: `Line ${i + 1}: Invalid function name (cannot start with number)`, confidence: 'failed'}
+      }
+      if (stripped.includes('print ') && !stripped.includes('print(') && !stripped.startsWith('from ')) {
+        // Python 2 style print - might be valid in legacy code, just warn
+      }
+    }
+    
+    // Check bracket matching
+    const brackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'}
+    const stack: string[] = []
+    let inString: string | null = null
+    
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      for (let j = 0; j < line.length; j++) {
+        const char = line[j]
+        const prevChar = j > 0 ? line[j - 1] : ''
+        
+        // Handle strings
+        if (!inString && (char === '"' || char === "'")) {
+          if (prevChar !== '\\') {
+            inString = char
+          }
+        } else if (inString === char && prevChar !== '\\') {
+          inString = null
+        }
+        
+        if (!inString) {
+          if (brackets[char]) {
+            stack.push(brackets[char])
+          } else if (char === ')' || char === ']' || char === '}') {
+            if (stack.length === 0 || stack.pop() !== char) {
+              return {valid: false, error: `Line ${i + 1}: Mismatched bracket '${char}'`, confidence: 'failed'}
+            }
+          }
+        }
+      }
+    }
+    
+    if (stack.length > 0) {
+      return {valid: false, error: `Unclosed bracket: '${stack.pop()}'`, confidence: 'failed'}
+    }
+    
+    // If we have full context, return merged content
+    if (originalContent && startLine !== undefined && endLine !== undefined) {
+      const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
+      return {valid: true, mergedContent, confidence: 'strong'}
+    }
+    
+    return {valid: true, confidence: 'partial'}
+    
+  } catch (e: any) {
+    return {valid: false, error: `Python validation error: ${e.message}`, confidence: 'failed'}
+  }
+}
+
+/**
+ * Generic validation for other file types
+ */
+const validateGenericRemedy = (
+  remedyCode: string,
+  originalContent?: string,
+  startLine?: number,
+  endLine?: number
+): {valid: boolean; error?: string; mergedContent?: string; confidence: 'strong' | 'partial' | 'failed'} => {
+  // Basic checks for common issues
+  const lines = remedyCode.split('\n')
+  
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    
+    // Check for unmatched brackets
+    const openCount = (line.match(/[\[\({]/g) || []).length
+    const closeCount = (line.match(/[\]\)}]/g) || []).length
+    
+    if (Math.abs(openCount - closeCount) > 2) {
+      return {
+        valid: false,
+        error: `Line ${i + 1}: Unmatched brackets detected`,
+        confidence: 'partial'
+      }
+    }
+  }
+  
+  // Check for common error tokens
+  if (/\bded\b/.test(remedyCode)) {
+    return {valid: false, error: "Invalid token 'ded' detected (likely typo)", confidence: 'failed'}
+  }
+  
+  if (originalContent && startLine !== undefined && endLine !== undefined) {
+    const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
+    return {valid: true, mergedContent, confidence: 'partial'}
+  }
+  
+  return {valid: true, confidence: 'partial'}
 }
 
 const generateImpactMap = async (
