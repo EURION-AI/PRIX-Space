@@ -3,7 +3,6 @@
     /* Base Options */
     "target": "ES2022",
     "module": "CommonJS",
-    "moduleResolution": "node",
     "lib": ["ESNext", "DOM"],
     "types": ["node"],
     

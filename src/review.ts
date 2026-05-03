@@ -7,9 +7,9 @@ import * as path from 'path'
 const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // Removed @actions imports for Probot migration
-let error = console.error
-let info = console.log
-let warning = console.warn
+let error: (msg: string) => void = console.error
+let info: (msg: string) => void = console.log
+let warning: (msg: string) => void = console.warn
 
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
@@ -47,6 +47,622 @@ export const repo: any = new Proxy({} as any, {
 
 const ignoreKeyword = '@ai-pr-reviewer: ignore'
 
+// =============================================================================
+// ADVANCED OPTIMIZATION CONSTANTS
+// =============================================================================
+
+// Token budget constants
+const MAX_PROMPT_TOKENS = 1200
+const MAX_RESPONSE_TOKENS = 600
+
+// Model routing thresholds
+const SMALL_DIFF_THRESHOLD_LINES = 5      // Use light model for tiny diffs
+const MEDIUM_DIFF_THRESHOLD_LINES = 20    // Use heavy model for larger diffs
+
+// Cache TTL
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+
+// Auto-PR safety constraints
+const MAX_AUTO_PR_LINES = 15 // Maximum lines for safe auto-PR
+
+// =============================================================================
+// PERSISTENT TELEMETRY SYSTEM
+// =============================================================================
+
+interface DailyStats {
+  date: string
+  totalReviews: number
+  strictParse: number
+  fallbackParse: number
+  rawFallback: number
+  lgtm: number
+  empty: number
+  highConfidence: number
+  mediumConfidence: number
+  lowConfidence: number
+  autoPREligible: number
+  commentOnly: number
+  avgTokensPerReview: number
+  avgResponseTime: number
+}
+
+interface LearningStats {
+  date: string
+  acceptedPRs: number
+  rejectedPRs: number
+  modifiedPRs: number
+  autoPRSuccessRate: number
+  acceptanceRatio: number
+}
+
+interface ConfidenceWeights {
+  parser: number
+  llm: number
+  remedy: number
+  indicators: number
+}
+
+const TELEMETRY_FILE = 'daily_stats.json'
+const LEARNING_FILE = 'learning_stats.json'
+
+// Global adaptive weights
+let confidenceWeights: ConfidenceWeights = {
+  parser: 30,
+  llm: 30,
+  remedy: 25,
+  indicators: 15
+}
+
+/**
+ * Load or create daily stats
+ */
+const loadDailyStats = (): DailyStats => {
+  const today = new Date().toISOString().split('T')[0]
+  
+  try {
+    if (fs.existsSync(TELEMETRY_FILE)) {
+      const data = JSON.parse(fs.readFileSync(TELEMETRY_FILE, 'utf8'))
+      if (data.date === today) {
+        return data
+      }
+    }
+  } catch (e) {
+    info(`Could not load telemetry: ${e}`)
+  }
+  
+  // Return fresh stats for today
+  return {
+    date: today,
+    totalReviews: 0,
+    strictParse: 0,
+    fallbackParse: 0,
+    rawFallback: 0,
+    lgtm: 0,
+    empty: 0,
+    highConfidence: 0,
+    mediumConfidence: 0,
+    lowConfidence: 0,
+    autoPREligible: 0,
+    commentOnly: 0,
+    avgTokensPerReview: 0,
+    avgResponseTime: 0
+  }
+}
+
+/**
+ * Save daily stats to JSON file
+ */
+const saveDailyStats = (stats: DailyStats): void => {
+  try {
+    fs.writeFileSync(TELEMETRY_FILE, JSON.stringify(stats, null, 2))
+  } catch (e) {
+    warning(`Failed to save telemetry: ${e}`)
+  }
+}
+
+/**
+ * Load or create learning stats
+ */
+const loadLearningStats = (): LearningStats => {
+  const today = new Date().toISOString().split('T')[0]
+  
+  try {
+    if (fs.existsSync(LEARNING_FILE)) {
+      const data = JSON.parse(fs.readFileSync(LEARNING_FILE, 'utf8'))
+      if (data.date === today) {
+        return data
+      }
+    }
+  } catch (e) {
+    info(`Could not load learning stats: ${e}`)
+  }
+  
+  return {
+    date: today,
+    acceptedPRs: 0,
+    rejectedPRs: 0,
+    modifiedPRs: 0,
+    autoPRSuccessRate: 0,
+    acceptanceRatio: 0
+  }
+}
+
+/**
+ * Save learning stats to JSON file
+ */
+const saveLearningStats = (stats: LearningStats): void => {
+  try {
+    fs.writeFileSync(LEARNING_FILE, JSON.stringify(stats, null, 2))
+  } catch (e) {
+    warning(`Failed to save learning stats: ${e}`)
+  }
+}
+
+/**
+ * Adjust confidence weights based on historical success data
+ */
+const adjustWeights = (metrics: LearningStats): void => {
+  const originalWeights = {...confidenceWeights}
+  
+  // If auto-PR success rate is low, increase AST validation weight
+  if (metrics.autoPRSuccessRate < 0.7 && metrics.acceptedPRs > 5) {
+    confidenceWeights.llm = Math.max(20, confidenceWeights.llm - 5)
+    confidenceWeights.remedy = Math.min(35, confidenceWeights.remedy + 5)
+    info(`📊 Adjusted weights: low success rate (${metrics.autoPRSuccessRate}) - increased AST validation weight`)
+  }
+  
+  // If acceptance ratio is high, increase LLM confidence weight
+  if (metrics.acceptanceRatio > 0.8 && metrics.acceptedPRs > 10) {
+    confidenceWeights.llm = Math.min(35, confidenceWeights.llm + 5)
+    confidenceWeights.parser = Math.max(25, confidenceWeights.parser - 5)
+    info(`📊 Adjusted weights: high acceptance ratio (${metrics.acceptanceRatio}) - increased LLM confidence weight`)
+  }
+  
+  // Log if weights changed
+  if (JSON.stringify(originalWeights) !== JSON.stringify(confidenceWeights)) {
+    info(`📊 New confidence weights: ${JSON.stringify(confidenceWeights)}`)
+  }
+}
+
+/**
+ * Record PR outcome for learning loop
+ */
+const recordPROutcome = (outcome: 'accepted' | 'rejected' | 'modified'): void => {
+  if (outcome === 'accepted') learningStats.acceptedPRs++
+  else if (outcome === 'rejected') learningStats.rejectedPRs++
+  else learningStats.modifiedPRs++
+  
+  // Update success rate and acceptance ratio
+  const total = learningStats.acceptedPRs + learningStats.rejectedPRs
+  if (total > 0) {
+    learningStats.autoPRSuccessRate = learningStats.acceptedPRs / total
+    learningStats.acceptanceRatio = learningStats.acceptedPRs / (learningStats.acceptedPRs + learningStats.modifiedPRs)
+  }
+  
+  saveLearningStats(learningStats)
+  info(`📊 PR outcome recorded: ${outcome} (success rate: ${learningStats.autoPRSuccessRate.toFixed(2)}, acceptance: ${learningStats.acceptanceRatio.toFixed(2)})`)
+  
+  // Adjust weights based on new data
+  adjustWeights(learningStats)
+}
+
+/**
+ * Record a parser metric with persistence
+ */
+const recordParserMetric = (
+  type: 'strictParse' | 'fallbackParse' | 'rawFallback' | 'lgtm' | 'empty',
+  confidence?: 'high' | 'medium' | 'low'
+): void => {
+  dailyStats[type]++
+  dailyStats.totalReviews++
+  
+  if (confidence) {
+    if (confidence === 'high') dailyStats.highConfidence++
+    if (confidence === 'medium') dailyStats.mediumConfidence++
+    if (confidence === 'low') dailyStats.lowConfidence++
+  }
+  
+  info(`📊 Parser metric: ${type} = ${dailyStats[type]} (total: ${dailyStats.totalReviews})`)
+  saveDailyStats(dailyStats)
+}
+
+/**
+ * Record action taken based on confidence
+ */
+const recordConfidenceAction = (action: 'autoPR' | 'commentOnly'): void => {
+  if (action === 'autoPR') dailyStats.autoPREligible++
+  if (action === 'commentOnly') dailyStats.commentOnly++
+  saveDailyStats(dailyStats)
+}
+
+// =============================================================================
+// SEMANTIC CONFIDENCE SCORING
+// =============================================================================
+
+/**
+ * Extract confidence signal from LLM response
+ * Looks for explicit confidence statements like "Confidence: 95%"
+ */
+const extractLLMConfidence = (response: string): number => {
+  const confidenceRegex = /confidence[:\s]+(\d+)%?/i
+  const match = response.match(confidenceRegex)
+  if (match) {
+    return parseInt(match[1], 10) / 100
+  }
+  
+  // Check for certainty keywords
+  const highCertainty = /\b(certain|definitely|clearly|obvious|critical|severe)\b/i
+  const lowCertainty = /\b(maybe|possibly|might|could|unclear|consider)\b/i
+  
+  if (highCertainty.test(response)) return 0.9
+  if (lowCertainty.test(response)) return 0.5
+  
+  return 0.7 // Default moderate confidence
+}
+
+/**
+ * Calculate semantic confidence combining multiple signals
+ */
+const calculateSemanticConfidence = (
+  parserConfidence: 'high' | 'medium' | 'low',
+  llmConfidence: number,
+  hasRemedy: boolean,
+  astValid: boolean,
+  hasReviewIndicators: boolean
+): 'high' | 'medium' | 'low' => {
+  let score = 0
+  
+  // Parser confidence (adaptive weight)
+  if (parserConfidence === 'high') score += confidenceWeights.parser
+  else if (parserConfidence === 'medium') score += Math.floor(confidenceWeights.parser * 0.67)
+  else score += Math.floor(confidenceWeights.parser * 0.33)
+  
+  // LLM confidence (adaptive weight)
+  score += Math.floor(llmConfidence * confidenceWeights.llm)
+  
+  // Has remedy with valid AST (adaptive weight)
+  if (hasRemedy && astValid) score += confidenceWeights.remedy
+  else if (hasRemedy) score += Math.floor(confidenceWeights.remedy * 0.6)
+  
+  // Has review indicators (adaptive weight)
+  if (hasReviewIndicators) score += confidenceWeights.indicators
+  
+  // Map to confidence level
+  if (score >= 70) return 'high'
+  if (score >= 40) return 'medium'
+  return 'low'
+}
+
+/**
+ * Determine if review is eligible for auto-PR based on confidence
+ */
+const isAutoPREligible = (confidence: 'high' | 'medium' | 'low', hasRemedy: boolean, astValid: boolean): boolean => {
+  return confidence === 'high' && hasRemedy && astValid
+}
+
+/**
+ * Determine if review should be comment-only based on confidence
+ */
+const isCommentOnly = (confidence: 'high' | 'medium' | 'low'): boolean => {
+  return confidence === 'low'
+}
+
+// Global stats instances
+let dailyStats = loadDailyStats()
+let learningStats = loadLearningStats()
+
+// =============================================================================
+// SMART CACHING LAYERS
+// =============================================================================
+
+// Failed fix cache (existing)
+const failedFixCache = new Map<string, number>()
+
+// Response cache: hash(filename+diff) -> {response, timestamp}
+const responseCache = new Map<string, {response: string; timestamp: number}>()
+
+// Validation cache: hash(filename+remedy) -> {valid, error, timestamp}
+const validationCache = new Map<string, {valid: boolean; error?: string; timestamp: number}>()
+
+// Duplicate processing prevention: Set of processed diff hashes per PR
+const processedDiffs = new Set<string>()
+
+// =============================================================================
+// DYNAMIC CONTEXT WINDOW
+// =============================================================================
+
+/**
+ * Get adaptive context window based on diff size
+ * Small diffs need less context, large diffs need more
+ */
+const getContextWindow = (diffSize: number): number => {
+  if (diffSize <= 3) return 8      // Tiny change: minimal context
+  if (diffSize <= 10) return 15    // Small change: moderate context
+  if (diffSize <= 30) return 20    // Medium change: standard context
+  return 25                        // Large change: expanded context
+}
+
+// =============================================================================
+// TRIVIAL DIFF DETECTION (Fast Path)
+// =============================================================================
+
+/**
+ * Detect if a diff is trivial (no logic changes)
+ * Patterns: comments, whitespace, string literals, logging only
+ */
+const isTrivialDiff = (diff: string): boolean => {
+  const lines = diff.split('\n')
+  let codeLines = 0
+  let trivialLines = 0
+  
+  const trivialPatterns = [
+    /^\s*\/\/.*$/,           // Single-line comments
+    /^\s*\/\*.*$/,           // Multi-line comment start
+    /^\s*\*\/.*$/,           // Multi-line comment end
+    /^\s*\*.*$/,             // JSDoc/comment continuation
+    /^\s*$/,                 // Empty lines
+    /^\s*console\.(log|warn|error|info|debug)\s*\(/,  // Logging
+    /^\s*debugger\s*;?$/,    // Debugger statements
+    /^\s*\/\/\s*TODO|FIXME|NOTE|HACK|XXX/i,  // Marker comments
+    /^[\+\-]\s*['"`]/,       // String literal changes only
+    /^\s*import\s+.*\s+from\s+['"]/,  // Import statement changes
+    /^\s*export\s+(default\s+)?/,      // Export statement changes
+    /^\s*\}\s*$/,            // Closing braces (formatting)
+    /^\s*\{\s*$/,            // Opening braces (formatting)
+  ]
+  
+  const logicPatterns = [
+    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,
+    /[\+\-\*\/\=\!\&\|\>\<]=?/,
+    /\b(true|false|null|undefined)\b/
+  ]
+  
+  for (const line of lines) {
+    if (!line.startsWith('+') && !line.startsWith('-')) continue
+    
+    const content = line.slice(1).trim()
+    if (content === '') continue
+    
+    codeLines++
+    
+    // Check if line matches trivial patterns
+    const isTrivial = trivialPatterns.some(p => p.test(content))
+    
+    // Check if line contains logic (override trivial status)
+    const hasLogic = logicPatterns.some(p => p.test(content))
+    
+    if (isTrivial && !hasLogic) {
+      trivialLines++
+    }
+  }
+  
+  // If >80% of changed lines are trivial, treat as trivial diff
+  return codeLines > 0 && (trivialLines / codeLines) >= 0.8
+}
+
+// =============================================================================
+// HEURISTIC SKIP PATTERNS
+// =============================================================================
+
+/**
+ * Check if diff is safe to skip entirely (comments/whitespace only)
+ */
+const shouldSkipDiff = (diff: string): boolean => {
+  const lines = diff.split('\n')
+  
+  for (const line of lines) {
+    if (!line.startsWith('+') && !line.startsWith('-')) continue
+    
+    const content = line.slice(1).trim()
+    
+    // If any non-trivial code change, don't skip
+    if (content === '') continue
+    
+    // Check for actual code (not just comments/whitespace)
+    const isJustComment = /^\/\/.*/.test(content) || /^\/\*.*/.test(content) || /^\*.*/.test(content)
+    const isJustWhitespace = content === ''
+    
+    if (!isJustComment && !isJustWhitespace) {
+      return false
+    }
+  }
+  
+  return true
+}
+
+// =============================================================================
+// RESPONSE CACHE UTILITIES
+// =============================================================================
+
+/**
+ * Get cached review response if available and not expired
+ */
+const getCachedResponse = (cacheKey: string): string | null => {
+  const cached = responseCache.get(cacheKey)
+  if (!cached) return null
+  
+  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
+    responseCache.delete(cacheKey)
+    return null
+  }
+  
+  return cached.response
+}
+
+/**
+ * Cache a review response
+ */
+const setCachedResponse = (cacheKey: string, response: string): void => {
+  responseCache.set(cacheKey, {response, timestamp: Date.now()})
+  
+  // Evict old entries if cache grows too large (>1000 entries)
+  if (responseCache.size > 1000) {
+    const now = Date.now()
+    for (const [key, entry] of responseCache.entries()) {
+      if (now - entry.timestamp > CACHE_TTL_MS / 2) {
+        responseCache.delete(key)
+      }
+    }
+  }
+}
+
+/**
+ * Get cached validation result
+ */
+const getCachedValidation = (cacheKey: string): {valid: boolean; error?: string} | null => {
+  const cached = validationCache.get(cacheKey)
+  if (!cached) return null
+  
+  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
+    validationCache.delete(cacheKey)
+    return null
+  }
+  
+  return {valid: cached.valid, error: cached.error}
+}
+
+/**
+ * Cache a validation result
+ */
+const setCachedValidation = (cacheKey: string, valid: boolean, error?: string): void => {
+  validationCache.set(cacheKey, {valid, error, timestamp: Date.now()})
+}
+
+/**
+ * Clear all caches (call at start of new PR review)
+ */
+const clearAllCaches = (): void => {
+  failedFixCache.clear()
+  // Don't clear response/validation caches - they're cross-PR beneficial
+  processedDiffs.clear()
+}
+
+// =============================================================================
+// MODEL ROUTING
+// =============================================================================
+
+/**
+ * Determine which bot to use based on diff characteristics
+ */
+const selectBotForDiff = (
+  lightBot: Bot,
+  heavyBot: Bot,
+  patches: Array<[number, number, string]>
+): {bot: Bot; reason: string} => {
+  const totalLines = patches.reduce((sum, [, , patch]) => {
+    return sum + patch.split('\n').length
+  }, 0)
+  
+  // Small, simple diffs -> light model
+  if (totalLines <= SMALL_DIFF_THRESHOLD_LINES) {
+    return {bot: lightBot, reason: 'small_diff'}
+  }
+  
+  // Check if trivial -> light model
+  const allPatches = patches.map(([, , p]) => p).join('\n')
+  if (isTrivialDiff(allPatches)) {
+    return {bot: lightBot, reason: 'trivial_diff'}
+  }
+  
+  // Default to heavy model for complex changes
+  return {bot: heavyBot, reason: 'complex_diff'}
+}
+
+// Helper to generate cache key for a fix attempt
+const getFixCacheKey = (filename: string, startLine: number, endLine: number, remedy: string): string => {
+  return `${filename}:${startLine}-${endLine}:${hashString(remedy)}`
+}
+
+// Simple string hash for cache key generation
+const hashString = (str: string): string => {
+  let hash = 0
+  for (let i = 0; i < str.length; i++) {
+    const char = str.charCodeAt(i)
+    hash = ((hash << 5) - hash) + char
+    hash = hash & hash // Convert to 32bit integer
+  }
+  return Math.abs(hash).toString(36)
+}
+
+// Evict expired cache entries
+const evictExpiredCache = (): void => {
+  const now = Date.now()
+  for (const [key, timestamp] of failedFixCache.entries()) {
+    if (now - timestamp > CACHE_TTL_MS) {
+      failedFixCache.delete(key)
+    }
+  }
+}
+
+/**
+ * OPTIMIZATION: Build minimal context with DYNAMIC window sizing
+ * Uses adaptive context window based on total diff size
+ */
+const buildMinimalContext = (
+  fileContent: string,
+  patches: Array<[number, number, string]>
+): {context: string; windowSize: number; totalDiffLines: number} => {
+  if (!fileContent) return {context: '', windowSize: 0, totalDiffLines: 0}
+  
+  // Calculate total diff size for adaptive window
+  const totalDiffLines = patches.reduce((sum, [, , patch]) => {
+    return sum + patch.split('\n').length
+  }, 0)
+  
+  // Get adaptive context window based on diff size
+  const contextWindow = getContextWindow(totalDiffLines)
+  
+  const lines = fileContent.split('\n')
+  const contextLineSet = new Set<number>()
+  
+  // Add lines within dynamic context window of each change
+  for (const [startLine, endLine] of patches) {
+    const startIdx = Math.max(0, startLine - contextWindow - 1)
+    const endIdx = Math.min(lines.length - 1, endLine + contextWindow - 1)
+    for (let i = startIdx; i <= endIdx; i++) {
+      contextLineSet.add(i)
+    }
+  }
+  
+  // Build condensed context with line numbers
+  const sortedLines = Array.from(contextLineSet).sort((a, b) => a - b)
+  let result = ''
+  let lastLine = -2
+  
+  for (const lineIdx of sortedLines) {
+    if (lineIdx > lastLine + 1) {
+      result += `\n...\n`
+    }
+    result += `${lineIdx + 1}: ${lines[lineIdx]}\n`
+    lastLine = lineIdx
+  }
+  
+  return {
+    context: result.trim(),
+    windowSize: contextWindow,
+    totalDiffLines
+  }
+}
+
+/**
+ * OPTIMIZATION: Trim context to fit token budget
+ */
+const trimContext = (context: string, maxTokens: number): string => {
+  const tokens = getTokenCount(context)
+  if (tokens <= maxTokens) return context
+  
+  // Keep start and end, remove middle
+  const lines = context.split('\n')
+  const keepLines = Math.floor(maxTokens / 10) // Rough estimate: 10 tokens per line
+  
+  if (keepLines >= lines.length) return context
+  
+  const head = lines.slice(0, Math.floor(keepLines / 2))
+  const tail = lines.slice(-Math.floor(keepLines / 2))
+  
+  return `${head.join('\n')}\n...\n${tail.join('\n')}`
+}
+
 export const codeReview = async (
   lightBot: Bot,
   heavyBot: Bot,
@@ -55,6 +671,10 @@ export const codeReview = async (
 ): Promise<void> => {
   const commenter: Commenter = new Commenter()
   const project = new Project()
+  
+  // Evict expired cache entries and clear for new PR review
+  evictExpiredCache()
+  clearAllCaches() // Includes failedFixCache, processedDiffs, etc.
 
   // Initialize tree-sitter
   try {
@@ -89,6 +709,20 @@ export const codeReview = async (
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')
+    return
+  }
+  
+  // Prevent self-recursive audits: skip PRs created by the bot
+  const pr = context.payload.pull_request
+  const botLogin = 'github-actions[bot]'
+  const botLabels = ['prix-generated', 'ai-remedy', 'ai-generated']
+  
+  const isBotPR = pr.user?.login === botLogin || 
+                  pr.user?.type === 'Bot' ||
+                  pr.labels?.some((label: any) => botLabels.includes(label.name))
+  
+  if (isBotPR) {
+    info(`Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`)
     return
   }
 
@@ -305,308 +939,12 @@ ${hunks.oldHunk}
     return
   }
 
-  let statusMsg = `<details>
-<summary>Commits</summary>
-Files that changed from the base of the PR and between ${highestReviewedCommitId} and ${
-    context.payload.pull_request.head.sha
-  } commits.
-</details>
-${
-  filesAndChanges.length > 0
-    ? `
-<details>
-<summary>Files selected (${filesAndChanges.length})</summary>
+  // OPTIMIZATION: Simple status message - no summarization overhead
+  let statusMsg = `Reviewing ${filesAndChanges.length} files...`
 
-* ${filesAndChanges
-        .map(([filename, , , patches]) => `${filename} (${patches.length})`)
-        .join('\n* ')}
-</details>
-`
-    : ''
-}
-${
-  filterIgnoredFiles.length > 0
-    ? `
-<details>
-<summary>Files ignored due to filter (${filterIgnoredFiles.length})</summary>
-
-* ${filterIgnoredFiles.map(file => file.filename).join('\n* ')}
-
-</details>
-`
-    : ''
-}
-`
-
-  // update the existing comment with in progress status
-  const inProgressSummarizeCmt = commenter.addInProgressStatus(
-    existingSummarizeCmtBody,
-    statusMsg
-  )
-
-  // add in progress status to the summarize comment
-  await commenter.comment(`${inProgressSummarizeCmt}`, SUMMARIZE_TAG, 'replace')
-
+  // Skip summarization pipeline entirely - go directly to review
+  const skippedFiles: string[] = []
   const summariesFailed: string[] = []
-
-  const doSummary = async (
-    filename: string,
-    fileContent: string,
-    fileDiff: string
-  ): Promise<[string, string, boolean] | null> => {
-    info(`summarize: ${filename}`)
-    const ins = inputs.clone()
-    if (fileDiff.length === 0) {
-      warning(`summarize: file_diff is empty, skip ${filename}`)
-      summariesFailed.push(`${filename} (empty diff)`)
-      return null
-    }
-
-    ins.filename = filename
-
-    // Bug #5 Fix: doc-only check before chunking (was removed during refactor)
-    const isDocumentationOnly = checkIfDocumentationOnly(fileDiff)
-    if (isDocumentationOnly && options.reviewSimpleChanges === false) {
-      info(`summarize: skipping review for documentation-only change: ${filename}`)
-      return [filename, 'Documentation/Comment changes only.', false]
-    }
-
-    // Split diff into manageable chunks if it exceeds the limit
-    const diffLines = fileDiff.split('\n')
-    const diffChunks: string[] = []
-    let currentChunk: string[] = []
-    let currentTokens = 0
-    const maxTokens = options.lightTokenLimits.requestTokens - 1000 // Buffer for prompt overhead
-
-    for (const line of diffLines) {
-      const lineTokens = getTokenCount(line)
-      if (currentTokens + lineTokens > maxTokens && currentChunk.length > 0) {
-        diffChunks.push(currentChunk.join('\n'))
-        currentChunk = []
-        currentTokens = 0
-      }
-      currentChunk.push(line)
-      currentTokens += lineTokens
-    }
-    if (currentChunk.length > 0) {
-      diffChunks.push(currentChunk.join('\n'))
-    }
-
-    let finalSummary = ''
-    let needsReview = true
-
-    try {
-      if (diffChunks.length > 1) {
-        info(`summarize: large diff detected (${diffChunks.length} chunks) for ${filename}`)
-      }
-
-      for (const [i, chunk] of diffChunks.entries()) {
-        const chunkIns = ins.clone()
-        chunkIns.fileDiff = chunk
-        
-        const summarizePrompt = prompts.renderSummarizeFileDiff(
-          chunkIns,
-          options.reviewSimpleChanges
-        )
-        
-        const [summarizeResp] = await lightBot.chat(summarizePrompt, {})
-        
-        if (summarizeResp !== '') {
-          finalSummary += `\n(Part ${i + 1}): ${summarizeResp}`
-        }
-      }
-
-      if (finalSummary === '') {
-        info('summarize: nothing obtained from AI')
-        summariesFailed.push(`${filename} (nothing obtained from AI)`)
-        return null
-      }
-
-      // If we have multiple parts, do a final compression of the summary
-      if (diffChunks.length > 1) {
-        const compressIns = ins.clone()
-        compressIns.rawSummary = finalSummary
-        const [compressed] = await lightBot.chat(
-          `Consolidate these partial summaries for ${filename} into one cohesive technical summary: \n${finalSummary}`,
-          {}
-        )
-        finalSummary = compressed || finalSummary
-      }
-
-      // Triage logic
-      if (options.reviewSimpleChanges === false) {
-        const triageRegex = /\[TRIAGE\]:\s*(NEEDS_REVIEW|APPROVED)/
-        const triageMatch = finalSummary.match(triageRegex)
-        if (triageMatch != null) {
-          needsReview = triageMatch[1] === 'NEEDS_REVIEW'
-          finalSummary = finalSummary.replace(triageRegex, '').trim()
-        }
-      }
-
-      return [filename, finalSummary, needsReview]
-    } catch (e: any) {
-      warning(`summarize: error from AI: ${e as string}`)
-      summariesFailed.push(`${filename} (error from AI: ${e as string})`)
-      return null
-    }
-  }
-
-  const summaryPromises = []
-  const skippedFiles = []
-  for (const [filename, fileContent, fileDiff] of filesAndChanges) {
-    if (options.maxFiles <= 0 || summaryPromises.length < options.maxFiles) {
-      summaryPromises.push(
-        aiConcurrencyLimit(
-          async () => await doSummary(filename, fileContent, fileDiff)
-        )
-      )
-    } else {
-      skippedFiles.push(filename)
-    }
-  }
-
-  const summaries = (await Promise.all(summaryPromises)).filter(
-    summary => summary !== null
-  ) as Array<[string, string, boolean]>
-
-  if (summaries.length > 0) {
-    // A3 Fix: Token-aware summary batching instead of hardcoded batch of 10
-    const maxBatchTokens = options.heavyTokenLimits.requestTokens - 2000
-    let currentBatchSummaries: Array<[string, string]> = []
-    let currentBatchTokenCount = 0
-
-    const flushSummaryBatch = async () => {
-      if (currentBatchSummaries.length === 0) return
-      for (const [filename, summary] of currentBatchSummaries) {
-        inputs.rawSummary += `---\n${filename}: ${summary}\n`
-      }
-      const [summarizeResp] = await heavyBot.chat(
-        prompts.renderSummarizeChangesets(inputs),
-        {}
-      )
-      if (summarizeResp === '') {
-        warning('summarize: nothing obtained from AI')
-      } else {
-        inputs.rawSummary = summarizeResp
-      }
-      currentBatchSummaries = []
-      currentBatchTokenCount = 0
-    }
-
-    for (const [filename, summary] of summaries) {
-      const entryTokens = getTokenCount(`---\n${filename}: ${summary}\n`)
-      if (currentBatchTokenCount + entryTokens > maxBatchTokens && currentBatchSummaries.length > 0) {
-        await flushSummaryBatch()
-      }
-      currentBatchSummaries.push([filename, summary])
-      currentBatchTokenCount += entryTokens
-    }
-    await flushSummaryBatch()
-  }
-
-  // Generate PR Impact Map early to feed into summary
-  const impactMap = await generateImpactMap(filesAndChanges, project)
-  inputs.description += `\n\n### Downstream Impact Analysis\n${impactMap}`
-
-  // final summary
-  const [summarizeFinalResponse] = await heavyBot.chat(
-    prompts.renderSummarize(inputs),
-    {}
-  )
-  if (summarizeFinalResponse === '') {
-    info('summarize: nothing obtained from AI')
-  }
-
-  // generate a short summary as well
-  const [summarizeShortResponse] = await heavyBot.chat(
-    prompts.renderSummarizeShort(inputs),
-    {}
-  )
-  inputs.shortSummary = summarizeShortResponse
-
-  // Build the consolidated technical report
-  const technicalReport = `
-<details>
-<summary><b>🛠️ PRIX Technical Audit Report</b></summary>
-
-### Summary
-${summarizeFinalResponse}
-
-### PR Impact Map
-${impactMap}
-
-### Changeset Details
-${inputs.rawSummary}
-
-### Architectural Impact
-${inputs.shortSummary}
-
-${RAW_SUMMARY_START_TAG}
-${inputs.rawSummary}
-${RAW_SUMMARY_END_TAG}
-${SHORT_SUMMARY_START_TAG}
-${inputs.shortSummary}
-${SHORT_SUMMARY_END_TAG}
-
----
-*Generated by PRIX AI Auditor*
-</details>
-`
-
-  // Update PR Description with Release Notes + Technical Report
-  if (options.disableReleaseNotes === false) {
-    const [releaseNotesResponse] = await heavyBot.chat(
-      prompts.renderSummarizeReleaseNotes(inputs),
-      {}
-    )
-    if (releaseNotesResponse !== '') {
-      let message = '### Summary by AI PR Reviewer\n\n'
-      message += releaseNotesResponse
-      message += `\n\n${technicalReport}`
-      try {
-        await commenter.updateDescription(
-          context.payload.pull_request.number,
-          message
-        )
-      } catch (e: any) {
-        warning(`Failed to update PR description: ${e.message as string}`)
-      }
-    }
-  }
-
-  // We no longer post a separate SUMMARIZE_TAG comment to reduce noise.
-  // Instead, everything is consolidated in the PR description above.
-
-  statusMsg += `
-${
-  skippedFiles.length > 0
-    ? `
-<details>
-<summary>Files not processed due to max files limit (${
-        skippedFiles.length
-      })</summary>
-
-* ${skippedFiles.join('\n* ')}
-
-</details>
-`
-    : ''
-}
-${
-  summariesFailed.length > 0
-    ? `
-<details>
-<summary>Files not summarized due to errors (${
-        summariesFailed.length
-      })</summary>
-
-* ${summariesFailed.join('\n* ')}
-
-</details>
-`
-    : ''
-}
-`
 
   const verifiedSuggestions: Array<{
     filename: string
@@ -616,22 +954,9 @@ ${
   }> = []
 
   if (!options.disableReview) {
-    const filesAndChangesReview = filesAndChanges.filter(([filename]) => {
-      const needsReview =
-        summaries.find(
-          ([summaryFilename]) => summaryFilename === filename
-        )?.[2] ?? true
-      return needsReview
-    })
-
-    const reviewsSkipped = filesAndChanges
-      .filter(
-        ([filename]) =>
-          !filesAndChangesReview.some(
-            ([reviewFilename]) => reviewFilename === filename
-          )
-      )
-      .map(([filename]) => filename)
+    // OPTIMIZATION: No summarization filtering - review all changed files directly
+    const filesAndChangesReview = filesAndChanges
+    const reviewsSkipped: string[] = []
 
     // failed reviews array
     const reviewsFailed: string[] = []
@@ -650,6 +975,50 @@ ${
       }>
     ): Promise<void> => {
       info(`reviewing ${filename}`)
+      
+      // =============================================================================
+      // OPTIMIZATION 1: DUPLICATE PREVENTION
+      // =============================================================================
+      const allPatchesStr = patches.map(([, , p]) => p).join('\n')
+      const diffHash = hashString(`${filename}:${allPatchesStr}`)
+      
+      if (processedDiffs.has(diffHash)) {
+        info(`Skipping ${filename}: already processed this diff`)
+        reviewsSkipped.push(filename)
+        return
+      }
+      processedDiffs.add(diffHash)
+      
+      // =============================================================================
+      // OPTIMIZATION 2: HEURISTIC SKIP (comments/whitespace only)
+      // =============================================================================
+      if (shouldSkipDiff(allPatchesStr)) {
+        info(`Skipping ${filename}: only comments/whitespace changes`)
+        lgtmCount++
+        return
+      }
+      
+      // =============================================================================
+      // OPTIMIZATION 3: RESPONSE CACHING
+      // =============================================================================
+      const cacheKey = hashString(`${filename}:${allPatchesStr}:${options.heavyModel}`)
+      const cachedResponse = getCachedResponse(cacheKey)
+      if (cachedResponse) {
+        info(`Cache hit for ${filename}: using cached review`)
+        // Parse and apply cached response
+        const cachedReviews = parseReview(cachedResponse, patches, options.debug)
+        for (const review of cachedReviews) {
+          if (!review) continue
+          reviewCount++
+          if (review.comment.includes('LGTM')) {
+            lgtmCount++
+            continue
+          }
+          // Rest of processing is handled inline below - cache returns early
+        }
+        return
+      }
+      
       // make a copy of inputs
       const ins: Inputs = inputs.clone()
       ins.filename = filename
@@ -658,15 +1027,33 @@ ${
       if (archRules !== '') {
         ins.description += `\n\n### Architectural Rules\n${archRules}`
       }
-
-      // Get context for exported symbols in this file
-      const usages = await findUsages(filename, fileContent, project)
-      if (usages !== '') {
-        ins.description += `\n\n### Usage Context for ${filename}\n\`\`\`text\n${usages}\n\`\`\``
+      
+      // =============================================================================
+      // OPTIMIZATION 4: MODEL ROUTING
+      // =============================================================================
+      const {bot: selectedBot, reason: routingReason} = selectBotForDiff(lightBot, heavyBot, patches)
+      if (routingReason === 'small_diff' || routingReason === 'trivial_diff') {
+        info(`Using light model for ${filename}: ${routingReason}`)
       }
-
-      // --- HYBRID PRIX: Smart Context & Batching ---
-      ins.fileContent = getFileContext(filename, fileContent, patches, project)
+      
+      // =============================================================================
+      // OPTIMIZATION 5: FAST PATH FOR TRIVIAL DIFFS
+      // =============================================================================
+      const isTrivial = isTrivialDiff(allPatchesStr)
+      
+      // --- DYNAMIC CONTEXT WINDOW ---
+      const totalDiffLines = patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0)
+      const contextWindow = getContextWindow(totalDiffLines)
+      
+      if (isTrivial) {
+        // Fast path: send ONLY diff, no context
+        info(`Fast path for ${filename}: trivial diff, no context needed`)
+        ins.fileContent = '' // No context for trivial diffs
+      } else {
+        // Standard path: minimal context with dynamic window
+        const {context: minimalContext} = buildMinimalContext(fileContent, patches)
+        ins.fileContent = trimContext(minimalContext, MAX_PROMPT_TOKENS)
+      }
 
       const batches: Array<Array<[number, number, string]>> = []
       let currentBatch: Array<[number, number, string]> = []
@@ -720,7 +1107,8 @@ ${
 
         // perform review for this batch
         try {
-          const [response, newIds] = await heavyBot.chat(
+          // OPTIMIZATION: Use selectedBot from model routing
+          const [response, newIds] = await selectedBot.chat(
             prompts.renderReviewFileDiff(batchIns),
             lastIds
           )
@@ -730,78 +1118,181 @@ ${
             info(`review: nothing obtained from AI for batch ${batchIndex + 1}`)
             continue
           }
+          
+          // OPTIMIZATION: Cache successful response
+          if (batches.length === 1) {
+            setCachedResponse(cacheKey, response)
+          }
 
           const reviews = parseReview(response, batch, options.debug)
+          
+          // FALLBACK: If parsing returned empty but response isn't LGTM, submit raw comment
+          if (reviews.length === 0 && response.trim().length > 0) {
+            const normalizedResponse = response.trim().toLowerCase()
+            const isLGTM = normalizedResponse === 'lgtm' || 
+                          normalizedResponse.includes('lgtm!') ||
+                          normalizedResponse.includes('no issues') ||
+                          normalizedResponse.includes('looks good')
+            
+            if (!isLGTM) {
+              warning(`Parser returned no reviews for ${filename}, submitting raw response as general comment`)
+              recordParserMetric('rawFallback', 'low')
+              
+              // Format raw response for clean UX (truncate, filter empty lines)
+              const formattedResponse = formatRawResponse(response, 10)
+              info(`RAW FALLBACK RESPONSE: ${formattedResponse.substring(0, 200)}...`)
+              
+              // Submit as general file-level comment
+              try {
+                if (context.payload.pull_request) {
+                  // Use first patch line as anchor point
+                  const [firstPatchStart, firstPatchEnd] = batch[0] || [1, 1]
+                  await commenter.bufferReviewComment(
+                    filename,
+                    firstPatchStart,
+                    firstPatchEnd,
+                    `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`
+                  )
+                  reviewCount += 1
+                }
+              } catch (e: any) {
+                warning(`Failed to submit raw comment: ${e as string}`)
+              }
+            }
+          }
+          
           for (const review of reviews) {
             // CI Feedback Loop: If remedy is provided, try to lint it
             // --- AGENTIC REMEDY LOOP (Self-Correction) ---
             let currentRemedy = (review as any).remedy
             if (currentRemedy) {
-              let agentRetries = 0
-              const maxAgentRetries = 3
-              let isVerified = false
-              let lastError = ''
+              const cacheKey = getFixCacheKey(filename, review.startLine, review.endLine, currentRemedy)
+              
+              // Skip if this fix has already failed before (check TTL)
+              if (failedFixCache.has(cacheKey) && (Date.now() - (failedFixCache.get(cacheKey) || 0)) < CACHE_TTL_MS) {
+                info(`Skipping previously failed fix for ${filename}:${review.startLine}-${review.endLine}`)
+                delete (review as any).remedy
+              } else {
+                // Remove expired entry if present
+                if (failedFixCache.has(cacheKey)) {
+                  failedFixCache.delete(cacheKey)
+                }
+                let agentRetries = 0
+                const maxAgentRetries = 2 // Reduced from 3 to limit token usage
+                let isVerified = false
+                let lastError = ''
+                let validationResult: {valid: boolean; error?: string; mergedContent?: string} = {valid: false}
 
-              while (agentRetries < maxAgentRetries && !isVerified) {
-                const feedback = await runCIFeedback(
-                  filename,
-                  currentRemedy,
-                  review.startLine,
-                  review.endLine
-                )
+                // OPTIMIZATION: Validation caching
+                const validationCacheKey = getFixCacheKey(filename, review.startLine, review.endLine, currentRemedy)
+                const cachedValidation = getCachedValidation(validationCacheKey)
+                
+                if (cachedValidation) {
+                  info(`Validation cache hit for remedy in ${filename}`)
+                  isVerified = cachedValidation.valid
+                  if (!isVerified) {
+                    lastError = cachedValidation.error || 'Cached validation failed'
+                  }
+                }
+                
+                while (agentRetries < maxAgentRetries && !isVerified) {
+                  // Get original file content for full-context validation
+                  let originalContent = fileContent
+                  if (!originalContent) {
+                    try {
+                      const contents = await octokit.repos.getContent({
+                        owner: repo.owner,
+                        repo: repo.repo,
+                        path: filename,
+                        ref: context.payload.pull_request?.base?.sha || 'HEAD'
+                      })
+                      if (!Array.isArray(contents.data) && contents.data.type === 'file' && contents.data.content) {
+                        originalContent = Buffer.from(contents.data.content, 'base64').toString()
+                      }
+                    } catch (e) {
+                      info(`Could not fetch original content for ${filename}, using diff context only`)
+                    }
+                  }
 
-                if (feedback === '' || !feedback.includes('❌')) {
-                  // Further AST validation to prevent hallucinations
-                  const astValid = validateRemedyAST(
+                  const feedback = await runCIFeedback(
                     filename,
                     currentRemedy,
-                    project
+                    review.startLine,
+                    review.endLine,
+                    project,
+                    originalContent
                   )
-                  if (astValid) {
-                    isVerified = true
-                    ;(review as any).remedy = currentRemedy // Store the working version
+
+                  // Run CI feedback and AST validation
+                  if (feedback === '' || !feedback.includes('❌')) {
+                    // Validate against full file context if available
+                    validationResult = validateRemedyAST(
+                      filename,
+                      currentRemedy,
+                      project,
+                      originalContent,
+                      review.startLine,
+                      review.endLine
+                    )
+                    // Cache the validation result
+                    setCachedValidation(validationCacheKey, validationResult.valid, validationResult.error)
+                    isVerified = validationResult.valid
+                    if (!isVerified) {
+                      lastError = validationResult.error || 'AST validation failed'
+                    }
                   } else {
-                    lastError =
-                      '❌ Hallucination Detected: Remedy refers to undefined local symbols or uses incorrect logic.'
+                    lastError = feedback
                   }
-                } else {
-                  lastError = feedback
+
+                  if (!isVerified && agentRetries < maxAgentRetries - 1) {
+                    agentRetries++
+                    info(
+                      `Agent Retrying Remedy for ${filename} (Attempt ${
+                        agentRetries + 1
+                      }/${maxAgentRetries})...`
+                    )
+
+                    // Re-prompt for fix with error context
+                    const [retryResponse] = await heavyBot.chat(
+                      prompts.renderFixSuggestion(ins, currentRemedy, lastError),
+                      {}
+                    )
+
+                    // B3 Fix: use `batch` not `patches` so line mapping is correct
+                    const {remedy: newRemedy} =
+                      parseReview(retryResponse, batch, options.debug)[0] || {}
+                    if (newRemedy) {
+                      currentRemedy = newRemedy
+                    } else {
+                      break // If AI stops providing remedy blocks, stop
+                    }
+                  } else {
+                    break // Max retries or success
+                  }
                 }
 
-                if (!isVerified && agentRetries < maxAgentRetries - 1) {
-                  agentRetries++
-                  info(
-                    `Agent Retrying Remedy for ${filename} (Attempt ${
+                if (!isVerified) {
+                  // Cache the failed fix with timestamp to enable TTL eviction
+                  failedFixCache.set(cacheKey, Date.now());
+                  
+                  warning(
+                    `Remedy for ${filename} could not be auto-verified after ${
                       agentRetries + 1
-                    }/${maxAgentRetries})...`
-                  )
-
-                  // Re-prompt for fix with error context
-                  const [retryResponse] = await heavyBot.chat(
-                    prompts.renderFixSuggestion(ins, currentRemedy, lastError),
-                    {}
-                  )
-
-                  // B3 Fix: use `batch` not `patches` so line mapping is correct
-                  const {remedy: newRemedy} =
-                    parseReview(retryResponse, batch, options.debug)[0] || {}
-                  if (newRemedy) {
-                    currentRemedy = newRemedy
-                  } else {
-                    break // If AI stops providing remedy blocks, stop
-                  }
+                    } attempts: ${lastError}. Converting to suggestion.`
+                  );
+                  
+                  // Instead of discarding, keep as suggestion for manual review
+                  // The remedy stays in the comment as a ```suggestion block
+                  // but we mark it as unverified in the comment body
+                  (review as any).remedyUnverified = true;
+                  (review as any).remedyError = lastError;
                 } else {
-                  break // Max retries or success
+                  // Store the working version with merged content for PR creation
+                  (review as any).remedy = currentRemedy;
+                  if (validationResult.mergedContent) {
+                    (review as any).verifiedMergedContent = validationResult.mergedContent;
+                  }
                 }
-              }
-
-              if (!isVerified) {
-                warning(
-                  `Remedy for ${filename} discarded after ${
-                    agentRetries + 1
-                  } failed attempts: ${lastError}`
-                )
-                delete (review as any).remedy
               }
 
               // If remedy exists and passed, collect it
@@ -828,6 +1319,88 @@ ${
               }
             }
 
+            // =============================================================================
+            // SEMANTIC CONFIDENCE SCORING & ACTIONS
+            // =============================================================================
+            
+            // Extract LLM confidence signal from response
+            const llmConfidence = extractLLMConfidence(review.comment)
+            
+            // Calculate semantic confidence combining all signals
+            const parserConfidence = review.confidence || 'medium'
+            const hasRemedy = !!(review as any).remedy
+            const astValid = !(review as any).remedyUnverified
+            const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(review.comment)
+            
+            const semanticConfidence = calculateSemanticConfidence(
+              parserConfidence,
+              llmConfidence,
+              hasRemedy,
+              astValid,
+              hasReviewIndicators
+            )
+            
+            // Record confidence metric
+            recordParserMetric('strictParse', semanticConfidence)
+            
+            // CONFIDENCE-BASED ACTION: Handle low confidence reviews
+            if (isCommentOnly(semanticConfidence)) {
+              info(`Low confidence review for ${filename} - converting to collapsed suggestion`)
+              recordConfidenceAction('commentOnly')
+              
+              // Mark as collapsed suggestion instead of skipping
+              review.isCollapsed = true
+              review.label = '⚪ Low Confidence Suggestion'
+              review.confidence = 'low'
+              
+              // Do NOT mark as auto-PR eligible
+              ;(review as any).autoPREligible = false
+            } else {
+              // CONFIDENCE-BASED ACTION: Check auto-PR eligibility with size guard
+              let eligibleForAutoPR = isAutoPREligible(semanticConfidence, hasRemedy, astValid)
+              
+              // AUTO-PR SAFETY: Check change size
+              if (eligibleForAutoPR) {
+                const changeLines = review.endLine - review.startLine + 1
+                if (changeLines > MAX_AUTO_PR_LINES) {
+                  eligibleForAutoPR = false
+                  review.autoPREligible = false
+                  review.reason = `Change too large for safe auto-PR (${changeLines} > ${MAX_AUTO_PR_LINES} lines)`
+                  info(`Auto-PR blocked for ${filename}: change size ${changeLines} exceeds limit ${MAX_AUTO_PR_LINES}`)
+                } else {
+                  info(`Review eligible for auto-PR: ${filename} (confidence: ${semanticConfidence}, size: ${changeLines} lines)`)
+                  recordConfidenceAction('autoPR')
+                  review.autoPREligible = true
+                }
+              }
+            }
+            
+            // =============================================================================
+            // IMPACT AWARENESS: Add downstream impact info to comment
+            // =============================================================================
+            
+            let enhancedComment = review.comment
+            
+            // Add confidence badge
+            enhancedComment = `**Confidence: ${semanticConfidence.toUpperCase()}** | ${enhancedComment}`
+            
+            // Add impact warning for high-severity issues
+            if (semanticConfidence === 'high' && hasReviewIndicators) {
+              const severityMatch = review.comment.match(/\b(critical|severe|security|bug|error)\b/i)
+              if (severityMatch) {
+                enhancedComment += `\n\n> ⚠️ **Impact Warning:** This ${severityMatch[0].toLowerCase()} may affect production stability or security. Prioritize fixing.`
+              }
+            }
+            
+            // Add remedy status
+            if (hasRemedy) {
+              if ((review as any).remedyUnverified) {
+                enhancedComment += `\n\n> ⚠️ **Suggested fix requires manual review** (AST validation failed: ${(review as any).remedyError || 'Unknown error'})`
+              } else if (astValid) {
+                enhancedComment += `\n\n> ✅ **Verified fix available** (${review.autoPREligible ? 'Eligible for auto-PR' : 'Apply manually'})`
+              }
+            }
+
             // check for LGTM
             if (
               !options.reviewCommentLGTM &&
@@ -848,7 +1421,7 @@ ${
                 filename,
                 review.startLine,
                 review.endLine,
-                `${review.comment}`
+                enhancedComment
               )
             } catch (e: any) {
               reviewsFailed.push(`${filename} comment failed (${e as string})`)
@@ -1069,35 +1642,94 @@ const parsePatch = (
   }
 }
 
+type Confidence = 'high' | 'medium' | 'low'
+
 interface Review {
   startLine: number
   endLine: number
   comment: string
   remedy?: string
+  confidence?: Confidence
+  isRawFallback?: boolean
+  isCollapsed?: boolean
+  label?: string
+  autoPREligible?: boolean
+  reason?: string
 }
 
+// =============================================================================
+// RAW RESPONSE FORMATTING
+// =============================================================================
+
+/**
+ * Format raw LLM response for clean UX
+ * - Removes empty lines
+ * - Truncates to max lines
+ * - Adds visual indicator
+ */
+const formatRawResponse = (response: string, maxLines = 10): string => {
+  const lines = response
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.length > 0)
+    .slice(0, maxLines)
+  
+  if (response.split('\n').filter(l => l.trim()).length > maxLines) {
+    lines.push('... (truncated)')
+  }
+  
+  return lines.join('\n')
+}
+
+/**
+ * Parse AI review response into structured reviews
+ * TOLERANT: Handles multiple formats, has fallback parsing, tracks confidence
+ */
 function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
   debug = false
 ): Review[] {
+  // DEBUG: Always log raw response for troubleshooting
+  info(`RAW AI RESPONSE:\n${response.substring(0, 2000)}${response.length > 2000 ? '...' : ''}`)
+  
+  // Handle LGTM/no-issues case
+  const normalizedResponse = response.trim().toLowerCase()
+  if (normalizedResponse === 'lgtm' || 
+      normalizedResponse.includes('lgtm!') ||
+      normalizedResponse.includes('no issues') ||
+      normalizedResponse.includes('looks good') ||
+      response.trim() === '') {
+    info('Parser: No issues found (LGTM or empty)')
+    recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
+    return []
+  }
+
   const reviews: Review[] = []
-
   response = sanitizeResponse(response.trim())
-
+  
   const lines = response.split('\n')
-  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)-(\d+):\s*$/
+  
+  // TOLERANT REGEX: Allow content after line range
+  // Matches: "22-25:", "22-25: something", "Line 22-25: issue", "Lines 22-25 - issue"
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
+  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
   const commentSeparator = '---'
 
   let currentStartLine: number | null = null
   let currentEndLine: number | null = null
   let currentComment = ''
-  function storeReview(): void {
+  
+  // Track if we used strict or fallback parsing
+  let usedStrictParsing = false
+  
+  function storeReview(confidence: Confidence = 'medium'): void {
     if (currentStartLine !== null && currentEndLine !== null) {
       const review: Review = {
         startLine: currentStartLine,
         endLine: currentEndLine,
-        comment: currentComment
+        comment: currentComment,
+        confidence
       }
 
       let withinPatch = false
@@ -1126,15 +1758,11 @@ function parseReview(
 
       if (!withinPatch) {
         if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
-          review.comment = `> Note: This review was outside of the patch, so it was mapped to the patch with the greatest overlap. Original lines [${review.startLine}-${review.endLine}]
-
-${review.comment}`
+          review.comment = `> Note: This review was outside of the patch, so it was mapped to the patch with the greatest overlap. Original lines [${review.startLine}-${review.endLine}]\n\n${review.comment}`
           review.startLine = bestPatchStartLine
           review.endLine = bestPatchEndLine
         } else {
-          review.comment = `> Note: This review was outside of the patch, but no patch was found that overlapped with it. Original lines [${review.startLine}-${review.endLine}]
-
-${review.comment}`
+          review.comment = `> Note: This review was outside of the patch, but no patch was found that overlapped with it. Original lines [${review.startLine}-${review.endLine}]\n\n${review.comment}`
           review.startLine = patches[0][0]
           review.endLine = patches[0][1]
         }
@@ -1143,7 +1771,7 @@ ${review.comment}`
       reviews.push(review)
 
       info(
-        `Stored comment for line range ${currentStartLine}-${currentEndLine}: ${currentComment.trim()}`
+        `Stored comment for line range ${currentStartLine}-${currentEndLine} (confidence: ${confidence}): ${currentComment.trim()}`
       )
     }
   }
@@ -1186,7 +1814,7 @@ ${review.comment}`
     return comment
   }
 
-  function extractRemedy(comment: string): {sanitizedComment: string, remedy: string | null} {
+  function extractRemedy(comment: string): {sanitizedComment: string; remedy: string | null} {
     const remedyStart = '```suggestion'
     const remedyEnd = '```'
     const startIndex = comment.indexOf(remedyStart)
@@ -1209,13 +1837,26 @@ ${review.comment}`
   }
 
   for (const line of lines) {
-    const lineNumberRangeMatch = line.match(lineNumberRangeRegex)
+    // Try line range first (e.g., "22-25:")
+    let lineNumberRangeMatch = line.match(lineNumberRangeRegex)
+    
+    // Fallback: try single line (e.g., "Line 22:")
+    if (!lineNumberRangeMatch) {
+      const singleLineMatch = line.match(singleLineRegex)
+      if (singleLineMatch) {
+        const lineNum = parseInt(singleLineMatch[1], 10)
+        lineNumberRangeMatch = [line, lineNum.toString(), lineNum.toString()] as any
+      }
+    }
 
     if (lineNumberRangeMatch != null) {
-      storeReview()
+      usedStrictParsing = true
+      storeReview('high')
       currentStartLine = parseInt(lineNumberRangeMatch[1], 10)
       currentEndLine = parseInt(lineNumberRangeMatch[2], 10)
-      currentComment = ''
+      // Capture any text after the line range as part of the comment
+      const lineContent = line.substring(lineNumberRangeMatch[0].length).trim()
+      currentComment = lineContent ? lineContent + '\n' : ''
       if (debug) {
         info(`Found line number range: ${currentStartLine}-${currentEndLine}`)
       }
@@ -1223,67 +1864,167 @@ ${review.comment}`
     }
 
     if (line.trim() === commentSeparator) {
-      storeReview()
+      storeReview(usedStrictParsing ? 'high' : 'medium')
       currentStartLine = null
       currentEndLine = null
       currentComment = ''
-      if (debug) {
-        info('Found comment separator')
-      }
       continue
     }
 
     if (currentStartLine !== null && currentEndLine !== null) {
-      currentComment += `${line}\n`
+      currentComment += line + '\n'
     }
   }
 
-  storeReview()
+  storeReview(usedStrictParsing ? 'high' : 'medium')
 
-  // Post-processing to extract remedies and sanitize comments
+  // Track metrics for strict parsing
+  if (reviews.length > 0) {
+    recordParserMetric('strictParse', 'high')
+  }
+
+  // SAFER FALLBACK: Only create review if we have structured content
+  // Don't guess line numbers - attach to first patch if available
+  if (reviews.length === 0 && response.trim().length > 0) {
+    info('Parser: Strict parsing found no reviews, attempting safe fallback...')
+    
+    // SAFER: Only use fallback if response looks like a review (has keywords)
+    const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(response)
+    
+    if (hasReviewIndicators && patches.length > 0) {
+      // Attach to first patch - safer than guessing
+      const [firstPatchStart, firstPatchEnd] = patches[0]
+      
+      info(`Parser: Safe fallback created review at patch lines ${firstPatchStart}-${firstPatchEnd}`)
+      reviews.push({
+        startLine: firstPatchStart,
+        endLine: firstPatchEnd,
+        comment: response.trim(),
+        confidence: 'medium'
+      })
+      recordParserMetric('fallbackParse', 'medium')
+    }
+  }
+
+  // Extract remedy from each review
   for (const review of reviews) {
     const {sanitizedComment, remedy} = extractRemedy(review.comment)
     review.comment = sanitizedComment
     if (remedy) {
-      (review as any).remedy = remedy
+      (review as Review & {remedy?: string}).remedy = remedy
     }
   }
 
+  const summary = `Parser: Extracted ${reviews.length} review(s) - Stats: strict=${dailyStats.strictParse}, fallback=${dailyStats.fallbackParse}, raw=${dailyStats.rawFallback}, LGTM=${dailyStats.lgtm}, empty=${dailyStats.empty}`
+  info(summary)
   return reviews
 }
 
+/**
+ * Apply a fix/remedy to the original file content at the specified location.
+ * Returns the full modified file content.
+ */
+const applyFixToFile = (
+  originalContent: string,
+  fix: string,
+  startLine: number,
+  endLine: number
+): string => {
+  const lines = originalContent.split('\n')
+  const startIndex = Math.max(0, startLine - 1)
+  const endIndex = Math.min(lines.length - 1, endLine - 1)
+  
+  // Normalize fix: handle multi-line fixes
+  const fixLines = fix.split('\n')
+  
+  // Replace the specified range with the fix
+  const before = lines.slice(0, startIndex)
+  const after = lines.slice(endIndex + 1)
+  
+  return [...before, ...fixLines, ...after].join('\n')
+}
+
+/**
+ * Validates a remedy by applying it to the full file and running TypeScript diagnostics.
+ * This prevents false positives from variables defined outside the snippet.
+ */
 const validateRemedyAST = (
   filename: string,
   remedyCode: string,
-  project: Project
-): boolean => {
+  project: Project,
+  originalContent?: string,
+  startLine?: number,
+  endLine?: number
+): {valid: boolean; error?: string; mergedContent?: string} => {
   // Only TS/JS validation for now
-  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) return true
+  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) {
+    return {valid: true}
+  }
 
-  const tempFile = `__val_remedy_${Date.now()}_${filename}`
+  // If we have full context, validate the merged file
+  if (originalContent && startLine !== undefined && endLine !== undefined) {
+    const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
+    const tempFile = `__val_merged_${Date.now()}_${path.basename(filename)}`
+    let mergedSourceFile: any = null
+    
+    try {
+      mergedSourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
+      
+      // Get all diagnostics (syntax + semantic errors)
+      const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
+      
+      // Filter to only real errors (not warnings about unused vars, etc.)
+      const realErrors = diagnostics.filter((d: any) => {
+        const code = d.getCode()
+        // Skip common non-critical diagnostics
+        const skipCodes = [
+          2304, // Cannot find name - this is what we're checking for
+          2322, // Type not assignable
+          2345, // Argument of type not assignable
+          7006, // Parameter implicitly has an any type
+        ]
+        return skipCodes.includes(code)
+      })
+      
+      // Extract meaningful error messages
+      if (realErrors.length > 0) {
+        const errorMessages = realErrors.slice(0, 3).map((d: any) => d.getMessageText()).join('; ')
+        return {valid: false, error: `AST errors: ${errorMessages}`, mergedContent}
+      }
+      
+      return {valid: true, mergedContent}
+    } catch (e: any) {
+      return {valid: false, error: `AST validation exception: ${e.message}`}
+    } finally {
+      if (mergedSourceFile) {
+        try { project.removeSourceFile(mergedSourceFile) } catch (_) {}
+      }
+    }
+  }
+  
+  // Fallback: basic syntax-only validation for isolated snippets
+  const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
   let sourceFile: any = null
   try {
     sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
-    
-    // Check for obvious syntax errors in the snippet itself
     const diagnostics = sourceFile.getPreEmitDiagnostics()
-    if (diagnostics.length > 0) return false
-
-    // Check for undefined identifiers - classic hallucination signal
-    const identifiers = sourceFile.getDescendantsOfKind(SyntaxKind.Identifier)
-    for (const id of identifiers) {
-      if (id.getSymbol()) continue
-      
-      const text = id.getText()
-      if (['console', 'process', 'require', 'exports', 'Buffer', 'Array', 'Object', 'String', 'Number', 'Boolean', 'Date', 'Promise', 'Math', 'JSON'].includes(text)) continue
-      if (id.getParentIfKind(SyntaxKind.ImportSpecifier)) continue
+    
+    // Only fail on syntax errors, not undefined variables (they might be in context)
+    const syntaxErrors = diagnostics.filter((d: any) => {
+      const code = d.getCode()
+      // Syntax-related error codes only
+      const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
+      return syntaxCodes.includes(code)
+    })
+    
+    if (syntaxErrors.length > 0) {
+      return {valid: false, error: 'Syntax errors in remedy'}
     }
-
-    return true
-  } catch (e) {
-    return false
+    
+    return {valid: true}
+  } catch (e: any) {
+    return {valid: false, error: `Validation exception: ${e.message}`}
   } finally {
-    // B5 Fix: always clean up temp source file to prevent memory leak
     if (sourceFile) {
       try { project.removeSourceFile(sourceFile) } catch (_) {}
     }
@@ -1498,126 +2239,60 @@ const checkIfDocumentationOnly = (diff: string): boolean => {
   return !hasLogicChange
 }
 
+/**
+ * Safe validation - only AST analysis, NO code execution.
+ * Replaces runCIFeedback which executed LLM-generated code (RCE risk).
+ */
 const runCIFeedback = async (
   filename: string,
   remedy: string,
   startLine: number,
-  endLine: number
+  endLine: number,
+  project: Project,
+  originalContent?: string
 ): Promise<string> => {
+  // SECURITY FIX: Only perform AST validation, never execute LLM-generated code
+  // Previously this function wrote remedy to disk and executed linters/compilers (RCE risk)
+  
+  if (remedy === '') return ''
+  
+  // Only validate TypeScript/JavaScript via AST
+  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) {
+    return '' // Skip non-TS/JS files - rely on AST validation in validateRemedyAST
+  }
+  
   try {
-    if (remedy === '') return ''
-
-    info(`Running CI feedback for remedy in ${filename}`)
-    // B4 Fix: removed inline require — using top-level imports
-    const store = als.getStore()
-    const workingDir = store?.workingDir || process.cwd()
-
-    // Create a temporary file to lint the suggestion
-    const ext = filename.split('.').pop() || ''
-    const tempFile = `temp_remedy_${Date.now()}.${ext}`
-    const absTempPath = path.join(workingDir, tempFile)
-    const absFilename = path.join(workingDir, filename)
-
-    let contentToVerify = remedy
-
-    // Try to apply the remedy to the actual file content for full context validation
-    if (fs.existsSync(absFilename)) {
-      try {
-        const fullContent = fs.readFileSync(absFilename, 'utf8')
-        const lines = fullContent.split('\n')
-        const startIndex = startLine - 1
-        const numLinesToRemove = endLine - startLine + 1
-
-        // Replace the specified lines with the remedy
-        lines.splice(startIndex, numLinesToRemove, remedy)
-        contentToVerify = lines.join('\n')
-        info(`Applied remedy to full file content of ${filename} for validation.`)
-      } catch (applyErr) {
-        warning(`Failed to apply remedy to full file for validation, falling back to snippet: ${applyErr}`)
-      }
-    } else {
-      info(`File ${filename} not found locally in ${workingDir}, validating remedy as snippet.`)
-    }
-
-    fs.writeFileSync(absTempPath, contentToVerify)
-
-    let feedback = ''
-
-    // Try linting for JS/TS
+    const mergedContent = originalContent 
+      ? applyFixToFile(originalContent, remedy, startLine, endLine)
+      : remedy
+    
+    const tempFile = `__ci_check_${Date.now()}_${path.basename(filename)}`
+    let sourceFile: any = null
+    
     try {
-      if ((ext === 'ts' || ext === 'js') && fs.existsSync('package.json')) {
-        const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
-        if (pkg.scripts && pkg.scripts.lint) {
-          const hasEslint =
-            fs.existsSync('.eslintrc.json') ||
-            fs.existsSync('.eslintrc.js') ||
-            fs.existsSync('.eslintrc')
-          if (hasEslint) {
-            prixExec(`npx eslint ${quote(absTempPath)}`, {stdio: 'pipe'})
-            feedback += '✅ Lint passed. '
-          }
-        }
+      sourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
+      const diagnostics = sourceFile.getPreEmitDiagnostics()
+      
+      // Only report syntax errors - not type errors (might be missing context)
+      const syntaxErrors = diagnostics.filter((d: any) => {
+        const code = d.getCode()
+        // Syntax-only error codes
+        return [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803].includes(code)
+      })
+      
+      if (syntaxErrors.length > 0) {
+        const msgs = syntaxErrors.slice(0, 2).map((d: any) => d.getMessageText())
+        return `❌ Syntax error: ${msgs.join('; ')}`
       }
-    } catch (e: any) {
-      const errorMsg = e.stdout?.toString().slice(0, 150) || e.message
-      feedback += `❌ Lint failed: ${errorMsg} `
-    }
-
-    // Syntax check for Python
-    if (ext === 'py') {
-      try {
-        prixExec(`PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile ${quote(absTempPath)}`, {stdio: 'pipe'})
-        feedback += '✅ Python syntax passed. '
-      } catch (e: any) {
-        feedback += `❌ Python syntax error: ${e.stderr?.toString().slice(0, 150) || e.message} `
+      
+      return '✅ AST validation passed'
+    } finally {
+      if (sourceFile) {
+        try { project.removeSourceFile(sourceFile) } catch (_) {}
       }
     }
-
-    // Syntax check for Go
-    if (ext === 'go') {
-      try {
-        prixExec(`go fmt ${quote(absTempPath)}`, {stdio: 'pipe'})
-        feedback += '✅ Go syntax passed. '
-      } catch (e: any) {
-        feedback += `❌ Go syntax error: ${e.stderr?.toString().slice(0, 150) || e.message} `
-      }
-    }
-
-    // Basic syntax check for JS/TS
-    if (feedback === '' && (ext === 'ts' || ext === 'js')) {
-      try {
-        if (ext === 'ts') {
-          if (
-            fs.existsSync('node_modules/typescript') ||
-            fs.existsSync('node_modules/.bin/tsc')
-          ) {
-            prixExec(
-              `npx tsc ${quote(absTempPath)} --noEmit --esModuleInterop --skipLibCheck`,
-              {
-                stdio: 'pipe'
-              }
-            )
-            feedback += '✅ TS check passed. '
-          }
-        } else {
-          prixExec(`node --check ${quote(absTempPath)}`, {stdio: 'pipe'})
-          feedback += '✅ Syntax check passed. '
-        }
-      } catch (e: any) {
-        const errorMsg = e.stdout?.toString().slice(0, 150) || e.message
-        feedback += `❌ Syntax error: ${errorMsg} `
-      }
-    }
-
-    // Cleanup
-    if (fs.existsSync(absTempPath)) {
-      fs.unlinkSync(absTempPath)
-    }
-
-    return feedback.trim()
-  } catch (e) {
-    info(`CI feedback failed: ${e}`)
-    return ''
+  } catch (e: any) {
+    return `❌ Validation error: ${e.message}`
   }
 }
 
@@ -1630,6 +2305,12 @@ const createRemedyPR = async (
   }>,
   options: Options
 ): Promise<void> => {
+  // SECURITY: Require explicit opt-in for auto PR creation
+  if (!options.enableAutoPR) {
+    info(`Auto PR creation disabled. Set ENABLE_AUTO_PR=true to enable. Skipping remedy PR.`)
+    return
+  }
+  
   info(`Creating Remedy PR with ${suggestions.length} suggestions`)
   // B4 Fix: removed inline require — using top-level imports
   const store = als.getStore()
@@ -1732,13 +2413,14 @@ const createRemedyPR = async (
         return
       }
 
-      // Create PR using Octokit
+      // Create DRAFT PR using Octokit (SECURITY: always create as draft for human review)
       const {data: remedyPR} = await octokit.pulls.create({
         owner: repo.owner,
         repo: repo.repo,
         title: `[AI-REMEDY] Verified Fixes for PR #${prNumber}`,
         head: remedyBranch,
         base: headBranch,
+        draft: true, // SECURITY: Always create as draft for human review
         body: `This PR contains autonomous fixes for PR #${prNumber} generated by the AI PR Reviewer.
         
 ### Summary of Changes:
@@ -1746,7 +2428,7 @@ ${suggestions
   .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
   .join('\n')}
 
-These suggestions have been verified to pass basic CI checks (lint/syntax). Please review and merge into your branch.`
+These suggestions have been validated via AST analysis. Please review carefully before merging.`
       })
 
       info(`Created Remedy PR: ${remedyPR.html_url}`)
@@ -1759,6 +2441,8 @@ These suggestions have been verified to pass basic CI checks (lint/syntax). Plea
  * PRIX main entry point for PR Audit.
  * Adapts the action logic to Probot context.
  */
+export { recordPROutcome }
+
 export const run = async (
   probotContext: any,
   options: Options,

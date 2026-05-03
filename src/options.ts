@@ -23,6 +23,7 @@ export class Options {
   apiBaseUrl: string
   language: string
   createRemedyPR: boolean
+  enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
 
   static readonly HEAVY_MODELS = [
     'openai/gpt-oss-120b',
@@ -64,7 +65,8 @@ export class Options {
     githubConcurrencyLimit = '6',
     apiBaseUrl = 'https://api.groq.com/openai/v1',
     language = 'en-US',
-    createRemedyPR = false
+    createRemedyPR = false,
+    enableAutoPR = false
   ) {
     this.debug = debug
     this.disableReview = disableReview
@@ -84,6 +86,7 @@ export class Options {
     this.apiBaseUrl = apiBaseUrl
     this.language = language
     this.createRemedyPR = createRemedyPR
+    this.enableAutoPR = enableAutoPR
 
     this.lightTokenLimits = new TokenLimits(this.lightModel)
     this.heavyTokenLimits = new TokenLimits(this.heavyModel)
@@ -111,6 +114,7 @@ export class Options {
     info(`api_base_url: ${this.apiBaseUrl}`)
     info(`language: ${this.language}`)
     info(`create_remedy_pr: ${this.createRemedyPR}`)
+    info(`enable_auto_pr: ${this.enableAutoPR}`)
   }
 
   checkPath(path: string): boolean {

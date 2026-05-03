@@ -6,6 +6,7 @@ import {run as runAudit} from './src/review'
 import {run as runChat} from './src/review-comment'
 import {als} from './src/context'
 import {setOctokit} from './src/octokit'
+import {recordPROutcome} from './src/review'
 import {checkoutRepo} from './src/checkout'
 import {rmSync} from 'fs'
 import {join} from 'path'
@@ -17,6 +18,14 @@ import {tmpdir} from 'os'
  */
 export default (app: Probot) => {
   app.log.info('PRIX Service Started')
+  
+  // SECURITY: Webhook secret verification is handled automatically by Probot
+  // Probot rejects requests with invalid/missing signatures when WEBHOOK_SECRET is set
+  if (!process.env.WEBHOOK_SECRET) {
+    app.log.error('SECURITY WARNING: WEBHOOK_SECRET not set. Webhook verification is DISABLED.')
+    app.log.error('Set WEBHOOK_SECRET environment variable to secure your webhooks.')
+    // Continue anyway for development, but log stern warning
+  }
   
   // Sanitize Private Key (handles mangled newlines from environment variables)
   if (process.env.PRIVATE_KEY) {
@@ -42,12 +51,12 @@ export default (app: Probot) => {
       process.env.RETRIES || '3',
       process.env.TIMEOUT_MS || '120000',
       // Bug #4 Fix: concurrency of 1 ensures TokenThrottler works correctly.
-      // 6 parallel calls all bypass the throttler because they all see 0 usage simultaneously.
       process.env.CONCURRENCY_LIMIT || '1',
       process.env.GITHUB_CONCURRENCY_LIMIT || '3',
       'https://api.groq.com/openai/v1', // Hardcoded API_BASE_URL
       process.env.LANGUAGE || 'en-US',
-      true // Hardcoded for autonomous fix PRs
+      true, // Hardcoded for autonomous fix PRs
+      process.env.ENABLE_AUTO_PR === 'true' // SECURITY: explicit opt-in required
     )
   }
 
@@ -107,7 +116,66 @@ export default (app: Probot) => {
     }
   )
 
-  // 2. Event Listener for "Chat with Bot" (Reply to comments)
+  // 3. Event Listeners for PR Outcome Tracking (Learning Loop)
+  app.on('pull_request.closed', async (context) => {
+    const {payload} = context
+    const pr = payload.pull_request
+    
+    // Only track PRs that were created by the bot (auto-remedy PRs)
+    const isBotPR = pr.user?.login === 'github-actions[bot]' || 
+                    pr.user?.type === 'Bot' ||
+                    pr.title.includes('[AI-REMEDY]')
+    
+    if (!isBotPR) return
+    
+    try {
+      await als.run({
+        probotContext: context,
+        octokit: context.octokit,
+        repo: context.repo()
+      }, async () => {
+        setOctokit(context.octokit)
+        
+        if (pr.merged) {
+          recordPROutcome('accepted')
+          app.log.info(`📊 Learning: Bot PR #${pr.number} was merged (accepted)`)
+        } else {
+          recordPROutcome('rejected')
+          app.log.info(`📊 Learning: Bot PR #${pr.number} was closed without merge (rejected)`)
+        }
+      })
+    } catch (err: any) {
+      app.log.error(`Failed to record PR outcome: ${err.message}`)
+    }
+  })
+
+  app.on('pull_request.edited', async (context) => {
+    const {payload} = context
+    const pr = payload.pull_request
+    
+    // Only track PRs that were created by the bot
+    const isBotPR = pr.user?.login === 'github-actions[bot]' || 
+                    pr.user?.type === 'Bot' ||
+                    pr.title.includes('[AI-REMEDY]')
+    
+    if (!isBotPR) return
+    
+    try {
+      await als.run({
+        probotContext: context,
+        octokit: context.octokit,
+        repo: context.repo()
+      }, async () => {
+        setOctokit(context.octokit)
+        recordPROutcome('modified')
+        app.log.info(`📊 Learning: Bot PR #${pr.number} was edited by user (modified)`)
+      })
+    } catch (err: any) {
+      app.log.error(`Failed to record PR modification: ${err.message}`)
+    }
+  })
+
+  // 4. Event Listener for "Chat with Bot" (Reply to comments)
   app.on('pull_request_review_comment.created', async (context) => {
     const {payload} = context
     
