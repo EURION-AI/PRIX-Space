@@ -24,6 +24,9 @@ export class Options {
   language: string
   createRemedyPR: boolean
   enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
+  verifyRemedy: boolean
+  maxAgentRetries: number
+  runCIFeedback: boolean
 
   static readonly HEAVY_MODELS = [
     'openai/gpt-oss-120b',
@@ -42,6 +45,7 @@ export class Options {
   ]
   static readonly SECURITY_MODELS = [
     'openai/gpt-oss-safeguard-20b',
+    'meta-llama/llama-guard-4-12b',
     'meta-llama/llama-guard-4-12b',
     'meta-llama/llama-prompt-guard-2-86m',
     'meta-llama/llama-prompt-guard-2-22m'
@@ -66,7 +70,10 @@ export class Options {
     apiBaseUrl = 'https://api.groq.com/openai/v1',
     language = 'en-US',
     createRemedyPR = false,
-    enableAutoPR = false
+    enableAutoPR = false,
+    verifyRemedy = true,
+    maxAgentRetries = 2,
+    runCIFeedback = true
   ) {
     this.debug = debug
     this.disableReview = disableReview
@@ -87,6 +94,9 @@ export class Options {
     this.language = language
     this.createRemedyPR = createRemedyPR
     this.enableAutoPR = enableAutoPR
+    this.verifyRemedy = verifyRemedy
+    this.maxAgentRetries = maxAgentRetries
+    this.runCIFeedback = runCIFeedback
 
     this.lightTokenLimits = new TokenLimits(this.lightModel)
     this.heavyTokenLimits = new TokenLimits(this.heavyModel)

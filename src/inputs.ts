@@ -13,6 +13,7 @@ export class Inputs {
   comment: string
   suggestion: string
   error: string
+  file_summaries: string
 
   constructor(
     systemMessage = '',
@@ -28,7 +29,8 @@ export class Inputs {
     commentChain = 'no other comments on this patch',
     comment = 'no comment provided',
     suggestion = '',
-    error = ''
+    error = '',
+    file_summaries = ''
   ) {
     this.systemMessage = systemMessage
     this.title = title
@@ -44,6 +46,7 @@ export class Inputs {
     this.comment = comment
     this.suggestion = suggestion
     this.error = error
+    this.file_summaries = file_summaries
   }
 
   clone(): Inputs {
@@ -61,7 +64,8 @@ export class Inputs {
       this.commentChain,
       this.comment,
       this.suggestion,
-      this.error
+      this.error,
+      this.file_summaries
     )
   }
 
@@ -110,6 +114,9 @@ export class Inputs {
     }
     if (this.error) {
       content = content.replace('$error', this.error)
+    }
+    if (this.file_summaries) {
+      content = content.replace('$file_summaries', this.file_summaries)
     }
     return content
   }

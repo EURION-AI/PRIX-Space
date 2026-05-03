@@ -1198,11 +1198,12 @@ ${hunks.oldHunk}
                 while (!astValid && retries < options.maxAgentRetries) {
                   retries++
                   info(`AST validation failed (retry ${retries}/${options.maxAgentRetries}): ${validation.error}`)
-                  const retryResponse = await selectedBot.chat(
-                    prompts.renderFixSuggestion(batchIns, currentRemedy, validation.error || 'Syntax error')
+                  const [retryResponseText] = await selectedBot.chat(
+                    prompts.renderFixSuggestion(batchIns, currentRemedy, validation.error || 'Syntax error'),
+                    {}
                   )
-                  if (retryResponse) {
-                    const fixedRemedy = retryResponse.match(/```(?:suggestion|typescript|javascript|ts|js)?\n([\s\S]*?)```/)?.[1] || retryResponse
+                  if (retryResponseText) {
+                    const fixedRemedy = retryResponseText.match(/```(?:suggestion|typescript|javascript|ts|js)?\n([\s\S]*?)```/)?.[1] || retryResponseText
                     currentRemedy = fixedRemedy.trim()
                     const retryVal = validateRemedyAST(filename, currentRemedy, project, fileContent, review.startLine, review.endLine)
                     astValid = retryVal.valid
@@ -1345,7 +1346,7 @@ ${hunks.oldHunk}
 
                     // B3 Fix: use `batch` not `patches` so line mapping is correct
                     const {remedy: newRemedy} =
-                      parseReview(retryResponse, batch, options.debug)[0] || {}
+                      parseReview(retryResponse, batch, options.debug).reviews[0] || {}
                     if (newRemedy) {
                       currentRemedy = newRemedy
                     } else {
@@ -1557,7 +1558,7 @@ ${hunks.oldHunk}
         .map(([file, summ]) => `### ${file}\n${summ}`)
         .join('\n\n')
       
-      const summaryResponse = await heavyBot.chat(prompts.render('globalSummary', summaryIns))
+      const [summaryResponse] = await heavyBot.chat(prompts.renderGlobalSummary(summaryIns), {})
       premiumSummary = summaryResponse || 'Summarization failed.'
     } catch (e) {
       warning(`Failed to generate global summary: ${e}`)
@@ -2146,13 +2147,13 @@ const validateRemedyAST = (
   const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
   let sourceFile: any = null
    try {
-    sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
+    sourceFile = validationProject.createSourceFile(tempFile, remedyCode, {overwrite: true})
     let diagnostics: any[] = []
     try {
       diagnostics = sourceFile.getPreEmitDiagnostics()
     } catch (e) {
       try {
-        diagnostics = project.getProgram().compilerObject.getSyntacticDiagnostics(sourceFile.compilerNode) as any[]
+        diagnostics = validationProject.getProgram().compilerObject.getSyntacticDiagnostics(sourceFile.compilerNode) as any[]
       } catch (err) {
         diagnostics = []
       }
@@ -2183,7 +2184,7 @@ const validateRemedyAST = (
     return {valid: false, error: `Validation exception: ${e.message}`}
   } finally {
     if (sourceFile) {
-      try { project.removeSourceFile(sourceFile) } catch (_) {}
+      try { validationProject.removeSourceFile(sourceFile) } catch (_) {}
     }
   }
 }
@@ -2472,7 +2473,7 @@ const runCIFeedback = async (
       return '✅ AST validation passed'
     } finally {
       if (sourceFile) {
-        try { project.removeSourceFile(sourceFile) } catch (_) {}
+        try { validationProject.removeSourceFile(sourceFile) } catch (_) {}
       }
     }
   } catch (e: any) {

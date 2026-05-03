@@ -96,6 +96,10 @@ Format:
     return inputs.render(this.reviewFileDiff)
   }
 
+  renderGlobalSummary(inputs: Inputs): string {
+    return inputs.render(this.globalSummary)
+  }
+
   renderFixSuggestion(inputs: Inputs, suggestion: string, error: string): string {
     const ins = inputs.clone()
     ins.suggestion = suggestion
