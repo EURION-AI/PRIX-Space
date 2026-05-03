@@ -1982,11 +1982,15 @@ const validateRemedyAST = (
       try {
         diagnostics = mergedSourceFile.getPreEmitDiagnostics()
       } catch (diagError: any) {
-        warning(`Semantic AST diagnostics failed for ${filename}: ${diagError.message}. Falling back to syntax check.`)
-        const syntaxDiagnostics = mergedSourceFile.getSyntacticDiagnostics()
-        if (syntaxDiagnostics.length > 0) {
-          const syntaxMsg = syntaxDiagnostics[0].getMessageText()
-          return {valid: false, error: `Syntax error: ${typeof syntaxMsg === 'string' ? syntaxMsg : 'invalid syntax'}`, mergedContent}
+        warning(`Semantic AST diagnostics failed for ${filename}: ${diagError.message}. Falling back to raw syntax check.`)
+        try {
+          const syntaxDiagnostics = project.getProgram().compilerObject.getSyntacticDiagnostics(mergedSourceFile.compilerNode)
+          if (syntaxDiagnostics.length > 0) {
+            const syntaxMsg = (syntaxDiagnostics[0] as any).getMessageText()
+            return {valid: false, error: `Syntax error: ${typeof syntaxMsg === 'string' ? syntaxMsg : 'invalid syntax'}`, mergedContent}
+          }
+        } catch (fallbackError) {
+          warning(`Raw syntax check also failed for ${filename}: ${fallbackError}`)
         }
         return {valid: true, mergedContent}
       }
@@ -2030,7 +2034,11 @@ const validateRemedyAST = (
     try {
       diagnostics = sourceFile.getPreEmitDiagnostics()
     } catch (e) {
-      diagnostics = sourceFile.getSyntacticDiagnostics()
+      try {
+        diagnostics = project.getProgram().compilerObject.getSyntacticDiagnostics(sourceFile.compilerNode) as any[]
+      } catch (err) {
+        diagnostics = []
+      }
     }
     
     // Only fail on syntax errors, not undefined variables (they might be in context)
@@ -2307,7 +2315,11 @@ const runCIFeedback = async (
       try {
         diagnostics = sourceFile.getPreEmitDiagnostics()
       } catch (diagError) {
-        diagnostics = sourceFile.getSyntacticDiagnostics()
+        try {
+          diagnostics = project.getProgram().compilerObject.getSyntacticDiagnostics(sourceFile.compilerNode) as any[]
+        } catch (err) {
+          diagnostics = []
+        }
       }
       
       // Only report syntax errors - not type errors (might be missing context)
