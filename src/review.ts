@@ -1718,10 +1718,9 @@ function parseReview(
   
   const lines = response.split('\n')
   
-  // TOLERANT REGEX: Allow content after line range
-  // Matches: "22-25:", "22-25: something", "Line 22-25: issue", "Lines 22-25 - issue"
-  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
-  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
+  // TOLERANT REGEX: Allow content after line range, handles [33-38] or 33-38
+  const lineNumberRangeRegex = /(?:^|\s)\[?(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)\]?[:\-\s]*/
+  const singleLineRegex = /(?:^|\s)\[?(?:[Ll]ine\s*)?(\d+)\]?[:\-\s]+/
   const commentSeparator = '---'
 
   let currentStartLine: number | null = null
@@ -1984,7 +1983,7 @@ const validateRemedyAST = (
         diagnostics = mergedSourceFile.getPreEmitDiagnostics()
       } catch (diagError: any) {
         warning(`Semantic AST diagnostics failed for ${filename}: ${diagError.message}. Falling back to syntax check.`)
-        const syntaxDiagnostics = mergedSourceFile.getParseDiagnostics()
+        const syntaxDiagnostics = mergedSourceFile.getSyntacticDiagnostics()
         if (syntaxDiagnostics.length > 0) {
           const syntaxMsg = syntaxDiagnostics[0].getMessageText()
           return {valid: false, error: `Syntax error: ${typeof syntaxMsg === 'string' ? syntaxMsg : 'invalid syntax'}`, mergedContent}
@@ -2308,7 +2307,7 @@ const runCIFeedback = async (
       try {
         diagnostics = sourceFile.getPreEmitDiagnostics()
       } catch (diagError) {
-        diagnostics = sourceFile.getParseDiagnostics()
+        diagnostics = sourceFile.getSyntacticDiagnostics()
       }
       
       // Only report syntax errors - not type errors (might be missing context)
