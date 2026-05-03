@@ -6,6 +6,7 @@ import {run as runAudit} from './src/review'
 import {run as runChat} from './src/review-comment'
 import {als} from './src/context'
 import {setOctokit} from './src/octokit'
+import {recordPROutcome} from './src/review'
 import {checkoutRepo} from './src/checkout'
 import {rmSync} from 'fs'
 import {join} from 'path'
@@ -115,7 +116,66 @@ export default (app: Probot) => {
     }
   )
 
-  // 2. Event Listener for "Chat with Bot" (Reply to comments)
+  // 3. Event Listeners for PR Outcome Tracking (Learning Loop)
+  app.on('pull_request.closed', async (context) => {
+    const {payload} = context
+    const pr = payload.pull_request
+    
+    // Only track PRs that were created by the bot (auto-remedy PRs)
+    const isBotPR = pr.user?.login === 'github-actions[bot]' || 
+                    pr.user?.type === 'Bot' ||
+                    pr.title.includes('[AI-REMEDY]')
+    
+    if (!isBotPR) return
+    
+    try {
+      await als.run({
+        probotContext: context,
+        octokit: context.octokit,
+        repo: context.repo()
+      }, async () => {
+        setOctokit(context.octokit)
+        
+        if (pr.merged) {
+          recordPROutcome('accepted')
+          app.log.info(`📊 Learning: Bot PR #${pr.number} was merged (accepted)`)
+        } else {
+          recordPROutcome('rejected')
+          app.log.info(`📊 Learning: Bot PR #${pr.number} was closed without merge (rejected)`)
+        }
+      })
+    } catch (err: any) {
+      app.log.error(`Failed to record PR outcome: ${err.message}`)
+    }
+  })
+
+  app.on('pull_request.edited', async (context) => {
+    const {payload} = context
+    const pr = payload.pull_request
+    
+    // Only track PRs that were created by the bot
+    const isBotPR = pr.user?.login === 'github-actions[bot]' || 
+                    pr.user?.type === 'Bot' ||
+                    pr.title.includes('[AI-REMEDY]')
+    
+    if (!isBotPR) return
+    
+    try {
+      await als.run({
+        probotContext: context,
+        octokit: context.octokit,
+        repo: context.repo()
+      }, async () => {
+        setOctokit(context.octokit)
+        recordPROutcome('modified')
+        app.log.info(`📊 Learning: Bot PR #${pr.number} was edited by user (modified)`)
+      })
+    } catch (err: any) {
+      app.log.error(`Failed to record PR modification: ${err.message}`)
+    }
+  })
+
+  // 4. Event Listener for "Chat with Bot" (Reply to comments)
   app.on('pull_request_review_comment.created', async (context) => {
     const {payload} = context
     

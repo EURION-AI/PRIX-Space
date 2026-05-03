@@ -62,6 +62,9 @@ const MEDIUM_DIFF_THRESHOLD_LINES = 20    // Use heavy model for larger diffs
 // Cache TTL
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
+// Auto-PR safety constraints
+const MAX_AUTO_PR_LINES = 15 // Maximum lines for safe auto-PR
+
 // =============================================================================
 // PERSISTENT TELEMETRY SYSTEM
 // =============================================================================
@@ -83,7 +86,32 @@ interface DailyStats {
   avgResponseTime: number
 }
 
+interface LearningStats {
+  date: string
+  acceptedPRs: number
+  rejectedPRs: number
+  modifiedPRs: number
+  autoPRSuccessRate: number
+  acceptanceRatio: number
+}
+
+interface ConfidenceWeights {
+  parser: number
+  llm: number
+  remedy: number
+  indicators: number
+}
+
 const TELEMETRY_FILE = 'daily_stats.json'
+const LEARNING_FILE = 'learning_stats.json'
+
+// Global adaptive weights
+let confidenceWeights: ConfidenceWeights = {
+  parser: 30,
+  llm: 30,
+  remedy: 25,
+  indicators: 15
+}
 
 /**
  * Load or create daily stats
@@ -132,8 +160,91 @@ const saveDailyStats = (stats: DailyStats): void => {
   }
 }
 
-// Global stats instance
-let dailyStats = loadDailyStats()
+/**
+ * Load or create learning stats
+ */
+const loadLearningStats = (): LearningStats => {
+  const today = new Date().toISOString().split('T')[0]
+  
+  try {
+    if (fs.existsSync(LEARNING_FILE)) {
+      const data = JSON.parse(fs.readFileSync(LEARNING_FILE, 'utf8'))
+      if (data.date === today) {
+        return data
+      }
+    }
+  } catch (e) {
+    info(`Could not load learning stats: ${e}`)
+  }
+  
+  return {
+    date: today,
+    acceptedPRs: 0,
+    rejectedPRs: 0,
+    modifiedPRs: 0,
+    autoPRSuccessRate: 0,
+    acceptanceRatio: 0
+  }
+}
+
+/**
+ * Save learning stats to JSON file
+ */
+const saveLearningStats = (stats: LearningStats): void => {
+  try {
+    fs.writeFileSync(LEARNING_FILE, JSON.stringify(stats, null, 2))
+  } catch (e) {
+    warning(`Failed to save learning stats: ${e}`)
+  }
+}
+
+/**
+ * Adjust confidence weights based on historical success data
+ */
+const adjustWeights = (metrics: LearningStats): void => {
+  const originalWeights = {...confidenceWeights}
+  
+  // If auto-PR success rate is low, increase AST validation weight
+  if (metrics.autoPRSuccessRate < 0.7 && metrics.acceptedPRs > 5) {
+    confidenceWeights.llm = Math.max(20, confidenceWeights.llm - 5)
+    confidenceWeights.remedy = Math.min(35, confidenceWeights.remedy + 5)
+    info(`📊 Adjusted weights: low success rate (${metrics.autoPRSuccessRate}) - increased AST validation weight`)
+  }
+  
+  // If acceptance ratio is high, increase LLM confidence weight
+  if (metrics.acceptanceRatio > 0.8 && metrics.acceptedPRs > 10) {
+    confidenceWeights.llm = Math.min(35, confidenceWeights.llm + 5)
+    confidenceWeights.parser = Math.max(25, confidenceWeights.parser - 5)
+    info(`📊 Adjusted weights: high acceptance ratio (${metrics.acceptanceRatio}) - increased LLM confidence weight`)
+  }
+  
+  // Log if weights changed
+  if (JSON.stringify(originalWeights) !== JSON.stringify(confidenceWeights)) {
+    info(`📊 New confidence weights: ${JSON.stringify(confidenceWeights)}`)
+  }
+}
+
+/**
+ * Record PR outcome for learning loop
+ */
+const recordPROutcome = (outcome: 'accepted' | 'rejected' | 'modified'): void => {
+  if (outcome === 'accepted') learningStats.acceptedPRs++
+  else if (outcome === 'rejected') learningStats.rejectedPRs++
+  else learningStats.modifiedPRs++
+  
+  // Update success rate and acceptance ratio
+  const total = learningStats.acceptedPRs + learningStats.rejectedPRs
+  if (total > 0) {
+    learningStats.autoPRSuccessRate = learningStats.acceptedPRs / total
+    learningStats.acceptanceRatio = learningStats.acceptedPRs / (learningStats.acceptedPRs + learningStats.modifiedPRs)
+  }
+  
+  saveLearningStats(learningStats)
+  info(`📊 PR outcome recorded: ${outcome} (success rate: ${learningStats.autoPRSuccessRate.toFixed(2)}, acceptance: ${learningStats.acceptanceRatio.toFixed(2)})`)
+  
+  // Adjust weights based on new data
+  adjustWeights(learningStats)
+}
 
 /**
  * Record a parser metric with persistence
@@ -201,20 +312,20 @@ const calculateSemanticConfidence = (
 ): 'high' | 'medium' | 'low' => {
   let score = 0
   
-  // Parser confidence (0-30 points)
-  if (parserConfidence === 'high') score += 30
-  else if (parserConfidence === 'medium') score += 20
-  else score += 10
+  // Parser confidence (adaptive weight)
+  if (parserConfidence === 'high') score += confidenceWeights.parser
+  else if (parserConfidence === 'medium') score += Math.floor(confidenceWeights.parser * 0.67)
+  else score += Math.floor(confidenceWeights.parser * 0.33)
   
-  // LLM confidence (0-30 points)
-  score += Math.floor(llmConfidence * 30)
+  // LLM confidence (adaptive weight)
+  score += Math.floor(llmConfidence * confidenceWeights.llm)
   
-  // Has remedy with valid AST (0-25 points)
-  if (hasRemedy && astValid) score += 25
-  else if (hasRemedy) score += 15
+  // Has remedy with valid AST (adaptive weight)
+  if (hasRemedy && astValid) score += confidenceWeights.remedy
+  else if (hasRemedy) score += Math.floor(confidenceWeights.remedy * 0.6)
   
-  // Has review indicators (0-15 points)
-  if (hasReviewIndicators) score += 15
+  // Has review indicators (adaptive weight)
+  if (hasReviewIndicators) score += confidenceWeights.indicators
   
   // Map to confidence level
   if (score >= 70) return 'high'
@@ -235,6 +346,10 @@ const isAutoPREligible = (confidence: 'high' | 'medium' | 'low', hasRemedy: bool
 const isCommentOnly = (confidence: 'high' | 'medium' | 'low'): boolean => {
   return confidence === 'low'
 }
+
+// Global stats instances
+let dailyStats = loadDailyStats()
+let learningStats = loadLearningStats()
 
 // =============================================================================
 // SMART CACHING LAYERS
@@ -1228,19 +1343,36 @@ ${hunks.oldHunk}
             // Record confidence metric
             recordParserMetric('strictParse', semanticConfidence)
             
-            // CONFIDENCE-BASED ACTION: Skip low confidence reviews
+            // CONFIDENCE-BASED ACTION: Handle low confidence reviews
             if (isCommentOnly(semanticConfidence)) {
-              info(`Skipping low confidence review for ${filename} (confidence: ${semanticConfidence})`)
+              info(`Low confidence review for ${filename} - converting to collapsed suggestion`)
               recordConfidenceAction('commentOnly')
-              continue
-            }
-            
-            // CONFIDENCE-BASED ACTION: Mark as auto-PR eligible
-            const eligibleForAutoPR = isAutoPREligible(semanticConfidence, hasRemedy, astValid)
-            if (eligibleForAutoPR) {
-              info(`Review eligible for auto-PR: ${filename} (confidence: ${semanticConfidence})`)
-              recordConfidenceAction('autoPR')
-              ;(review as any).autoPREligible = true
+              
+              // Mark as collapsed suggestion instead of skipping
+              review.isCollapsed = true
+              review.label = '⚪ Low Confidence Suggestion'
+              review.confidence = 'low'
+              
+              // Do NOT mark as auto-PR eligible
+              ;(review as any).autoPREligible = false
+            } else {
+              // CONFIDENCE-BASED ACTION: Check auto-PR eligibility with size guard
+              let eligibleForAutoPR = isAutoPREligible(semanticConfidence, hasRemedy, astValid)
+              
+              // AUTO-PR SAFETY: Check change size
+              if (eligibleForAutoPR) {
+                const changeLines = review.endLine - review.startLine + 1
+                if (changeLines > MAX_AUTO_PR_LINES) {
+                  eligibleForAutoPR = false
+                  review.autoPREligible = false
+                  review.reason = `Change too large for safe auto-PR (${changeLines} > ${MAX_AUTO_PR_LINES} lines)`
+                  info(`Auto-PR blocked for ${filename}: change size ${changeLines} exceeds limit ${MAX_AUTO_PR_LINES}`)
+                } else {
+                  info(`Review eligible for auto-PR: ${filename} (confidence: ${semanticConfidence}, size: ${changeLines} lines)`)
+                  recordConfidenceAction('autoPR')
+                  review.autoPREligible = true
+                }
+              }
             }
             
             // =============================================================================
@@ -1265,7 +1397,7 @@ ${hunks.oldHunk}
               if ((review as any).remedyUnverified) {
                 enhancedComment += `\n\n> ⚠️ **Suggested fix requires manual review** (AST validation failed: ${(review as any).remedyError || 'Unknown error'})`
               } else if (astValid) {
-                enhancedComment += `\n\n> ✅ **Verified fix available** (${eligibleForAutoPR ? 'Eligible for auto-PR' : 'Apply manually'})`
+                enhancedComment += `\n\n> ✅ **Verified fix available** (${review.autoPREligible ? 'Eligible for auto-PR' : 'Apply manually'})`
               }
             }
 
@@ -1519,6 +1651,10 @@ interface Review {
   remedy?: string
   confidence?: Confidence
   isRawFallback?: boolean
+  isCollapsed?: boolean
+  label?: string
+  autoPREligible?: boolean
+  reason?: string
 }
 
 // =============================================================================
@@ -2305,6 +2441,8 @@ These suggestions have been validated via AST analysis. Please review carefully 
  * PRIX main entry point for PR Audit.
  * Adapts the action logic to Probot context.
  */
+export { recordPROutcome }
+
 export const run = async (
   probotContext: any,
   options: Options,
