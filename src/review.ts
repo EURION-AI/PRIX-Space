@@ -862,25 +862,30 @@ export const codeReview = async (
             path: file.filename,
             ref: context.payload.pull_request.base.sha
           })
-          if (contents.data != null) {
-            if (!Array.isArray(contents.data)) {
-              if (
-                contents.data.type === 'file' &&
-                contents.data.content != null
-              ) {
-                fileContent = Buffer.from(
-                  contents.data.content,
-                  'base64'
-                ).toString()
-              }
-            }
+          if (contents.data != null && !Array.isArray(contents.data) && contents.data.type === 'file' && contents.data.content != null) {
+            fileContent = Buffer.from(contents.data.content, 'base64').toString()
           }
         } catch (e: any) {
-          warning(
-            `Failed to get file contents: ${
-              e as string
-            }. This is OK if it's a new file.`
-          )
+          // Fallback: try reading from local cloned repository
+          try {
+            const store = als.getStore()
+            if (store?.workingDir) {
+              const absPath = path.resolve(store.workingDir, file.filename)
+              if (fs.existsSync(absPath)) {
+                // If it's a new file, we use the local content. 
+                // If it's an existing file, we ideally want the base version, but local is better than nothing.
+                fileContent = fs.readFileSync(absPath, 'utf8')
+                info(`Using local content for ${file.filename} as fallback`)
+              } else {
+                // Try git show for the base version
+                const baseSha = context.payload.pull_request.base.sha
+                fileContent = prixExec(`git show ${baseSha}:${quote(file.filename)}`).toString()
+                info(`Fetched base content for ${file.filename} via git show`)
+              }
+            }
+          } catch (gitError) {
+            warning(`Failed to get file contents for ${file.filename}: ${e.message}. Fallback also failed.`)
+          }
         }
 
         let fileDiff = ''
@@ -1974,24 +1979,36 @@ const validateRemedyAST = (
       mergedSourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
       
       // Get all diagnostics (syntax + semantic errors)
-      const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
+      let diagnostics: any[] = []
+      try {
+        diagnostics = mergedSourceFile.getPreEmitDiagnostics()
+      } catch (diagError: any) {
+        warning(`Semantic AST diagnostics failed for ${filename}: ${diagError.message}. Falling back to syntax check.`)
+        const syntaxDiagnostics = mergedSourceFile.getParseDiagnostics()
+        if (syntaxDiagnostics.length > 0) {
+          const syntaxMsg = syntaxDiagnostics[0].getMessageText()
+          return {valid: false, error: `Syntax error: ${typeof syntaxMsg === 'string' ? syntaxMsg : 'invalid syntax'}`, mergedContent}
+        }
+        return {valid: true, mergedContent}
+      }
       
       // Filter to only real errors (not warnings about unused vars, etc.)
       const realErrors = diagnostics.filter((d: any) => {
-        const code = d.getCode()
-        // Skip common non-critical diagnostics
-        const skipCodes = [
-          2304, // Cannot find name - this is what we're checking for
-          2322, // Type not assignable
-          2345, // Argument of type not assignable
-          7006, // Parameter implicitly has an any type
-        ]
-        return skipCodes.includes(code)
+        try {
+          const code = d.getCode()
+          const skipCodes = [2304, 2322, 2345, 7006]
+          return !skipCodes.includes(code)
+        } catch (e) {
+          return false
+        }
       })
       
       // Extract meaningful error messages
       if (realErrors.length > 0) {
-        const errorMessages = realErrors.slice(0, 3).map((d: any) => d.getMessageText()).join('; ')
+        const errorMessages = realErrors.slice(0, 3).map((d: any) => {
+          const msg = d.getMessageText()
+          return typeof msg === 'string' ? msg : 'complex type error'
+        }).join('; ')
         return {valid: false, error: `AST errors: ${errorMessages}`, mergedContent}
       }
       
@@ -2008,20 +2025,33 @@ const validateRemedyAST = (
   // Fallback: basic syntax-only validation for isolated snippets
   const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
   let sourceFile: any = null
-  try {
+   try {
     sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
-    const diagnostics = sourceFile.getPreEmitDiagnostics()
+    let diagnostics: any[] = []
+    try {
+      diagnostics = sourceFile.getPreEmitDiagnostics()
+    } catch (e) {
+      diagnostics = sourceFile.getParseDiagnostics()
+    }
     
     // Only fail on syntax errors, not undefined variables (they might be in context)
     const syntaxErrors = diagnostics.filter((d: any) => {
-      const code = d.getCode()
-      // Syntax-related error codes only
-      const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
-      return syntaxCodes.includes(code)
+      try {
+        const code = d.getCode()
+        // Syntax-related error codes only
+        const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
+        return syntaxCodes.includes(code)
+      } catch (err) {
+        return false
+      }
     })
     
     if (syntaxErrors.length > 0) {
-      return {valid: false, error: 'Syntax errors in remedy'}
+      const msgs = syntaxErrors.slice(0, 2).map((d: any) => {
+        const msg = d.getMessageText()
+        return typeof msg === 'string' ? msg : 'syntax error'
+      })
+      return {valid: false, error: `Syntax errors: ${msgs.join('; ')}`}
     }
     
     return {valid: true}
@@ -2274,17 +2304,29 @@ const runCIFeedback = async (
     
     try {
       sourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
-      const diagnostics = sourceFile.getPreEmitDiagnostics()
+      let diagnostics: any[] = []
+      try {
+        diagnostics = sourceFile.getPreEmitDiagnostics()
+      } catch (diagError) {
+        diagnostics = sourceFile.getParseDiagnostics()
+      }
       
       // Only report syntax errors - not type errors (might be missing context)
       const syntaxErrors = diagnostics.filter((d: any) => {
-        const code = d.getCode()
-        // Syntax-only error codes
-        return [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803].includes(code)
+        try {
+          const code = d.getCode()
+          // Syntax-only error codes
+          return [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803].includes(code)
+        } catch (e) {
+          return false
+        }
       })
       
       if (syntaxErrors.length > 0) {
-        const msgs = syntaxErrors.slice(0, 2).map((d: any) => d.getMessageText())
+        const msgs = syntaxErrors.slice(0, 2).map((d: any) => {
+          const msg = d.getMessageText()
+          return typeof msg === 'string' ? msg : 'syntax error'
+        })
         return `❌ Syntax error: ${msgs.join('; ')}`
       }
       
@@ -2552,6 +2594,37 @@ const createRemedyPR = async (
     // Create PR via GitHub API
     info('Creating pull request...')
     const repo = context.repo
+    
+    // Check if PR already exists to avoid 422 Unprocessable Entity (PR already exists)
+    const {data: existingPRs} = await octokit.pulls.list({
+      owner: repo.owner,
+      repo: repo.repo,
+      state: 'open',
+      head: `${repo.owner}:${branchName}`
+    })
+    
+    if (existingPRs.length > 0) {
+      const pr = existingPRs[0]
+      info(`Updating existing Remedy PR #${pr.number}: ${pr.html_url}`)
+      // The branch was already force-pushed, so we just update the PR body/title if needed
+      await octokit.pulls.update({
+        owner: repo.owner,
+        repo: repo.repo,
+        pull_number: pr.number,
+        title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber} (Updated)`,
+        body: `This PR contains UPDATED autonomous fixes for PR #${prNumber} generated by PRIX AI.
+        
+### Summary of Changes:
+${validSuggestions
+  .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
+  .join('\n')}
+
+These fixes have been validated via AST analysis.`
+      })
+      info(`✅ Updated PR #${pr.number}`)
+      return
+    }
+
     const {data: newPR} = await octokit.pulls.create({
       owner: repo.owner,
       repo: repo.repo,
@@ -2572,8 +2645,12 @@ These fixes have been validated via AST analysis. Please review carefully before
     info(`✅ Created PR #${newPR.number}: ${newPR.html_url}`)
     
   } catch (e: any) {
-    warning(`Failed to create/update PR: ${e.message}`)
-    throw e // Re-throw to ensure calling code knows about the failure
+    // If we get a "Not Found" error, it might be due to repo permissions or branch naming
+    warning(`Failed to create/update PR: ${e.message}. Status: ${e.status}`)
+    if (e.status === 404) {
+      info('Hint: Check if the GitHub App has "Pull Requests: Read & Write" permissions.')
+    }
+    throw e 
   } 
 } // This closes the createRemedyPR function
 
