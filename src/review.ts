@@ -836,6 +836,42 @@ ${hunks.oldHunk}
           }
 
           const reviews = parseReview(response, batch, options.debug)
+          
+          // FALLBACK: If parsing returned empty but response isn't LGTM, submit raw comment
+          if (reviews.length === 0 && response.trim().length > 0) {
+            const normalizedResponse = response.trim().toLowerCase()
+            const isLGTM = normalizedResponse === 'lgtm' || 
+                          normalizedResponse.includes('lgtm!') ||
+                          normalizedResponse.includes('no issues') ||
+                          normalizedResponse.includes('looks good')
+            
+            if (!isLGTM) {
+              warning(`Parser returned no reviews for ${filename}, submitting raw response as general comment`)
+              parserMetrics.increment('rawFallback')
+              
+              // Format raw response for clean UX (truncate, filter empty lines)
+              const formattedResponse = formatRawResponse(response, 10)
+              info(`RAW FALLBACK RESPONSE: ${formattedResponse.substring(0, 200)}...`)
+              
+              // Submit as general file-level comment
+              try {
+                if (context.payload.pull_request) {
+                  // Use first patch line as anchor point
+                  const [firstPatchStart, firstPatchEnd] = batch[0] || [1, 1]
+                  await commenter.bufferReviewComment(
+                    filename,
+                    firstPatchStart,
+                    firstPatchEnd,
+                    `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`
+                  )
+                  reviewCount += 1
+                }
+              } catch (e: any) {
+                warning(`Failed to submit raw comment: ${e as string}`)
+              }
+            }
+          }
+          
           for (const review of reviews) {
             // CI Feedback Loop: If remedy is provided, try to lint it
             // --- AGENTIC REMEDY LOOP (Self-Correction) ---
@@ -1235,35 +1271,121 @@ const parsePatch = (
   }
 }
 
+type Confidence = 'high' | 'medium' | 'low'
+
 interface Review {
   startLine: number
   endLine: number
   comment: string
   remedy?: string
+  confidence?: Confidence
+  isRawFallback?: boolean
 }
 
+// =============================================================================
+// TELEMETRY METRICS
+// =============================================================================
+
+const parserMetrics = {
+  strictParse: 0,
+  fallbackParse: 0,
+  rawFallback: 0,
+  lgtm: 0,
+  empty: 0,
+  
+  increment(type: 'strictParse' | 'fallbackParse' | 'rawFallback' | 'lgtm' | 'empty'): void {
+    this[type]++
+    info(`📊 Parser metric: ${type} = ${this[type]}`)
+  },
+  
+  summary(): string {
+    const total = this.strictParse + this.fallbackParse + this.rawFallback + this.lgtm + this.empty
+    if (total === 0) return 'No parser activity'
+    return `Parser stats: strict=${this.strictParse}, fallback=${this.fallbackParse}, raw=${this.rawFallback}, LGTM=${this.lgtm}, empty=${this.empty} (total=${total})`
+  },
+  
+  reset(): void {
+    this.strictParse = 0
+    this.fallbackParse = 0
+    this.rawFallback = 0
+    this.lgtm = 0
+    this.empty = 0
+  }
+}
+
+// =============================================================================
+// RAW RESPONSE FORMATTING
+// =============================================================================
+
+/**
+ * Format raw LLM response for clean UX
+ * - Removes empty lines
+ * - Truncates to max lines
+ * - Adds visual indicator
+ */
+const formatRawResponse = (response: string, maxLines = 10): string => {
+  const lines = response
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.length > 0)
+    .slice(0, maxLines)
+  
+  if (response.split('\n').filter(l => l.trim()).length > maxLines) {
+    lines.push('... (truncated)')
+  }
+  
+  return lines.join('\n')
+}
+
+/**
+ * Parse AI review response into structured reviews
+ * TOLERANT: Handles multiple formats, has fallback parsing, tracks confidence
+ */
 function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
   debug = false
 ): Review[] {
+  // DEBUG: Always log raw response for troubleshooting
+  info(`RAW AI RESPONSE:\n${response.substring(0, 2000)}${response.length > 2000 ? '...' : ''}`)
+  
+  // Handle LGTM/no-issues case
+  const normalizedResponse = response.trim().toLowerCase()
+  if (normalizedResponse === 'lgtm' || 
+      normalizedResponse.includes('lgtm!') ||
+      normalizedResponse.includes('no issues') ||
+      normalizedResponse.includes('looks good') ||
+      response.trim() === '') {
+    info('Parser: No issues found (LGTM or empty)')
+    parserMetrics.increment(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
+    return []
+  }
+
   const reviews: Review[] = []
-
   response = sanitizeResponse(response.trim())
-
+  
   const lines = response.split('\n')
-  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)-(\d+):\s*$/
+  
+  // TOLERANT REGEX: Allow content after line range
+  // Matches: "22-25:", "22-25: something", "Line 22-25: issue", "Lines 22-25 - issue"
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
+  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
   const commentSeparator = '---'
 
   let currentStartLine: number | null = null
   let currentEndLine: number | null = null
   let currentComment = ''
-  function storeReview(): void {
+  
+  // Track if we used strict or fallback parsing
+  let usedStrictParsing = false
+  
+  function storeReview(confidence: Confidence = 'medium'): void {
     if (currentStartLine !== null && currentEndLine !== null) {
       const review: Review = {
         startLine: currentStartLine,
         endLine: currentEndLine,
-        comment: currentComment
+        comment: currentComment,
+        confidence
       }
 
       let withinPatch = false
@@ -1292,15 +1414,11 @@ function parseReview(
 
       if (!withinPatch) {
         if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
-          review.comment = `> Note: This review was outside of the patch, so it was mapped to the patch with the greatest overlap. Original lines [${review.startLine}-${review.endLine}]
-
-${review.comment}`
+          review.comment = `> Note: This review was outside of the patch, so it was mapped to the patch with the greatest overlap. Original lines [${review.startLine}-${review.endLine}]\n\n${review.comment}`
           review.startLine = bestPatchStartLine
           review.endLine = bestPatchEndLine
         } else {
-          review.comment = `> Note: This review was outside of the patch, but no patch was found that overlapped with it. Original lines [${review.startLine}-${review.endLine}]
-
-${review.comment}`
+          review.comment = `> Note: This review was outside of the patch, but no patch was found that overlapped with it. Original lines [${review.startLine}-${review.endLine}]\n\n${review.comment}`
           review.startLine = patches[0][0]
           review.endLine = patches[0][1]
         }
@@ -1309,7 +1427,7 @@ ${review.comment}`
       reviews.push(review)
 
       info(
-        `Stored comment for line range ${currentStartLine}-${currentEndLine}: ${currentComment.trim()}`
+        `Stored comment for line range ${currentStartLine}-${currentEndLine} (confidence: ${confidence}): ${currentComment.trim()}`
       )
     }
   }
@@ -1352,7 +1470,7 @@ ${review.comment}`
     return comment
   }
 
-  function extractRemedy(comment: string): {sanitizedComment: string, remedy: string | null} {
+  function extractRemedy(comment: string): {sanitizedComment: string; remedy: string | null} {
     const remedyStart = '```suggestion'
     const remedyEnd = '```'
     const startIndex = comment.indexOf(remedyStart)
@@ -1375,13 +1493,26 @@ ${review.comment}`
   }
 
   for (const line of lines) {
-    const lineNumberRangeMatch = line.match(lineNumberRangeRegex)
+    // Try line range first (e.g., "22-25:")
+    let lineNumberRangeMatch = line.match(lineNumberRangeRegex)
+    
+    // Fallback: try single line (e.g., "Line 22:")
+    if (!lineNumberRangeMatch) {
+      const singleLineMatch = line.match(singleLineRegex)
+      if (singleLineMatch) {
+        const lineNum = parseInt(singleLineMatch[1], 10)
+        lineNumberRangeMatch = [line, lineNum.toString(), lineNum.toString()] as any
+      }
+    }
 
     if (lineNumberRangeMatch != null) {
-      storeReview()
+      usedStrictParsing = true
+      storeReview('high')
       currentStartLine = parseInt(lineNumberRangeMatch[1], 10)
       currentEndLine = parseInt(lineNumberRangeMatch[2], 10)
-      currentComment = ''
+      // Capture any text after the line range as part of the comment
+      const lineContent = line.substring(lineNumberRangeMatch[0].length).trim()
+      currentComment = lineContent ? lineContent + '\n' : ''
       if (debug) {
         info(`Found line number range: ${currentStartLine}-${currentEndLine}`)
       }
@@ -1389,32 +1520,58 @@ ${review.comment}`
     }
 
     if (line.trim() === commentSeparator) {
-      storeReview()
+      storeReview(usedStrictParsing ? 'high' : 'medium')
       currentStartLine = null
       currentEndLine = null
       currentComment = ''
-      if (debug) {
-        info('Found comment separator')
-      }
       continue
     }
 
     if (currentStartLine !== null && currentEndLine !== null) {
-      currentComment += `${line}\n`
+      currentComment += line + '\n'
     }
   }
 
-  storeReview()
+  storeReview(usedStrictParsing ? 'high' : 'medium')
 
-  // Post-processing to extract remedies and sanitize comments
+  // Track metrics for strict parsing
+  if (reviews.length > 0) {
+    parserMetrics.increment('strictParse')
+  }
+
+  // SAFER FALLBACK: Only create review if we have structured content
+  // Don't guess line numbers - attach to first patch if available
+  if (reviews.length === 0 && response.trim().length > 0) {
+    info('Parser: Strict parsing found no reviews, attempting safe fallback...')
+    
+    // SAFER: Only use fallback if response looks like a review (has keywords)
+    const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(response)
+    
+    if (hasReviewIndicators && patches.length > 0) {
+      // Attach to first patch - safer than guessing
+      const [firstPatchStart, firstPatchEnd] = patches[0]
+      
+      info(`Parser: Safe fallback created review at patch lines ${firstPatchStart}-${firstPatchEnd}`)
+      reviews.push({
+        startLine: firstPatchStart,
+        endLine: firstPatchEnd,
+        comment: response.trim(),
+        confidence: 'medium'
+      })
+      parserMetrics.increment('fallbackParse')
+    }
+  }
+
+  // Extract remedy from each review
   for (const review of reviews) {
     const {sanitizedComment, remedy} = extractRemedy(review.comment)
     review.comment = sanitizedComment
     if (remedy) {
-      (review as any).remedy = remedy
+      (review as Review & {remedy?: string}).remedy = remedy
     }
   }
 
+  info(`Parser: Extracted ${reviews.length} review(s) - ${parserMetrics.summary()}`)
   return reviews
 }
 
