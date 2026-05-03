@@ -951,6 +951,7 @@ ${hunks.oldHunk}
     startLine: number
     endLine: number
     suggestion: string
+    astValid?: boolean
   }> = []
 
   if (!options.disableReview) {
@@ -972,6 +973,7 @@ ${hunks.oldHunk}
         startLine: number
         endLine: number
         suggestion: string
+        astValid?: boolean
       }>
     ): Promise<void> => {
       info(`reviewing ${filename}`)
@@ -1313,7 +1315,8 @@ ${hunks.oldHunk}
                     filename,
                     startLine: review.startLine,
                     endLine: review.endLine,
-                    suggestion: finalRemedy
+                    suggestion: finalRemedy,
+                    astValid: !(review as any).remedyUnverified
                   })
                 }
               }
@@ -2404,13 +2407,16 @@ These suggestions have been validated via AST analysis. Please review carefully 
   }
 }
 
+interface VerifiedSuggestion {
+  filename: string
+  startLine: number
+  endLine: number
+  suggestion: string
+  astValid?: boolean
+}
+
 const createRemedyPR = async (
-  suggestions: Array<{
-    filename: string
-    startLine: number
-    endLine: number
-    suggestion: string
-  }>,
+  suggestions: VerifiedSuggestion[],
   options: Options
 ): Promise<void> => {
   // CONFIG: Check ENABLE_AUTO_PR flag
@@ -2422,12 +2428,22 @@ const createRemedyPR = async (
     return
   }
   
-  if (suggestions.length === 0) {
-    info('No eligible suggestions for auto-PR')
+  // Filter only AST-valid suggestions
+  const validSuggestions = suggestions.filter(s => {
+    if (s.astValid === false) {
+      info(`Skipping invalid fix for ${s.filename}:${s.startLine} - AST validation failed`)
+      return false
+    }
+    return true
+  })
+  
+  if (validSuggestions.length === 0) {
+    info('No eligible suggestions for auto-PR (all failed validation)')
     return
   }
   
-  info(`Auto-PR eligible fix detected: ${suggestions.length} suggestions`)
+  info(`Auto-PR eligible fix detected: ${validSuggestions.length} valid suggestions (${suggestions.length - validSuggestions.length} skipped due to validation)`)
+  
   // B4 Fix: removed inline require — using top-level imports
   const store = als.getStore()
   const workingDir = store?.workingDir || process.cwd()
@@ -2437,7 +2453,7 @@ const createRemedyPR = async (
     string,
     Array<{startLine: number; endLine: number; suggestion: string}>
   > = {}
-  for (const s of suggestions) {
+  for (const s of validSuggestions) {
     if (suggestionsByFile[s.filename] == null) {
       suggestionsByFile[s.filename] = []
     }
@@ -2487,12 +2503,15 @@ const createRemedyPR = async (
 
   const prNumber = context.payload.pull_request.number
   const branchName = `prix/fix/pr-${prNumber}` // Deterministic branch naming
+  const baseBranch = context.payload.pull_request.head.ref
   
   try {
     // Check if we are in a git repo
+    info('Checking git repository...')
     prixExec('git rev-parse --is-inside-work-tree')
     
     // Checkout or create deterministic branch
+    info(`Setting up branch: ${branchName}`)
     try {
       prixExec(`git checkout ${quote(branchName)}`)
       info(`Using existing branch: ${branchName}`)
@@ -2501,21 +2520,60 @@ const createRemedyPR = async (
       info(`Created new branch: ${branchName}`)
     }
     
+    // Configure git user
+    info('Configuring git user...')
     prixExec(`git config user.name "github-actions[bot]"`)
     prixExec(`git config user.email "github-actions[bot]@users.noreply.github.com"`)
+    
+    // Stage changes
+    info('Staging changes...')
     prixExec(`git add ${modifiedFiles.map(quote).join(' ')}`)
     
-    // Commit changes
-    try {
-      prixExec(
-        `git commit -m ${quote(`[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`)}`
-      )
-    } catch (e) {
-      info('No changes to commit for remedy branch.')
+    // Check if there are actual changes to commit
+    info('Checking for changes to commit...')
+    const statusOutput = prixExec('git status --porcelain').toString().trim()
+    if (statusOutput.length === 0) {
+      info('No changes to commit for remedy branch. Skipping PR creation.')
       return
     }
+    
+    // Commit changes
+    info('Committing changes...')
+    prixExec(
+      `git commit -m ${quote(`[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`)}`
+    )
+    info(`Committed fixes for ${modifiedFiles.length} file(s)`)
+    
+    // Push to remote
+    info(`Pushing branch ${branchName} to origin...`)
+    prixExec(`git push origin ${quote(branchName)} --force`)
+    info('Branch pushed successfully')
+    
+    // Create PR via GitHub API
+    info('Creating pull request...')
+    const repo = context.repo
+    const {data: newPR} = await octokit.pulls.create({
+      owner: repo.owner,
+      repo: repo.repo,
+      title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`,
+      head: branchName,
+      base: baseBranch,
+      draft: true, // SECURITY: Always create as draft
+      body: `This PR contains autonomous fixes for PR #${prNumber} generated by PRIX AI.
+
+### Summary of Changes:
+${validSuggestions
+  .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
+  .join('\n')}
+
+These fixes have been validated via AST analysis. Please review carefully before merging.`,
+    })
+    
+    info(`✅ Created PR #${newPR.number}: ${newPR.html_url}`)
+    
   } catch (e: any) {
     warning(`Failed to create/update PR: ${e.message}`)
+    throw e // Re-throw to ensure calling code knows about the failure
   } 
 } // This closes the createRemedyPR function
 
