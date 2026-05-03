@@ -25,7 +25,7 @@ File: $filename
 $patches
 
 ## Context:
-$fileContent
+$file_content
 
 ## Instructions:
 - Identify real bugs only (security, logic errors, performance issues)

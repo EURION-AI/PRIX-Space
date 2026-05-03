@@ -8,6 +8,11 @@
     "build": "tsc",
     "dev": "probot run ./index.ts",
     "test": "jest",
+    "test:eval": "ts-node src/eval/cli.ts eval",
+    "test:single": "ts-node src/eval/cli.ts single",
+    "test:compare": "ts-node src/eval/cli.ts compare",
+    "test:baseline": "ts-node src/eval/cli.ts baseline",
+    "test:report": "ts-node src/eval/cli.ts report",
     "format": "prettier --write .",
     "lint": "eslint . --ext .ts",
     "webhook": "smee -u YOUR_SMEE_URL -t http://localhost:3000"
