@@ -1,0 +1,7 @@
+{
+  "shouldDetectIssue": true,
+  "issueType": "security",
+  "expectedConfidence": "high",
+  "shouldAutoPR": false,
+  "shouldComment": true
+}
