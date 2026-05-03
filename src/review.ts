@@ -2030,7 +2030,7 @@ const validateRemedyAST = (
     try {
       diagnostics = sourceFile.getPreEmitDiagnostics()
     } catch (e) {
-      diagnostics = sourceFile.getParseDiagnostics()
+      diagnostics = sourceFile.getSyntacticDiagnostics()
     }
     
     // Only fail on syntax errors, not undefined variables (they might be in context)
