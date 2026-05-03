@@ -63,6 +63,180 @@ const MEDIUM_DIFF_THRESHOLD_LINES = 20    // Use heavy model for larger diffs
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 // =============================================================================
+// PERSISTENT TELEMETRY SYSTEM
+// =============================================================================
+
+interface DailyStats {
+  date: string
+  totalReviews: number
+  strictParse: number
+  fallbackParse: number
+  rawFallback: number
+  lgtm: number
+  empty: number
+  highConfidence: number
+  mediumConfidence: number
+  lowConfidence: number
+  autoPREligible: number
+  commentOnly: number
+  avgTokensPerReview: number
+  avgResponseTime: number
+}
+
+const TELEMETRY_FILE = 'daily_stats.json'
+
+/**
+ * Load or create daily stats
+ */
+const loadDailyStats = (): DailyStats => {
+  const today = new Date().toISOString().split('T')[0]
+  
+  try {
+    if (fs.existsSync(TELEMETRY_FILE)) {
+      const data = JSON.parse(fs.readFileSync(TELEMETRY_FILE, 'utf8'))
+      if (data.date === today) {
+        return data
+      }
+    }
+  } catch (e) {
+    info(`Could not load telemetry: ${e}`)
+  }
+  
+  // Return fresh stats for today
+  return {
+    date: today,
+    totalReviews: 0,
+    strictParse: 0,
+    fallbackParse: 0,
+    rawFallback: 0,
+    lgtm: 0,
+    empty: 0,
+    highConfidence: 0,
+    mediumConfidence: 0,
+    lowConfidence: 0,
+    autoPREligible: 0,
+    commentOnly: 0,
+    avgTokensPerReview: 0,
+    avgResponseTime: 0
+  }
+}
+
+/**
+ * Save daily stats to JSON file
+ */
+const saveDailyStats = (stats: DailyStats): void => {
+  try {
+    fs.writeFileSync(TELEMETRY_FILE, JSON.stringify(stats, null, 2))
+  } catch (e) {
+    warning(`Failed to save telemetry: ${e}`)
+  }
+}
+
+// Global stats instance
+let dailyStats = loadDailyStats()
+
+/**
+ * Record a parser metric with persistence
+ */
+const recordParserMetric = (
+  type: 'strictParse' | 'fallbackParse' | 'rawFallback' | 'lgtm' | 'empty',
+  confidence?: 'high' | 'medium' | 'low'
+): void => {
+  dailyStats[type]++
+  dailyStats.totalReviews++
+  
+  if (confidence) {
+    if (confidence === 'high') dailyStats.highConfidence++
+    if (confidence === 'medium') dailyStats.mediumConfidence++
+    if (confidence === 'low') dailyStats.lowConfidence++
+  }
+  
+  info(`📊 Parser metric: ${type} = ${dailyStats[type]} (total: ${dailyStats.totalReviews})`)
+  saveDailyStats(dailyStats)
+}
+
+/**
+ * Record action taken based on confidence
+ */
+const recordConfidenceAction = (action: 'autoPR' | 'commentOnly'): void => {
+  if (action === 'autoPR') dailyStats.autoPREligible++
+  if (action === 'commentOnly') dailyStats.commentOnly++
+  saveDailyStats(dailyStats)
+}
+
+// =============================================================================
+// SEMANTIC CONFIDENCE SCORING
+// =============================================================================
+
+/**
+ * Extract confidence signal from LLM response
+ * Looks for explicit confidence statements like "Confidence: 95%"
+ */
+const extractLLMConfidence = (response: string): number => {
+  const confidenceRegex = /confidence[:\s]+(\d+)%?/i
+  const match = response.match(confidenceRegex)
+  if (match) {
+    return parseInt(match[1], 10) / 100
+  }
+  
+  // Check for certainty keywords
+  const highCertainty = /\b(certain|definitely|clearly|obvious|critical|severe)\b/i
+  const lowCertainty = /\b(maybe|possibly|might|could|unclear|consider)\b/i
+  
+  if (highCertainty.test(response)) return 0.9
+  if (lowCertainty.test(response)) return 0.5
+  
+  return 0.7 // Default moderate confidence
+}
+
+/**
+ * Calculate semantic confidence combining multiple signals
+ */
+const calculateSemanticConfidence = (
+  parserConfidence: 'high' | 'medium' | 'low',
+  llmConfidence: number,
+  hasRemedy: boolean,
+  astValid: boolean,
+  hasReviewIndicators: boolean
+): 'high' | 'medium' | 'low' => {
+  let score = 0
+  
+  // Parser confidence (0-30 points)
+  if (parserConfidence === 'high') score += 30
+  else if (parserConfidence === 'medium') score += 20
+  else score += 10
+  
+  // LLM confidence (0-30 points)
+  score += Math.floor(llmConfidence * 30)
+  
+  // Has remedy with valid AST (0-25 points)
+  if (hasRemedy && astValid) score += 25
+  else if (hasRemedy) score += 15
+  
+  // Has review indicators (0-15 points)
+  if (hasReviewIndicators) score += 15
+  
+  // Map to confidence level
+  if (score >= 70) return 'high'
+  if (score >= 40) return 'medium'
+  return 'low'
+}
+
+/**
+ * Determine if review is eligible for auto-PR based on confidence
+ */
+const isAutoPREligible = (confidence: 'high' | 'medium' | 'low', hasRemedy: boolean, astValid: boolean): boolean => {
+  return confidence === 'high' && hasRemedy && astValid
+}
+
+/**
+ * Determine if review should be comment-only based on confidence
+ */
+const isCommentOnly = (confidence: 'high' | 'medium' | 'low'): boolean => {
+  return confidence === 'low'
+}
+
+// =============================================================================
 // SMART CACHING LAYERS
 // =============================================================================
 
@@ -847,7 +1021,7 @@ ${hunks.oldHunk}
             
             if (!isLGTM) {
               warning(`Parser returned no reviews for ${filename}, submitting raw response as general comment`)
-              parserMetrics.increment('rawFallback')
+              recordParserMetric('rawFallback', 'low')
               
               // Format raw response for clean UX (truncate, filter empty lines)
               const formattedResponse = formatRawResponse(response, 10)
@@ -1030,6 +1204,71 @@ ${hunks.oldHunk}
               }
             }
 
+            // =============================================================================
+            // SEMANTIC CONFIDENCE SCORING & ACTIONS
+            // =============================================================================
+            
+            // Extract LLM confidence signal from response
+            const llmConfidence = extractLLMConfidence(review.comment)
+            
+            // Calculate semantic confidence combining all signals
+            const parserConfidence = review.confidence || 'medium'
+            const hasRemedy = !!(review as any).remedy
+            const astValid = !(review as any).remedyUnverified
+            const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(review.comment)
+            
+            const semanticConfidence = calculateSemanticConfidence(
+              parserConfidence,
+              llmConfidence,
+              hasRemedy,
+              astValid,
+              hasReviewIndicators
+            )
+            
+            // Record confidence metric
+            recordParserMetric('strictParse', semanticConfidence)
+            
+            // CONFIDENCE-BASED ACTION: Skip low confidence reviews
+            if (isCommentOnly(semanticConfidence)) {
+              info(`Skipping low confidence review for ${filename} (confidence: ${semanticConfidence})`)
+              recordConfidenceAction('commentOnly')
+              continue
+            }
+            
+            // CONFIDENCE-BASED ACTION: Mark as auto-PR eligible
+            const eligibleForAutoPR = isAutoPREligible(semanticConfidence, hasRemedy, astValid)
+            if (eligibleForAutoPR) {
+              info(`Review eligible for auto-PR: ${filename} (confidence: ${semanticConfidence})`)
+              recordConfidenceAction('autoPR')
+              ;(review as any).autoPREligible = true
+            }
+            
+            // =============================================================================
+            // IMPACT AWARENESS: Add downstream impact info to comment
+            // =============================================================================
+            
+            let enhancedComment = review.comment
+            
+            // Add confidence badge
+            enhancedComment = `**Confidence: ${semanticConfidence.toUpperCase()}** | ${enhancedComment}`
+            
+            // Add impact warning for high-severity issues
+            if (semanticConfidence === 'high' && hasReviewIndicators) {
+              const severityMatch = review.comment.match(/\b(critical|severe|security|bug|error)\b/i)
+              if (severityMatch) {
+                enhancedComment += `\n\n> ⚠️ **Impact Warning:** This ${severityMatch[0].toLowerCase()} may affect production stability or security. Prioritize fixing.`
+              }
+            }
+            
+            // Add remedy status
+            if (hasRemedy) {
+              if ((review as any).remedyUnverified) {
+                enhancedComment += `\n\n> ⚠️ **Suggested fix requires manual review** (AST validation failed: ${(review as any).remedyError || 'Unknown error'})`
+              } else if (astValid) {
+                enhancedComment += `\n\n> ✅ **Verified fix available** (${eligibleForAutoPR ? 'Eligible for auto-PR' : 'Apply manually'})`
+              }
+            }
+
             // check for LGTM
             if (
               !options.reviewCommentLGTM &&
@@ -1050,7 +1289,7 @@ ${hunks.oldHunk}
                 filename,
                 review.startLine,
                 review.endLine,
-                `${review.comment}`
+                enhancedComment
               )
             } catch (e: any) {
               reviewsFailed.push(`${filename} comment failed (${e as string})`)
@@ -1283,37 +1522,6 @@ interface Review {
 }
 
 // =============================================================================
-// TELEMETRY METRICS
-// =============================================================================
-
-const parserMetrics = {
-  strictParse: 0,
-  fallbackParse: 0,
-  rawFallback: 0,
-  lgtm: 0,
-  empty: 0,
-  
-  increment(type: 'strictParse' | 'fallbackParse' | 'rawFallback' | 'lgtm' | 'empty'): void {
-    this[type]++
-    info(`📊 Parser metric: ${type} = ${this[type]}`)
-  },
-  
-  summary(): string {
-    const total = this.strictParse + this.fallbackParse + this.rawFallback + this.lgtm + this.empty
-    if (total === 0) return 'No parser activity'
-    return `Parser stats: strict=${this.strictParse}, fallback=${this.fallbackParse}, raw=${this.rawFallback}, LGTM=${this.lgtm}, empty=${this.empty} (total=${total})`
-  },
-  
-  reset(): void {
-    this.strictParse = 0
-    this.fallbackParse = 0
-    this.rawFallback = 0
-    this.lgtm = 0
-    this.empty = 0
-  }
-}
-
-// =============================================================================
 // RAW RESPONSE FORMATTING
 // =============================================================================
 
@@ -1357,7 +1565,7 @@ function parseReview(
       normalizedResponse.includes('looks good') ||
       response.trim() === '') {
     info('Parser: No issues found (LGTM or empty)')
-    parserMetrics.increment(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
+    recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
     return []
   }
 
@@ -1536,7 +1744,7 @@ function parseReview(
 
   // Track metrics for strict parsing
   if (reviews.length > 0) {
-    parserMetrics.increment('strictParse')
+    recordParserMetric('strictParse', 'high')
   }
 
   // SAFER FALLBACK: Only create review if we have structured content
@@ -1558,7 +1766,7 @@ function parseReview(
         comment: response.trim(),
         confidence: 'medium'
       })
-      parserMetrics.increment('fallbackParse')
+      recordParserMetric('fallbackParse', 'medium')
     }
   }
 
@@ -1571,7 +1779,8 @@ function parseReview(
     }
   }
 
-  info(`Parser: Extracted ${reviews.length} review(s) - ${parserMetrics.summary()}`)
+  const summary = `Parser: Extracted ${reviews.length} review(s) - Stats: strict=${dailyStats.strictParse}, fallback=${dailyStats.fallbackParse}, raw=${dailyStats.rawFallback}, LGTM=${dailyStats.lgtm}, empty=${dailyStats.empty}`
+  info(summary)
   return reviews
 }
 
