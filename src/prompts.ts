@@ -1,6 +1,20 @@
 import {Inputs} from './inputs'
 
 /**
+ * SECURITY: Sanitize user-controlled input to prevent prompt injection
+ * Removes special tokens, escapes backticks, limits size
+ */
+export function sanitizeForPrompt(input: string): string {
+  if (!input) return ''
+  return input
+    .replace(/<\|.*?\|>/g, '') // strip special tokens like <|endoftext|>
+    .replace(/\$system_message/gi, '') // remove system message markers
+    .replace(/```[\s\S]*?```/g, '[code block removed]') // remove code blocks
+    .replace(/`/g, "'") // escape backticks with single quotes
+    .slice(0, 4000) // limit size to prevent token explosion
+}
+
+/**
  * OPTIMIZED PROMPTS: Concise, direct, minimal token usage
  * Removed: verbose formatting, repeated instructions, excessive examples
  * Goal: <400 tokens per prompt, single call per file
@@ -93,11 +107,20 @@ $diff
   }
 
   renderComment(inputs: Inputs): string {
-    return inputs.render(this.comment)
+    // SECURITY: Sanitize user inputs before rendering
+    const sanitized = inputs.clone()
+    sanitized.title = sanitizeForPrompt(sanitized.title)
+    sanitized.description = sanitizeForPrompt(sanitized.description)
+    sanitized.comment = sanitizeForPrompt(sanitized.comment)
+    return sanitized.render(this.comment)
   }
 
   renderReviewFileDiff(inputs: Inputs): string {
-    return inputs.render(this.reviewFileDiff)
+    // SECURITY: Sanitize user inputs before rendering
+    const sanitized = inputs.clone()
+    sanitized.title = sanitizeForPrompt(sanitized.title)
+    sanitized.description = sanitizeForPrompt(sanitized.description)
+    return sanitized.render(this.reviewFileDiff)
   }
 
   fixSuggestion = `The code suggestion for \`$filename\` failed CI:

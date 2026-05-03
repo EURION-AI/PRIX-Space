@@ -1156,6 +1156,7 @@ ${hunks.oldHunk}
                     firstPatchEnd,
                     `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`,
                     undefined,
+                    undefined,
                     undefined
                   )
                   reviewCount += 1
@@ -1429,15 +1430,38 @@ ${hunks.oldHunk}
               const remedy = (review as any).remedy
               const astValid = !(review as any).remedyUnverified
               const validationConfidence = (review as any).validationConfidence
-              await commenter.bufferReviewComment(
-                filename,
+              
+              // TRUST: Validate line numbers against actual patch hunks
+              const isValidRange = validateLineRange(
                 review.startLine,
                 review.endLine,
-                enhancedComment,
-                astValid,
-                remedy,
-                validationConfidence
+                batch
               )
+              
+              if (!isValidRange) {
+                warning(`⚠️ Invalid line range ${review.startLine}-${review.endLine} for ${filename}, falling back to file-level comment`)
+                // Use first patch as anchor
+                const [firstPatchStart, firstPatchEnd] = batch[0] || [1, 1]
+                await commenter.bufferReviewComment(
+                  filename,
+                  firstPatchStart,
+                  firstPatchEnd,
+                  `**${enhancedComment.substring(0, 100)}...**\n\n> _Note: Original line numbers were out of patch range. Review attached to nearest valid location._`,
+                  astValid,
+                  remedy,
+                  validationConfidence
+                )
+              } else {
+                await commenter.bufferReviewComment(
+                  filename,
+                  review.startLine,
+                  review.endLine,
+                  enhancedComment,
+                  astValid,
+                  remedy,
+                  validationConfidence
+                )
+              }
             } catch (e: any) {
               reviewsFailed.push(`${filename} comment failed (${e as string})`)
             }
@@ -2716,6 +2740,127 @@ interface VerifiedSuggestion {
   endLine: number
   suggestion: string
   astValid?: boolean
+  validationConfidence?: 'strong' | 'partial' | 'failed'
+}
+
+// IDEMPOTENCY: Persistent storage for processed commits (repo-scoped)
+const IDEMPOTENCY_FILE = './.prix_processed_commits.json'
+const MAX_ENTRIES = 500
+
+interface ProcessedCommit {
+  repo: string
+  sha: string
+  timestamp: number
+}
+
+const loadProcessedCommits = (): ProcessedCommit[] => {
+  try {
+    if (fs.existsSync(IDEMPOTENCY_FILE)) {
+      return JSON.parse(fs.readFileSync(IDEMPOTENCY_FILE, 'utf-8'))
+    }
+  } catch (e) {
+    warning(`Could not load idempotency file: ${e}`)
+  }
+  return []
+}
+
+const saveProcessedCommits = (data: ProcessedCommit[]): void => {
+  try {
+    // Keep last MAX_ENTRIES to prevent unbounded growth
+    const trimmed = data.slice(-MAX_ENTRIES)
+    fs.writeFileSync(IDEMPOTENCY_FILE, JSON.stringify(trimmed, null, 2))
+  } catch (e) {
+    warning(`Could not save idempotency data: ${e}`)
+  }
+}
+
+const isAlreadyProcessed = (repo: string, sha: string): boolean => {
+  const data = loadProcessedCommits()
+  return data.some(e => e.repo === repo && e.sha === sha)
+}
+
+const markProcessed = (repo: string, sha: string): void => {
+  const data = loadProcessedCommits()
+  data.push({repo, sha, timestamp: Date.now()})
+  saveProcessedCommits(data)
+}
+
+/**
+ * Validate that line numbers fall within actual patch hunks
+ */
+const validateLineRange = (
+  startLine: number,
+  endLine: number,
+  patches: Array<[number, number, string]>
+): boolean => {
+  for (const [patchStart, patchEnd] of patches) {
+    if (startLine >= patchStart && endLine <= patchEnd) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Find PR by branch name (checks both open and closed)
+ */
+const findPRByBranch = async (
+  owner: string,
+  repo: string,
+  branchName: string
+): Promise<{number: number; html_url: string; state: string} | null> => {
+  try {
+    // Check open PRs first
+    const {data: openPRs} = await octokit.pulls.list({
+      owner,
+      repo,
+      head: `${owner}:${branchName}`,
+      state: 'open'
+    })
+    
+    if (openPRs.length > 0) {
+      return {number: openPRs[0].number, html_url: openPRs[0].html_url, state: 'open'}
+    }
+    
+    // Check closed PRs (for idempotency)
+    const {data: closedPRs} = await octokit.pulls.list({
+      owner,
+      repo,
+      head: `${owner}:${branchName}`,
+      state: 'closed'
+    })
+    
+    if (closedPRs.length > 0) {
+      return {number: closedPRs[0].number, html_url: closedPRs[0].html_url, state: 'closed'}
+    }
+    
+    return null
+  } catch (e) {
+    info(`Could not search for PRs: ${e}`)
+    return null
+  }
+}
+
+/**
+ * Post feedback comment to GitHub PR
+ */
+const postAutoPRFeedback = async (
+  owner: string,
+  repo: string,
+  prNumber: number,
+  message: string
+): Promise<void> => {
+  try {
+    await octokit.issues.createComment({
+      owner,
+      repo,
+      // eslint-disable-next-line camelcase
+      issue_number: prNumber,
+      body: `## 🤖 PRIX Auto-PR Update\n\n${message}\n\n---\n*Auto-generated by PRIX AI*`
+    })
+  } catch (e) {
+    warning(`Could not post feedback comment: ${e}`)
+  }
 }
 
 const createRemedyPR = async (
@@ -2724,171 +2869,233 @@ const createRemedyPR = async (
 ): Promise<void> => {
   // CONFIG: Check ENABLE_AUTO_PR flag
   const ENABLE_AUTO_PR = process.env.ENABLE_AUTO_PR === 'true'
-  info(`Auto PR enabled: ${ENABLE_AUTO_PR}`)
+  info(`🔧 Auto PR enabled: ${ENABLE_AUTO_PR}`)
   
   if (!ENABLE_AUTO_PR) {
-    info(`Auto PR creation disabled. Set ENABLE_AUTO_PR=true to enable. Skipping remedy PR.`)
+    info('⚠️ Auto PR creation disabled. Set ENABLE_AUTO_PR=true to enable.')
     return
   }
   
-  // Filter only AST-valid suggestions
-  const validSuggestions = suggestions.filter(s => {
-    if (s.astValid === false) {
-      info(`Skipping invalid fix for ${s.filename}:${s.startLine} - AST validation failed`)
-      return false
-    }
-    return true
-  })
-  
-  if (validSuggestions.length === 0) {
-    info('No eligible suggestions for auto-PR (all failed validation)')
-    return
-  }
-  
-  info(`Auto-PR eligible fix detected: ${validSuggestions.length} valid suggestions (${suggestions.length - validSuggestions.length} skipped due to validation)`)
-  
-  // B4 Fix: removed inline require — using top-level imports
-  const store = als.getStore()
-  const workingDir = store?.workingDir || process.cwd()
-
-  // Group suggestions by file
-  const suggestionsByFile: Record<
-    string,
-    Array<{startLine: number; endLine: number; suggestion: string}>
-  > = {}
-  for (const s of validSuggestions) {
-    if (suggestionsByFile[s.filename] == null) {
-      suggestionsByFile[s.filename] = []
-    }
-    suggestionsByFile[s.filename].push(s)
-  }
-
-  const modifiedFiles: string[] = []
-
-  // To avoid issues with line number shifts, we apply suggestions from bottom to top for each file
-  for (const filename of Object.keys(suggestionsByFile)) {
-    const absFilename = path.resolve(workingDir, filename)
-    if (!fs.existsSync(absFilename)) {
-      warning(`File ${filename} not found in ${workingDir}, skipping remedy.`)
-      continue
-    }
-
-    const content = fs.readFileSync(absFilename, 'utf8')
-    const lines = content.split('\n')
-
-    // Sort suggestions by startLine descending
-    const fileSuggestions = suggestionsByFile[filename].sort(
-      (a, b) => b.startLine - a.startLine
-    )
-
-    for (const s of fileSuggestions) {
-      // Line numbers are 1-indexed
-      const startIndex = s.startLine - 1
-      const numLinesToRemove = s.endLine - s.startLine + 1
-      lines.splice(startIndex, numLinesToRemove, s.suggestion)
-    }
-
-    fs.writeFileSync(absFilename, lines.join('\n'))
-    modifiedFiles.push(filename)
-    info(`Applied ${fileSuggestions.length} suggestions to ${filename}`)
-  }
-
-  if (modifiedFiles.length === 0) {
-    warning('No files were modified, skipping Remedy PR creation.')
-    return
-  }
-
-  // Git operations
+  // Git operations setup
   if (context.payload.pull_request == null) {
     warning('No pull request found in context, cannot create remedy PR.')
     return
   }
 
   const prNumber = context.payload.pull_request.number
-  const branchName = `prix/fix/pr-${prNumber}` // Deterministic branch naming
-  const baseBranch = context.payload.pull_request.base.ref // Target branch of the original PR
+  const baseBranch = context.payload.pull_request.base.ref
+  const commitSHA = context.payload.pull_request?.head?.sha
   
-  // Get correct owner/repo from webhook payload (not context.repo which may be different)
+  // Get correct owner/repo from webhook payload
   const owner = context.payload.repository.owner.login
   const repoName = context.payload.repository.name
+  const repoFullName = `${owner}/${repoName}`
   
-  info(`PR DEBUG: owner=${owner}, repo=${repoName}, head=${branchName}, base=${baseBranch}`)
+  // IDEMPOTENCY: Check if we've already processed this commit (persistent, repo-scoped)
+  if (commitSHA && isAlreadyProcessed(repoFullName, commitSHA)) {
+    info(`⏭️ Already processed commit ${commitSHA.substring(0, 7)} for ${repoFullName}, skipping duplicate work`)
+    return
+  }
+  
+  // UNIQUE BRANCH: Add short SHA to prevent collisions
+  const shortSHA = commitSHA ? commitSHA.substring(0, 7) : Date.now().toString(36)
+  const branchName = `prix/fix/pr-${prNumber}-${shortSHA}`
+  
+  info(`🔧 PR Setup: owner=${owner}, repo=${repoName}, branch=${branchName}, base=${baseBranch}`)
+  
+  // B4 Fix: removed inline require — using top-level imports
+  const store = als.getStore()
+  const workingDir = store?.workingDir || process.cwd()
+  
+  // Filter suggestions by AST validation confidence
+  const validSuggestions = suggestions.filter(s => {
+    // Skip only if explicitly failed
+    if (s.astValid === false && s.validationConfidence === 'failed') {
+      info(`⏭️ Skipping failed fix for ${s.filename}:${s.startLine}`)
+      return false
+    }
+    // Accept partial confidence but mark for review
+    if (s.validationConfidence === 'partial') {
+      info(`⚠️ Partial validation for ${s.filename}:${s.startLine} - will include with review note`)
+    }
+    return true
+  })
+  
+  // Separate fully verified vs partial
+  const strongFixes = validSuggestions.filter(s => s.validationConfidence === 'strong')
+  const partialFixes = validSuggestions.filter(s => s.validationConfidence === 'partial')
+  
+  if (validSuggestions.length === 0) {
+    info('⚠️ No valid fixes to create PR (all failed validation)')
+    await postAutoPRFeedback(owner, repoName, prNumber, 
+      '⚠️ **No valid fixes available**\n\nAll suggested fixes failed AST validation. Please review the comments for manual fix suggestions.')
+    return
+  }
+  
+  info(`✅ Processing ${validSuggestions.length} fix(es) (${strongFixes.length} fully verified, ${partialFixes.length} partial)`)
   
   try {
     // Check if we are in a git repo
-    info('Checking git repository...')
     prixExec('git rev-parse --is-inside-work-tree')
     
-    // Checkout or create deterministic branch
-    info(`Setting up branch: ${branchName}`)
+    // ============================================================
+    // STEP 1: SAFE GIT STATE - Check for uncommitted changes
+    // ============================================================
+    const hasLocalChanges = prixExec('git status --porcelain').toString().trim().length > 0
+    let stashed = false
+    
+    if (hasLocalChanges) {
+      info('🔒 Stashing uncommitted changes before branch switch...')
+      try {
+        prixExec('git stash push --include-untracked -m "prix-auto-stash"')
+        stashed = true
+        info('✅ Local changes stashed')
+      } catch (stashErr) {
+        warning(`⚠️ Could not stash changes: ${stashErr}`)
+      }
+    }
+    
+    // ============================================================
+    // STEP 2: Create/switch branch FIRST (before modifying files)
+    // ============================================================
+    info(`🔀 Setting up branch: ${branchName}`)
     try {
       prixExec(`git checkout ${quote(branchName)}`)
-      info(`Using existing branch: ${branchName}`)
+      info(`✅ Using existing branch: ${branchName}`)
     } catch {
+      // Branch doesn't exist, create from base
+      try {
+        prixExec(`git checkout ${quote(baseBranch)}`)
+      } catch {
+        prixExec(`git fetch origin ${quote(baseBranch)}`)
+        prixExec(`git checkout -b ${quote(baseBranch)} origin/${quote(baseBranch)}`)
+      }
       prixExec(`git checkout -b ${quote(branchName)}`)
-      info(`Created new branch: ${branchName}`)
+      info(`✅ Created new branch: ${branchName} from ${baseBranch}`)
+    }
+    
+    // Restore stashed changes if we stashed them
+    if (stashed) {
+      info('📦 Restoring stashed changes...')
+      try {
+        prixExec('git stash pop')
+        info('✅ Stashed changes restored')
+      } catch (popErr) {
+        warning(`⚠️ Could not restore stash: ${popErr}`)
+      }
     }
     
     // Configure git user
-    info('Configuring git user...')
     prixExec(`git config user.name "github-actions[bot]"`)
     prixExec(`git config user.email "github-actions[bot]@users.noreply.github.com"`)
     
-    // Stage changes
-    info('Staging changes...')
+    // ============================================================
+    // STEP 3: Apply fixes AFTER branch switch
+    // ============================================================
+    info('📝 Applying fixes to files...')
+    
+    // Group suggestions by file
+    const suggestionsByFile: Record<string, Array<VerifiedSuggestion>> = {}
+    for (const s of validSuggestions) {
+      if (!suggestionsByFile[s.filename]) {
+        suggestionsByFile[s.filename] = []
+      }
+      suggestionsByFile[s.filename].push(s)
+    }
+
+    const modifiedFiles: string[] = []
+
+    // Apply suggestions from bottom to top for each file
+    for (const filename of Object.keys(suggestionsByFile)) {
+      const absFilename = path.resolve(workingDir, filename)
+      if (!fs.existsSync(absFilename)) {
+        warning(`⚠️ File ${filename} not found, skipping.`)
+        continue
+      }
+
+      const content = fs.readFileSync(absFilename, 'utf8')
+      const lines = content.split('\n')
+
+      // Sort by startLine descending to avoid line number shifts
+      const fileSuggestions = suggestionsByFile[filename].sort(
+        (a, b) => b.startLine - a.startLine
+      )
+
+      for (const s of fileSuggestions) {
+        const startIndex = s.startLine - 1
+        const numLinesToRemove = s.endLine - s.startLine + 1
+        lines.splice(startIndex, numLinesToRemove, s.suggestion)
+      }
+
+      fs.writeFileSync(absFilename, lines.join('\n'))
+      modifiedFiles.push(filename)
+      info(`✅ Applied ${fileSuggestions.length} fix(es) to ${filename}`)
+    }
+
+    if (modifiedFiles.length === 0) {
+      info('⚠️ No files were modified, skipping PR creation.')
+      await postAutoPRFeedback(owner, repoName, prNumber,
+        '⚠️ **No changes applied**\n\nCould not apply any fixes. Files may not exist or changes already present.')
+      return
+    }
+
+    // ============================================================
+    // STEP 4: Stage, commit (NO-OP GUARD), and push
+    // ============================================================
+    info('📦 Staging changes...')
     prixExec(`git add ${modifiedFiles.map(quote).join(' ')}`)
     
-    // Check if there are actual changes to commit
-    info('Checking for changes to commit...')
+    // NO-OP GUARD: Check for actual changes before commit
     const statusOutput = prixExec('git status --porcelain').toString().trim()
     if (statusOutput.length === 0) {
-      info('No changes to commit for remedy branch. Skipping PR creation.')
+      info('ℹ️ No changes to commit (files already in desired state). Skipping.')
+      await postAutoPRFeedback(owner, repoName, prNumber,
+        'ℹ️ **No changes needed**\n\nThe files are already in the desired state. No PR created.')
       return
     }
     
     // Commit changes
-    info('Committing changes...')
+    info('💾 Committing changes...')
     prixExec(
       `git commit -m ${quote(`[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`)}`
     )
-    info(`Committed fixes for ${modifiedFiles.length} file(s)`)
+    info(`✅ Committed fixes for ${modifiedFiles.length} file(s)`)
     
-    // Push to remote (NO FORCE - use force-with-lease for safety if needed)
-    info(`Pushing branch ${branchName} to origin...`)
+    // Push with safe fallback
+    info(`🚀 Pushing to origin/${branchName}...`)
     try {
       prixExec(`git push origin ${quote(branchName)}`)
-      info('Branch pushed successfully')
+      info('✅ Branch pushed successfully')
     } catch {
-      // If branch exists, try force-with-lease (safer than --force)
-      info('Branch may exist, using force-with-lease...')
+      info('🔄 Non-fast-forward, using force-with-lease...')
       prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
-      info('Branch pushed with lease check')
+      info('✅ Branch pushed with lease check')
     }
     
-    // Create PR via GitHub API
-    info('Creating pull request...')
-    try {
-      const {data: newPR} = await octokit.pulls.create({
-        owner,
-        repo: repoName,
-        title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`,
-        head: branchName,
-        base: baseBranch,
-        draft: true, // SECURITY: Always create as draft
-        body: `## 🤖 PRIX Auto-Fix for PR #${prNumber}
+    // ============================================================
+    // STEP 5: Find existing PR (open or closed) or create new one
+    // ============================================================
+    info('🔍 Checking for existing PR...')
+    const existingPR = await findPRByBranch(owner, repoName, branchName)
+    
+    // Build PR description
+    const buildFixPreview = (fixes: VerifiedSuggestion[]) => 
+      fixes.map(s => {
+        const preview = s.suggestion.split('\n')[0].substring(0, 50)
+        return `- **${s.filename}:${s.startLine}** - ${preview}${preview.length >= 50 ? '...' : ''}`
+      }).join('\n')
+    
+    const prBody = `## 🤖 PRIX Auto-Fix for PR #${prNumber}
 
 This draft PR contains automated fixes generated by PRIX AI.
 
 ### 🔍 Fix Preview:
-${validSuggestions
-  .map(s => {
-    const preview = s.suggestion.split('\n')[0].substring(0, 50)
-    return `- **${s.filename}:${s.startLine}** - ${preview}${preview.length >= 50 ? '...' : ''}`
-  })
-  .join('\n')}
+${strongFixes.length > 0 ? `**✅ Fully Verified (${strongFixes.length}):**\n${buildFixPreview(strongFixes)}` : ''}
+${partialFixes.length > 0 ? `\n**⚠️ Review Suggested (${partialFixes.length}):**\n${buildFixPreview(partialFixes)}` : ''}
 
 ### ✅ Validation Status:
-- AST Validated: ${validSuggestions.length}/${suggestions.length} suggestions passed
+- Fully Verified: ${strongFixes.length} fix(es)
+- Review Suggested: ${partialFixes.length} fix(es)
 - Draft Mode: Protected for manual review
 
 ### 📝 Next Steps:
@@ -2897,21 +3104,86 @@ ${validSuggestions
 3. Merge when confident
 
 ---
-*Generated by PRIX AI - Autonomous Code Review*`,
-      })
-      
-      info(`✅ Created PR #${newPR.number}: ${newPR.html_url}`)
-    } catch (err: any) {
-      error(`PR CREATION FAILED: ${err.message}`)
-      error(`PR CREATION DEBUG: owner=${owner}, repo=${repoName}, head=${branchName}, base=${baseBranch}`)
-      throw err
+*Generated by PRIX AI - Autonomous Code Review*`
+    
+    if (existingPR) {
+      if (existingPR.state === 'open') {
+        info(`✅ Existing open PR found: #${existingPR.number}`)
+        // Update PR description with latest changes
+        try {
+          await octokit.pulls.update({
+            owner,
+            repo: repoName,
+            // eslint-disable-next-line camelcase
+            pull_number: existingPR.number,
+            body: prBody
+          })
+          info('📝 Updated PR description with latest changes')
+        } catch (updateErr) {
+          warning(`Could not update PR description: ${updateErr}`)
+        }
+        await postAutoPRFeedback(owner, repoName, prNumber,
+          `✅ **Existing PR updated**\n\nPR #${existingPR.number} has been updated with the latest fixes: ${existingPR.html_url}`)
+      } else {
+        info(`ℹ️ Found closed PR #${existingPR.number}, creating new PR`)
+        // Fall through to create new PR
+        existingPR.state = 'closed'
+      }
     }
     
+    if (!existingPR || existingPR.state === 'closed') {
+      info('🆕 Creating new pull request...')
+      try {
+        const {data: newPR} = await octokit.pulls.create({
+          owner,
+          repo: repoName,
+          title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`,
+          head: branchName,
+          base: baseBranch,
+          draft: true,
+          body: prBody
+        })
+        
+        info(`🚀 New PR created: #${newPR.number} - ${newPR.html_url}`)
+        await postAutoPRFeedback(owner, repoName, prNumber,
+          `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`)
+      } catch (err: any) {
+        // Handle race condition: PR created between check and create
+        if (err.message?.includes('already exist') || err.status === 422) {
+          info('ℹ️ PR already exists (race condition), fetching...')
+          const racePR = await findPRByBranch(owner, repoName, branchName)
+          if (racePR && racePR.state === 'open') {
+            info(`✅ Using existing PR: #${racePR.number}`)
+            await postAutoPRFeedback(owner, repoName, prNumber,
+              `✅ **Using existing PR**\n\nPR #${racePR.number}: ${racePR.html_url}`)
+          } else {
+            warning('⚠️ Could not find existing PR after race condition')
+            await postAutoPRFeedback(owner, repoName, prNumber,
+              '⚠️ **PR creation issue**\n\nA PR may already exist but could not be located. Please check manually.')
+          }
+        } else {
+          error(`❌ PR creation failed: ${err.message}`)
+          await postAutoPRFeedback(owner, repoName, prNumber,
+            `❌ **PR creation failed**\n\nError: ${err.message}`)
+          throw err
+        }
+      }
+    }
+    
+    // IDEMPOTENCY: Persist commit SHA after successful completion (repo-scoped)
+    if (commitSHA) {
+      markProcessed(repoFullName, commitSHA)
+    }
+    
+    info('✅ Auto-PR pipeline completed successfully')
+    
   } catch (e: any) {
-    warning(`Failed to create/update PR: ${e.message}`)
-    throw e // Re-throw to ensure calling code knows about the failure
+    warning(`❌ Auto-PR failed: ${e.message}`)
+    await postAutoPRFeedback(owner, repoName, prNumber,
+      `❌ **Auto-PR failed**\n\nError: ${e.message}\n\nPlease check the logs for details.`)
+    throw e
   } 
-} // This closes the createRemedyPR function
+}
 
 export { recordPROutcome }
 

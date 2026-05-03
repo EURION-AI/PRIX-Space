@@ -22,6 +22,7 @@ import {TokenLimits} from './limits'
 import {getTokenCount} from './tokenizer'
 
 import {sleep} from './utils'
+import {Mutex} from 'async-mutex'
 
 export interface Ids {
   parentMessageId?: string
@@ -32,27 +33,34 @@ class TokenThrottler {
   private static usage: {timestamp: number; tokens: number}[] = []
   private static readonly WINDOW_MS = 60000
   private static readonly LIMIT = 11000 // 11k safe limit for 12k TPM
+  private static readonly mutex = new Mutex()
 
   static async throttle(estimatedTokens: number): Promise<void> {
-    // Use while loop instead of recursion to avoid stack overflow on long waits
-    while (true) {
+    // CRITICAL: Wrap all state mutation in mutex to prevent race conditions
+    await this.mutex.runExclusive(async () => {
       const now = Date.now()
       this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
       
       const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
       
       if (currentTokens + estimatedTokens > this.LIMIT) {
-        // Bug #1 Fix: guard against empty array before accessing [0]
+        // Calculate wait time based on oldest entry
         const oldestTimestamp = this.usage.length > 0 ? this.usage[0].timestamp : now
         const waitTime = this.WINDOW_MS - (now - oldestTimestamp) + 1000
         info(`TPM Limit approaching (${currentTokens}/${this.LIMIT} tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`)
+        
+        // Release mutex while sleeping, then re-acquire
+        this.mutex.release()
         await sleep(Math.max(waitTime, 1000))
-        continue
+        
+        // Recursive call to re-check limits after sleep
+        // No need to re-acquire as recursive call will acquire its own lock
+        await this.throttle(estimatedTokens)
+        return
       }
       
       this.usage.push({timestamp: Date.now(), tokens: estimatedTokens})
-      break
-    }
+    })
   }
 }
 

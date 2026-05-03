@@ -37,16 +37,18 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   mkdirSync(tempDir, {recursive: true})
 
   // SECURITY: Never log cloneUrl as it contains the installation token
-  console.log(`Cloning ${owner}/${repo}...`)
+  console.log(`Cloning ${owner}/${repo} (shallow)...`)
   
   // SAFETY: Use prixSpawn with argument array to prevent shell injection
   // SECURITY: use --quiet to prevent token leakage in output
-  const cloneResult = prixSpawn('git', ['clone', '--quiet', '--no-checkout', cloneUrl, '.'], {cwd: tempDir})
+  // PERFORMANCE: --depth=1 for shallow clone (much faster)
+  const cloneResult = prixSpawn('git', ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'], {cwd: tempDir})
   if (cloneResult.status !== 0) {
     throw new Error(`Git clone failed: ${cloneResult.stderr}`)
   }
   
-  const fetchResult = prixSpawn('git', ['fetch', 'origin', headSha], {cwd: tempDir})
+  // Fetch the specific commit we need
+  const fetchResult = prixSpawn('git', ['fetch', '--depth=1', 'origin', headSha], {cwd: tempDir})
   if (fetchResult.status !== 0) {
     throw new Error(`Git fetch failed: ${fetchResult.stderr}`)
   }
