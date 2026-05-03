@@ -21,7 +21,8 @@ import {
   SHORT_SUMMARY_END_TAG,
   SHORT_SUMMARY_START_TAG,
   SUMMARIZE_TAG,
-  setCommenterContext
+  setCommenterContext,
+  startReviewTimer
 } from './commenter'
 import {Inputs} from './inputs'
 import {type Options, AIOptions} from './options'
@@ -2923,6 +2924,9 @@ export const run = async (
   info = (msg: string) => probotContext.log.info(msg)
   warning = (msg: string) => probotContext.log.warn(msg)
   error = (msg: string) => probotContext.log.error(msg)
+  
+  // ELITE: Start review timing
+  startReviewTimer()
   
   // global 'context' and 'repo' are now Proxy objects linked to ALS
   setCommenterContext(probotContext)

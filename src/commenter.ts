@@ -31,10 +31,23 @@ export const COMMENT_GREETING = `## 🤖 PRIX AI Review`
 export const COMMENT_TAG =
   '<!-- This is an auto-generated comment by PRIX AI -->'
 
+// Review timing tracking
+let reviewStartTime: number | null = null
+
+export const startReviewTimer = (): void => {
+  reviewStartTime = Date.now()
+}
+
+export const getReviewDuration = (): string => {
+  if (!reviewStartTime) return '0s'
+  const duration = Math.round((Date.now() - reviewStartTime) / 1000)
+  return duration < 60 ? `${duration}s` : `${Math.floor(duration / 60)}m ${duration % 60}s`
+}
+
 export const PRIX_FOOTER = `---
 
-💡 Powered by **PRIX AI** — Auto-fix your PRs instantly  
-👉 https://prixai.xyz`
+💡 Fixed or reviewed by **PRIX AI**  
+� https://prixai.xyz`
 
 export const COMMENT_REPLY_TAG =
   '<!-- This is an auto-generated reply by PRIX AI -->'
@@ -237,6 +250,7 @@ ${tag}`
     startLine: number
     endLine: number
     message: string
+    priority?: number // 1=critical, 2=major, 3=minor, 4=info
   }> = []
 
   async bufferReviewComment(
@@ -347,11 +361,20 @@ ${PRIX_FOOTER}
 
 ${COMMENT_TAG}`
 
+    // Map severity to priority number for sorting
+    const priorityMap: Record<string, number> = {
+      'critical': 1,
+      'major': 2,
+      'minor': 3,
+      'info': 4
+    }
+
     this.reviewCommentsBuffer.push({
       path,
       startLine,
       endLine,
-      message: formattedMessage
+      message: formattedMessage,
+      priority: priorityMap[level] || 3
     })
   }
 
@@ -774,28 +797,50 @@ ${status.map(s => `- ${s}`).join('\n')}`
   }
 
   /**
-   * ELITE: Generate precise AI prompt with context
+   * ELITE: Generate precise AI prompt with bullet steps (IDE-ready)
    */
   private generateEliteAIPrompt(path: string, functionName: string, context: {variableName?: string, pattern?: string}, type: string, remedy?: string): string {
     const fileName = path.split('/').pop() || path
-    const funcContext = functionName ? `\`${functionName}\`` : 'the affected code'
+    const funcContext = functionName || 'the affected function'
+    const varRef = context.variableName || 'the value'
     
-    // Build precise prompt based on issue type and context
-    let prompt = `In \`${fileName}\`, update ${funcContext} to fix the ${type.toLowerCase()}. `
+    // Build precise prompt with bullet steps
+    let steps: string[] = []
     
-    if (context.pattern === 'mutation' && context.variableName) {
-      prompt += `Avoid mutating \`${context.variableName}\`. Create a shallow copy using \`{ ...${context.variableName} }\` or \`[...${context.variableName}]\` before modifying.`
-    } else if (context.pattern === 'mutation') {
-      prompt += `Avoid mutating the original object. Create a shallow copy using object/array spreading before making changes.`
-    } else if (context.pattern === 'null-safety' && context.variableName) {
-      prompt += `Add null/undefined check for \`${context.variableName}\` before accessing properties. Use optional chaining (\`?.\`) or an if-statement.`
+    if (context.pattern === 'mutation') {
+      steps = [
+        `Do NOT mutate ${varRef} directly`,
+        `Create a shallow copy using \`{ ...${varRef} }\` or \`[...${varRef}]\``,
+        `Apply changes to the copy`,
+        `Return the new object without modifying the original`
+      ]
+    } else if (context.pattern === 'null-safety') {
+      steps = [
+        `Add null check for ${varRef} before use`,
+        `Use optional chaining (\`?.\`) where appropriate`,
+        `Provide fallback behavior for undefined cases`
+      ]
     } else if (context.pattern === 'async') {
-      prompt += `Fix the async handling. Ensure proper await usage and add try/catch for error handling.`
+      steps = [
+        `Fix async/await usage`,
+        `Add try/catch for error handling`,
+        `Ensure proper promise resolution`
+      ]
     } else if (type.toLowerCase().includes('syntax')) {
-      prompt += `Fix the syntax error. Check for typos, missing brackets, quotes, or semicolons.`
+      steps = [
+        `Fix the syntax error`,
+        `Check for missing brackets, quotes, or semicolons`,
+        `Verify all tokens are valid`
+      ]
     } else {
-      prompt += `Ensure the fix handles edge cases and maintains the original functionality.`
+      steps = [
+        `Fix the ${type.toLowerCase()} in ${funcContext}`,
+        `Ensure edge cases are handled`,
+        `Maintain original functionality`
+      ]
     }
+    
+    const prompt = `In \`${fileName}\`, refactor ${funcContext}:\n\n${steps.map(s => `* ${s}`).join('\n')}`
     
     return `<details>
 <summary>📋 Copy prompt for IDE AI</summary>
@@ -852,9 +897,12 @@ ${prompt}
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
     
+    const reviewDuration = getReviewDuration()
     const bodyHeader = `${COMMENT_GREETING}
 
 ${statusMsg}
+
+⚡ Review completed in ${reviewDuration}
 
 ${PRIX_FOOTER}`
 
@@ -903,6 +951,9 @@ ${PRIX_FOOTER}`
     }
 
     await this.deletePendingReview(pullNumber)
+
+    // ELITE: Sort comments by priority (Critical → Major → Minor → Info)
+    this.reviewCommentsBuffer.sort((a, b) => (a.priority || 3) - (b.priority || 3))
 
     // Unified Review: All comments are standalone threads to support suggestions
     const pushableComments = this.reviewCommentsBuffer.map(comment =>
