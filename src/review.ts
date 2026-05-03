@@ -63,7 +63,7 @@ const MEDIUM_DIFF_THRESHOLD_LINES = 20    // Use heavy model for larger diffs
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 // Auto-PR safety constraints
-const MAX_AUTO_PR_LINES = 15 // Maximum lines for safe auto-PR
+const MAX_AUTO_PR_LINES = 30 // Maximum lines for safe auto-PR
 
 // =============================================================================
 // PERSISTENT TELEMETRY SYSTEM
@@ -2556,7 +2556,7 @@ const createRemedyPR = async (
 
   const prNumber = context.payload.pull_request.number
   const branchName = `prix/fix/pr-${prNumber}` // Deterministic branch naming
-  const baseBranch = context.payload.pull_request.head.ref
+  const baseBranch = context.payload.pull_request.base.ref // Target the original PR's base (e.g. main)
   
   try {
     // Check if we are in a git repo
