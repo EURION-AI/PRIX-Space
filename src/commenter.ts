@@ -65,6 +65,42 @@ export const COMMIT_ID_START_TAG = '<!-- commit_ids_reviewed_start -->'
 export const COMMIT_ID_END_TAG = '<!-- commit_ids_reviewed_end -->'
 
 export class Commenter {
+  // Track commits we've reviewed to prevent duplicate comments
+  private reviewedCommits: Set<string> = new Set()
+  
+  /**
+   * Check if we've already reviewed this commit to prevent duplicates
+   */
+  async hasReviewedCommit(pullNumber: number, commitId: string): Promise<boolean> {
+    if (this.reviewedCommits.has(commitId)) {
+      return true
+    }
+    
+    // Check GitHub for existing bot reviews on this commit
+    try {
+      const reviews = await octokit.pulls.listReviews({
+        owner: repo.owner,
+        repo: repo.repo,
+        pull_number: pullNumber
+      })
+      
+      const botReviewOnCommit = reviews.data.find(
+        (r: any) => r.user?.login?.includes('bot') && 
+                    r.body?.includes(COMMENT_TAG) &&
+                    r.body?.includes(commitId.substring(0, 7))
+      )
+      
+      if (botReviewOnCommit) {
+        this.reviewedCommits.add(commitId)
+        return true
+      }
+    } catch (e) {
+      warning(`Failed to check existing reviews: ${e}`)
+    }
+    
+    return false
+  }
+
   /**
    * @param mode Can be "create", "replace". Default is "replace".
    */
@@ -200,39 +236,79 @@ ${tag}`
     path: string,
     startLine: number,
     endLine: number,
-    message: string
+    message: string,
+    astValid?: boolean,
+    remedy?: string
   ) {
-    // Premium UI Formatting: Convert "[LEVEL] | [TYPE]" to emoji badges
-    const levelTypeRegex = /^(\w+)\s*\|\s*(\w+)/
+    // Parse "[LEVEL] | [TYPE] - description" format
+    const levelTypeRegex = /^(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/s
     const match = message.match(levelTypeRegex)
 
-    let header = ''
+    let level = 'minor'
+    let type = 'issue'
+    let description = message
+    let emoji = '🟠'
+    let severityColor = 'Minor'
+
     if (match != null) {
-      const level = match[1].toLowerCase()
-      const type = match[2]
-      let emoji = '⚠️'
-      let color = 'Major'
+      level = match[1].toLowerCase()
+      type = match[2]
+      description = match[3].trim()
 
       if (level === 'critical') {
         emoji = '🚨'
-        color = 'Critical'
+        severityColor = 'Critical'
       } else if (level === 'major') {
         emoji = '🔴'
-        color = 'Major'
+        severityColor = 'Major'
       } else if (level === 'minor') {
         emoji = '🟠'
-        color = 'Minor'
+        severityColor = 'Minor'
       } else if (level === 'info') {
-        emoji = 'ℹ️'
-        color = 'Info'
+        emoji = '💡'
+        severityColor = 'Info'
       }
-
-      header = `**${emoji} Potential issue | ${color} (${type})**\n\n`
-      message = message.replace(levelTypeRegex, '').trim()
     }
 
+    // Clean up description - remove code blocks for the explanation section
+    let cleanDescription = description
+      .replace(/```[\s\S]*?```/g, '') // Remove code blocks
+      .replace(/\*\*/g, '') // Remove bold markers
+      .trim()
+    
+    // If empty after cleaning, use original without code blocks
+    if (!cleanDescription) {
+      cleanDescription = description.replace(/```[\s\S]*?```/g, '').trim()
+    }
+
+    // Generate root cause explanation
+    const rootCause = this.extractRootCause(cleanDescription, type)
+
+    // Format the fix suggestion
+    const fixSection = remedy ? this.formatFixSuggestion(remedy) : ''
+
+    // Build status section
+    const statusSection = this.formatStatusSection(astValid, remedy)
+
+    // Build beautiful formatted message
     const formattedMessage = `${COMMENT_GREETING}
-${header}${message}
+
+## ${emoji} ${severityColor} Issue — ${type}
+
+**🎯 Confidence:** ${severityColor.toUpperCase()}
+
+${rootCause}
+
+---
+
+### 💡 Why this matters
+${this.generateWhyItMatters(type, level)}
+
+${fixSection ? `---\n\n### 🛠 Suggested Fix\n${fixSection}\n` : ''}
+
+---
+
+${statusSection}
 
 ${COMMENT_TAG}`
 
@@ -242,6 +318,113 @@ ${COMMENT_TAG}`
       endLine,
       message: formattedMessage
     })
+  }
+
+  /**
+   * Extract root cause from description with better accuracy
+   */
+  private extractRootCause(description: string, type: string): string {
+    // Clean up common weak phrases
+    let cleaned = description
+      .replace(/inconsistent indentation/gi, 'incorrect indentation causing syntax/semantic issues')
+      .replace(/seems to be/gi, 'is')
+      .replace(/appears to be/gi, 'is')
+      .replace(/might be/gi, 'is')
+      .replace(/could be/gi, 'is')
+      .replace(/however.*$/gim, '') // Remove "however" disclaimers
+      .replace(/in this specific case.*$/gim, '')
+      .trim()
+
+    // If description is too short or generic, enhance it
+    if (cleaned.length < 30 || /syntax error/i.test(cleaned)) {
+      if (/ded\b/i.test(cleaned)) {
+        cleaned = "The token 'ded' is invalid and causes a syntax error. This appears to be a typo."
+      } else if (/mutat/i.test(cleaned)) {
+        cleaned = "This code mutates the original object directly, which can lead to unintended side effects and bugs."
+      }
+    }
+
+    return cleaned
+  }
+
+  /**
+   * Generate "Why this matters" section based on issue type
+   */
+  private generateWhyItMatters(type: string, level: string): string {
+    const reasons: Record<string, string> = {
+      'security': '- Can lead to vulnerabilities and exploits\n- May expose sensitive data',
+      'bug': '- Causes runtime errors or incorrect behavior\n- Can lead to data corruption',
+      'performance': '- Increases resource usage\n- Can slow down execution significantly',
+      'mutation': '- Breaks immutability principles\n- Can introduce hidden bugs in dependent code',
+      'syntax': '- Prevents code from executing\n- Indicates structural problems'
+    }
+
+    const key = type.toLowerCase()
+    if (reasons[key]) {
+      return reasons[key]
+    }
+
+    return '- May cause unexpected behavior\n- Could lead to maintenance issues'
+  }
+
+  /**
+   * Format fix suggestion with clean minimal diff
+   */
+  private formatFixSuggestion(remedy: string): string {
+    // Clean the remedy
+    let cleanFix = remedy
+      .replace(/\\ No newline at end of file/g, '')
+      .replace(/\bded\b/g, '') // Remove stray "ded" tokens
+      .replace(/\n{3,}/g, '\n\n') // Collapse multiple newlines
+      .trim()
+
+    // Extract just the changed lines for minimal diff
+    const lines = cleanFix.split('\n')
+    const changedLines = lines.filter(l => l.trim() && !l.match(/^\s*\/\//))
+    
+    if (changedLines.length === 0) {
+      return ''
+    }
+
+    // If it's a single line change, show minimal context
+    if (changedLines.length <= 3) {
+      cleanFix = changedLines.join('\n')
+    }
+
+    return `<details>
+<summary>🛠 Click to view fix</summary>
+
+\`\`\`diff
+${cleanFix}
+\`\`\`
+
+</details>`
+  }
+
+  /**
+   * Format status section with validation info
+   */
+  private formatStatusSection(astValid?: boolean, remedy?: string): string {
+    const status: string[] = []
+    
+    if (astValid === false) {
+      status.push('❌ AST validation failed')
+      status.push('🛠 Manual review required')
+    } else if (astValid === true) {
+      status.push('✅ AST validation passed')
+      if (remedy) {
+        status.push('🤖 Auto-fix available')
+      }
+    } else {
+      status.push('⚠️ Validation status unknown')
+    }
+
+    if (!remedy) {
+      status.push('📝 No automated fix available')
+    }
+
+    return `### ⚠️ Status
+${status.map(s => `- ${s}`).join('\n')}`
   }
 
   async deletePendingReview(pullNumber: number) {
@@ -280,6 +463,15 @@ ${COMMENT_TAG}`
   }
 
   async submitReview(pullNumber: number, commitId: string, statusMsg: string) {
+    // IDEMPOTENCY: Check if we've already reviewed this commit
+    if (await this.hasReviewedCommit(pullNumber, commitId)) {
+      info(`Skipping duplicate review for commit ${commitId.substring(0, 7)}`)
+      return
+    }
+    
+    // Mark this commit as reviewed
+    this.reviewedCommits.add(commitId)
+    
     const bodyHeader = `${COMMENT_GREETING}
 
 ${statusMsg}

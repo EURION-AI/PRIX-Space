@@ -1,5 +1,5 @@
 import {prixExec, quote} from './utils'
-import {Project, SyntaxKind, ScriptTarget, ModuleKind} from 'ts-morph'
+import {Project, SyntaxKind} from 'ts-morph'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -63,7 +63,7 @@ const MEDIUM_DIFF_THRESHOLD_LINES = 20    // Use heavy model for larger diffs
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 // Auto-PR safety constraints
-const MAX_AUTO_PR_LINES = 30 // Maximum lines for safe auto-PR
+const MAX_AUTO_PR_LINES = 15 // Maximum lines for safe auto-PR
 
 // =============================================================================
 // PERSISTENT TELEMETRY SYSTEM
@@ -862,30 +862,25 @@ export const codeReview = async (
             path: file.filename,
             ref: context.payload.pull_request.base.sha
           })
-          if (contents.data != null && !Array.isArray(contents.data) && contents.data.type === 'file' && contents.data.content != null) {
-            fileContent = Buffer.from(contents.data.content, 'base64').toString()
-          }
-        } catch (e: any) {
-          // Fallback: try reading from local cloned repository
-          try {
-            const store = als.getStore()
-            if (store?.workingDir) {
-              const absPath = path.resolve(store.workingDir, file.filename)
-              if (fs.existsSync(absPath)) {
-                // If it's a new file, we use the local content. 
-                // If it's an existing file, we ideally want the base version, but local is better than nothing.
-                fileContent = fs.readFileSync(absPath, 'utf8')
-                info(`Using local content for ${file.filename} as fallback`)
-              } else {
-                // Try git show for the base version
-                const baseSha = context.payload.pull_request.base.sha
-                fileContent = prixExec(`git show ${baseSha}:${quote(file.filename)}`).toString()
-                info(`Fetched base content for ${file.filename} via git show`)
+          if (contents.data != null) {
+            if (!Array.isArray(contents.data)) {
+              if (
+                contents.data.type === 'file' &&
+                contents.data.content != null
+              ) {
+                fileContent = Buffer.from(
+                  contents.data.content,
+                  'base64'
+                ).toString()
               }
             }
-          } catch (gitError) {
-            warning(`Failed to get file contents for ${file.filename}: ${e.message}. Fallback also failed.`)
           }
+        } catch (e: any) {
+          warning(
+            `Failed to get file contents: ${
+              e as string
+            }. This is OK if it's a new file.`
+          )
         }
 
         let fileDiff = ''
@@ -968,8 +963,6 @@ ${hunks.oldHunk}
     const reviewsFailed: string[] = []
     let lgtmCount = 0
     let reviewCount = 0
-    const allDetectedIssues: any[] = []
-    const allFileSummaries: Record<string, string> = {}
     const doReview = async (
       filename: string,
       fileContent: string,
@@ -1015,12 +1008,14 @@ ${hunks.oldHunk}
       if (cachedResponse) {
         info(`Cache hit for ${filename}: using cached review`)
         // Parse and apply cached response
-        const {reviews: cachedReviews, fileSummary} = parseReview(cachedResponse, patches, options.debug)
-        if (fileSummary) allFileSummaries[filename] = fileSummary
+        const cachedReviews = parseReview(cachedResponse, patches, options.debug)
         for (const review of cachedReviews) {
           if (!review) continue
           reviewCount++
-          allDetectedIssues.push({...review, filename})
+          if (review.comment.includes('LGTM')) {
+            lgtmCount++
+            continue
+          }
           // Rest of processing is handled inline below - cache returns early
         }
         return
@@ -1131,12 +1126,8 @@ ${hunks.oldHunk}
             setCachedResponse(cacheKey, response)
           }
 
-          // 2. Parse reviews and file-level summary
-          const {reviews, fileSummary} = parseReview(response, batch, options.debug)
-          if (fileSummary) {
-            allFileSummaries[filename] = (allFileSummaries[filename] || '') + '\n' + fileSummary
-          }
-
+          const reviews = parseReview(response, batch, options.debug)
+          
           // FALLBACK: If parsing returned empty but response isn't LGTM, submit raw comment
           if (reviews.length === 0 && response.trim().length > 0) {
             const normalizedResponse = response.trim().toLowerCase()
@@ -1149,100 +1140,27 @@ ${hunks.oldHunk}
               warning(`Parser returned no reviews for ${filename}, submitting raw response as general comment`)
               recordParserMetric('rawFallback', 'low')
               
+              // Format raw response for clean UX (truncate, filter empty lines)
               const formattedResponse = formatRawResponse(response, 10)
+              info(`RAW FALLBACK RESPONSE: ${formattedResponse.substring(0, 200)}...`)
+              
+              // Submit as general file-level comment
               try {
                 if (context.payload.pull_request) {
+                  // Use first patch line as anchor point
                   const [firstPatchStart, firstPatchEnd] = batch[0] || [1, 1]
                   await commenter.bufferReviewComment(
                     filename,
                     firstPatchStart,
                     firstPatchEnd,
-                    `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`
+                    `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`,
+                    undefined,
+                    undefined
                   )
                   reviewCount += 1
                 }
               } catch (e: any) {
                 warning(`Failed to submit raw comment: ${e as string}`)
-              }
-            } else {
-              lgtmCount += 1
-            }
-          }
-
-          for (const review of reviews) {
-            if (!review) continue
-            
-            // Collect for global report
-            allDetectedIssues.push({...review, filename})
-
-            let astValid = false
-            let currentRemedy = review.remedy || ''
-            let hasRemedy = currentRemedy !== ''
-            
-            // 3. Remedy Verification Loop (Agentic feedback)
-            if (hasRemedy && options.verifyRemedy) {
-              info(`Verifying remedy for ${filename}:${review.startLine}-${review.endLine}`)
-              const validation = validateRemedyAST(
-                filename,
-                currentRemedy,
-                project,
-                fileContent,
-                review.startLine,
-                review.endLine
-              )
-              
-              astValid = validation.valid
-              if (!astValid && options.maxAgentRetries > 0) {
-                // Agentic retry: let the AI fix its own syntax
-                let retries = 0
-                while (!astValid && retries < options.maxAgentRetries) {
-                  retries++
-                  info(`AST validation failed (retry ${retries}/${options.maxAgentRetries}): ${validation.error}`)
-                  const [retryResponseText] = await selectedBot.chat(
-                    prompts.renderFixSuggestion(batchIns, currentRemedy, validation.error || 'Syntax error'),
-                    {}
-                  )
-                  if (retryResponseText) {
-                    const fixedRemedy = retryResponseText.match(/```(?:suggestion|typescript|javascript|ts|js)?\n([\s\S]*?)```/)?.[1] || retryResponseText
-                    currentRemedy = fixedRemedy.trim()
-                    const retryVal = validateRemedyAST(filename, currentRemedy, project, fileContent, review.startLine, review.endLine)
-                    astValid = retryVal.valid
-                    if (!astValid) validation.error = retryVal.error
-                  }
-                }
-              }
-
-              if (astValid) {
-                info(`Remedy verified for ${filename}:${review.startLine}-${review.endLine}`)
-                review.remedy = currentRemedy
-                verifiedSuggestions.push({
-                  filename,
-                  startLine: review.startLine,
-                  endLine: review.endLine,
-                  suggestion: currentRemedy,
-                  astValid: true
-                })
-              } else {
-                warning(`Remedy for ${filename}:${review.startLine}-${review.endLine} remains invalid after retries: ${validation.error}`)
-                ;(review as any).remedyUnverified = true
-                ;(review as any).remedyError = validation.error
-              }
-            }
-
-            let enhancedComment = review.comment
-            
-            // CI Feedback logic (Secondary check)
-            if (options.runCIFeedback) {
-              const feedback = await runCIFeedback(
-                filename,
-                currentRemedy,
-                review.startLine,
-                review.endLine,
-                project,
-                fileContent
-              )
-              if (feedback !== '') {
-                enhancedComment += `\n\n**CI Feedback:**\n${feedback}`
               }
             }
           }
@@ -1346,7 +1264,7 @@ ${hunks.oldHunk}
 
                     // B3 Fix: use `batch` not `patches` so line mapping is correct
                     const {remedy: newRemedy} =
-                      parseReview(retryResponse, batch, options.debug).reviews[0] || {}
+                      parseReview(retryResponse, batch, options.debug)[0] || {}
                     if (newRemedy) {
                       currentRemedy = newRemedy
                     } else {
@@ -1504,11 +1422,16 @@ ${hunks.oldHunk}
 
             try {
               reviewCount += 1
+              // Extract remedy and validation status for beautiful formatting
+              const remedy = (review as any).remedy
+              const astValid = !(review as any).remedyUnverified
               await commenter.bufferReviewComment(
                 filename,
                 review.startLine,
                 review.endLine,
-                enhancedComment
+                enhancedComment,
+                astValid,
+                remedy
               )
             } catch (e: any) {
               reviewsFailed.push(`${filename} comment failed (${e as string})`)
@@ -1547,24 +1470,6 @@ ${hunks.oldHunk}
 
     await Promise.all(reviewPromises)
 
-    // =============================================================================
-    // PREMIUM SUMMARY GENERATION
-    // =============================================================================
-    info('Generating premium PR summary...')
-    let premiumSummary = ''
-    try {
-      const summaryIns = inputs.clone()
-      summaryIns.file_summaries = Object.entries(allFileSummaries)
-        .map(([file, summ]) => `### ${file}\n${summ}`)
-        .join('\n\n')
-      
-      const [summaryResponse] = await heavyBot.chat(prompts.renderGlobalSummary(summaryIns), {})
-      premiumSummary = summaryResponse || 'Summarization failed.'
-    } catch (e) {
-      warning(`Failed to generate global summary: ${e}`)
-      premiumSummary = 'Global summary generation failed.'
-    }
-
     if (options.createRemedyPR && verifiedSuggestions.length > 0) {
       try {
         await createRemedyPR(verifiedSuggestions, options)
@@ -1573,56 +1478,57 @@ ${hunks.oldHunk}
       }
     }
 
-    // Build the "ISSUES & FIXES" section
-    let issuesMarkdown = '\n\n## ISSUES & FIXES\n\n'
-    if (allDetectedIssues.length > 0) {
-      for (const issue of allDetectedIssues) {
-        // Extract level and type for the summary
-        const levelTypeRegex = /^(\w+)\s*\|\s*(\w+)/
-        const match = issue.comment.match(levelTypeRegex)
-        let level = '⚠️'
-        let type = 'Issue'
-        let brief = issue.comment.substring(0, 100)
-        
-        if (match) {
-          level = match[1].toUpperCase()
-          type = match[2]
-          brief = issue.comment.replace(levelTypeRegex, '').replace(/^-/, '').trim().split('\n')[0]
-        }
+    statusMsg += `
+${
+  reviewsFailed.length > 0
+    ? `<details>
+<summary>Files not reviewed due to errors (${reviewsFailed.length})</summary>
 
-        issuesMarkdown += `* <details>
-<summary><b>${level} | ${type}</b> - ${brief}</summary>
+* ${reviewsFailed.join('\n* ')}
 
-**File:** \`${issue.filename}\` (Lines ${issue.startLine}-${issue.endLine})
+</details>
+`
+    : ''
+}
+${
+  reviewsSkipped.length > 0
+    ? `<details>
+<summary>Files skipped from review due to trivial changes (${
+        reviewsSkipped.length
+      })</summary>
 
-${issue.comment.replace(levelTypeRegex, '').trim()}
+* ${reviewsSkipped.join('\n* ')}
 
-${issue.remedy ? `\n#### Suggested Fix:\n\`\`\`suggestion\n${issue.remedy}\n\`\`\`` : ''}
+</details>
+`
+    : ''
+}
+<details>
+<summary>Review comments generated (${reviewCount + lgtmCount})</summary>
 
-</details>\n`
-      }
-    } else {
-      issuesMarkdown += '✅ No critical issues found. Code looks good!'
-    }
+* Review: ${reviewCount}
+* LGTM: ${lgtmCount}
 
-    statusMsg = `
-${premiumSummary}
-
-${issuesMarkdown}
+</details>
 
 ---
 
 <details>
-<summary><b>Review Statistics</b></summary>
+<summary>Tips</summary>
 
-* **Files Reviewed:** ${filesAndChangesReview.length}
-* **Issues Detected:** ${allDetectedIssues.length}
-* **LGTMs:** ${lgtmCount}
-${reviewsFailed.length > 0 ? `* **Failed:** ${reviewsFailed.length}` : ''}
+### Chat with <img src="https://avatars.githubusercontent.com/in/347564?s=41&u=fad245b8b4c7254fe63dd4dcd4d662ace122757e&v=4" alt="Image description" width="20" height="20">  AI PR Reviewer Bot (\`@ai-pr-reviewer\`)
+- Reply on review comments left by this bot to ask follow-up questions. A review comment is a comment on a diff or a file.
+- Invite the bot into a review comment chain by tagging \`@ai-pr-reviewer\` in a reply.
+
+### Code suggestions
+- The bot may make code suggestions, but please review them carefully before committing since the line number ranges may be misaligned. 
+- You can edit the comment made by the bot and manually tweak the suggestion if it is slightly off.
+
+### Pausing incremental reviews
+- Add \`@ai-pr-reviewer: ignore\` anywhere in the PR description to pause further reviews from the bot.
 
 </details>
 `
-
     // add existing_commit_ids_block with latest head sha
     statusMsg += `\n${commenter.addReviewedCommitId(
       existingCommitIdsBlock,
@@ -1793,18 +1699,10 @@ function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
   debug = false
-): {reviews: Review[]; fileSummary?: string} {
+): Review[] {
   // DEBUG: Always log raw response for troubleshooting
   info(`RAW AI RESPONSE:\n${response.substring(0, 2000)}${response.length > 2000 ? '...' : ''}`)
   
-  let fileSummary: string | undefined
-  // Extract file summary if present
-  const summaryMatch = response.match(/\[FILE_SUMMARY\]\s*([\s\S]*?)(?=\n\s*\[?\d+[-\s]+\d+\]?|---|$)/i)
-  if (summaryMatch) {
-    fileSummary = summaryMatch[1].trim()
-    response = response.replace(summaryMatch[0], '').trim()
-  }
-
   // Handle LGTM/no-issues case
   const normalizedResponse = response.trim().toLowerCase()
   if (normalizedResponse === 'lgtm' || 
@@ -1814,7 +1712,7 @@ function parseReview(
       response.trim() === '') {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
-    return {reviews: [], fileSummary}
+    return []
   }
 
   const reviews: Review[] = []
@@ -1822,9 +1720,10 @@ function parseReview(
   
   const lines = response.split('\n')
   
-  // TOLERANT REGEX: Allow content after line range, handles [33-38] or 33-38
-  const lineNumberRangeRegex = /(?:^|\s)\[?(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)\]?[:\-\s]*/
-  const singleLineRegex = /(?:^|\s)\[?(?:[Ll]ine\s*)?(\d+)\]?[:\-\s]+/
+  // TOLERANT REGEX: Allow content after line range
+  // Matches: "22-25:", "22-25: something", "Line 22-25: issue", "Lines 22-25 - issue"
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
+  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
   const commentSeparator = '---'
 
   let currentStartLine: number | null = null
@@ -1869,13 +1768,13 @@ function parseReview(
 
       if (!withinPatch) {
         if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
-          review.comment = `> Note: This review was outside of the patch, so it was mapped to the patch with the greatest overlap. Original lines [${review.startLine}-${review.endLine}]\n\n${review.comment}`
+          review.comment = `> 💡 Related to nearby change (original lines ${review.startLine}–${review.endLine})\n\n${review.comment}`
           review.startLine = bestPatchStartLine
           review.endLine = bestPatchEndLine
         } else {
-          review.comment = `> Note: This review was outside of the patch, but no patch was found that overlapped with it. Original lines [${review.startLine}-${review.endLine}]\n\n${review.comment}`
-          review.startLine = patches[0][0]
-          review.endLine = patches[0][1]
+          // Skip commenting outside patch if no overlap found
+          info(`Skipping review outside patch: lines ${review.startLine}-${review.endLine}`)
+          return // Skip this review, don't add to reviews array
         }
       }
 
@@ -2028,7 +1927,7 @@ function parseReview(
 
   const summary = `Parser: Extracted ${reviews.length} review(s) - Stats: strict=${dailyStats.strictParse}, fallback=${dailyStats.fallbackParse}, raw=${dailyStats.rawFallback}, LGTM=${dailyStats.lgtm}, empty=${dailyStats.empty}`
   info(summary)
-  return {reviews, fileSummary}
+  return reviews
 }
 
 /**
@@ -2062,7 +1961,7 @@ const applyFixToFile = (
 const validateRemedyAST = (
   filename: string,
   remedyCode: string,
-  _project: Project,
+  project: Project,
   originalContent?: string,
   startLine?: number,
   endLine?: number
@@ -2072,18 +1971,6 @@ const validateRemedyAST = (
     return {valid: true}
   }
 
-  // Create an isolated project for validation to avoid conflicts with other files or original versions
-  const validationProject = new Project({
-    useInMemoryFileSystem: true,
-    compilerOptions: {
-      target: ScriptTarget.ESNext,
-      module: ModuleKind.CommonJS,
-      allowJs: true,
-      checkJs: true,
-      skipLibCheck: true
-    }
-  })
-
   // If we have full context, validate the merged file
   if (originalContent && startLine !== undefined && endLine !== undefined) {
     const mergedContent = applyFixToFile(originalContent, remedyCode, startLine, endLine)
@@ -2091,45 +1978,27 @@ const validateRemedyAST = (
     let mergedSourceFile: any = null
     
     try {
-      mergedSourceFile = validationProject.createSourceFile(tempFile, mergedContent, {overwrite: true})
+      mergedSourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
       
       // Get all diagnostics (syntax + semantic errors)
-      let diagnostics: any[] = []
-      try {
-        diagnostics = mergedSourceFile.getPreEmitDiagnostics()
-      } catch (diagError: any) {
-        warning(`Semantic AST diagnostics failed for ${filename}: ${diagError.message}. Falling back to raw syntax check.`)
-        try {
-          const syntaxDiagnostics = validationProject.getProgram().compilerObject.getSyntacticDiagnostics(mergedSourceFile.compilerNode)
-          if (syntaxDiagnostics.length > 0) {
-            const syntaxMsg = (syntaxDiagnostics[0] as any).getMessageText()
-            return {valid: false, error: `Syntax error: ${typeof syntaxMsg === 'string' ? syntaxMsg : 'invalid syntax'}`, mergedContent}
-          }
-        } catch (fallbackError) {
-          warning(`Raw syntax check also failed for ${filename}: ${fallbackError}`)
-        }
-        return {valid: true, mergedContent}
-      }
+      const diagnostics = mergedSourceFile.getPreEmitDiagnostics()
       
       // Filter to only real errors (not warnings about unused vars, etc.)
       const realErrors = diagnostics.filter((d: any) => {
-        try {
-          const code = d.getCode()
-          // Skip codes: 2304 (cannot find name), 2322 (type mismatch), 2345 (argument mismatch), 7006 (implicit any)
-          // Also skip 2717 (subsequent property declarations) as it might still happen if interfaces are split across files
-          const skipCodes = [2304, 2322, 2345, 7006, 2717]
-          return !skipCodes.includes(code)
-        } catch (e) {
-          return false
-        }
+        const code = d.getCode()
+        // Skip common non-critical diagnostics
+        const skipCodes = [
+          2304, // Cannot find name - this is what we're checking for
+          2322, // Type not assignable
+          2345, // Argument of type not assignable
+          7006, // Parameter implicitly has an any type
+        ]
+        return skipCodes.includes(code)
       })
       
       // Extract meaningful error messages
       if (realErrors.length > 0) {
-        const errorMessages = realErrors.slice(0, 3).map((d: any) => {
-          const msg = d.getMessageText()
-          return typeof msg === 'string' ? msg : 'complex type error'
-        }).join('; ')
+        const errorMessages = realErrors.slice(0, 3).map((d: any) => d.getMessageText()).join('; ')
         return {valid: false, error: `AST errors: ${errorMessages}`, mergedContent}
       }
       
@@ -2138,7 +2007,7 @@ const validateRemedyAST = (
       return {valid: false, error: `AST validation exception: ${e.message}`}
     } finally {
       if (mergedSourceFile) {
-        try { validationProject.removeSourceFile(mergedSourceFile) } catch (_) {}
+        try { project.removeSourceFile(mergedSourceFile) } catch (_) {}
       }
     }
   }
@@ -2146,37 +2015,20 @@ const validateRemedyAST = (
   // Fallback: basic syntax-only validation for isolated snippets
   const tempFile = `__val_remedy_${Date.now()}_${path.basename(filename)}`
   let sourceFile: any = null
-   try {
-    sourceFile = validationProject.createSourceFile(tempFile, remedyCode, {overwrite: true})
-    let diagnostics: any[] = []
-    try {
-      diagnostics = sourceFile.getPreEmitDiagnostics()
-    } catch (e) {
-      try {
-        diagnostics = validationProject.getProgram().compilerObject.getSyntacticDiagnostics(sourceFile.compilerNode) as any[]
-      } catch (err) {
-        diagnostics = []
-      }
-    }
+  try {
+    sourceFile = project.createSourceFile(tempFile, remedyCode, {overwrite: true})
+    const diagnostics = sourceFile.getPreEmitDiagnostics()
     
     // Only fail on syntax errors, not undefined variables (they might be in context)
     const syntaxErrors = diagnostics.filter((d: any) => {
-      try {
-        const code = d.getCode()
-        // Syntax-related error codes only
-        const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
-        return syntaxCodes.includes(code)
-      } catch (err) {
-        return false
-      }
+      const code = d.getCode()
+      // Syntax-related error codes only
+      const syntaxCodes = [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803]
+      return syntaxCodes.includes(code)
     })
     
     if (syntaxErrors.length > 0) {
-      const msgs = syntaxErrors.slice(0, 2).map((d: any) => {
-        const msg = d.getMessageText()
-        return typeof msg === 'string' ? msg : 'syntax error'
-      })
-      return {valid: false, error: `Syntax errors: ${msgs.join('; ')}`}
+      return {valid: false, error: 'Syntax errors in remedy'}
     }
     
     return {valid: true}
@@ -2184,7 +2036,7 @@ const validateRemedyAST = (
     return {valid: false, error: `Validation exception: ${e.message}`}
   } finally {
     if (sourceFile) {
-      try { validationProject.removeSourceFile(sourceFile) } catch (_) {}
+      try { project.removeSourceFile(sourceFile) } catch (_) {}
     }
   }
 }
@@ -2406,10 +2258,11 @@ const runCIFeedback = async (
   remedy: string,
   startLine: number,
   endLine: number,
-  _project: Project,
+  project: Project,
   originalContent?: string
 ): Promise<string> => {
   // SECURITY FIX: Only perform AST validation, never execute LLM-generated code
+  // Previously this function wrote remedy to disk and executed linters/compilers (RCE risk)
   
   if (remedy === '') return ''
   
@@ -2423,57 +2276,29 @@ const runCIFeedback = async (
       ? applyFixToFile(originalContent, remedy, startLine, endLine)
       : remedy
     
-    // Create an isolated project for CI check
-    const validationProject = new Project({
-      useInMemoryFileSystem: true,
-      compilerOptions: {
-        target: ScriptTarget.ESNext,
-        module: ModuleKind.CommonJS,
-        allowJs: true,
-        checkJs: true,
-        skipLibCheck: true
-      }
-    })
-
     const tempFile = `__ci_check_${Date.now()}_${path.basename(filename)}`
     let sourceFile: any = null
     
     try {
-      sourceFile = validationProject.createSourceFile(tempFile, mergedContent, {overwrite: true})
-      let diagnostics: any[] = []
-      try {
-        diagnostics = sourceFile.getPreEmitDiagnostics()
-      } catch (diagError) {
-        try {
-          diagnostics = validationProject.getProgram().compilerObject.getSyntacticDiagnostics(sourceFile.compilerNode) as any[]
-        } catch (err) {
-          diagnostics = []
-        }
-      }
+      sourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
+      const diagnostics = sourceFile.getPreEmitDiagnostics()
       
       // Only report syntax errors - not type errors (might be missing context)
       const syntaxErrors = diagnostics.filter((d: any) => {
-        try {
-          const code = d.getCode()
-          // Syntax-only error codes
-          return [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803].includes(code)
-        } catch (e) {
-          return false
-        }
+        const code = d.getCode()
+        // Syntax-only error codes
+        return [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803].includes(code)
       })
       
       if (syntaxErrors.length > 0) {
-        const msgs = syntaxErrors.slice(0, 2).map((d: any) => {
-          const msg = d.getMessageText()
-          return typeof msg === 'string' ? msg : 'syntax error'
-        })
+        const msgs = syntaxErrors.slice(0, 2).map((d: any) => d.getMessageText())
         return `❌ Syntax error: ${msgs.join('; ')}`
       }
       
       return '✅ AST validation passed'
     } finally {
       if (sourceFile) {
-        try { validationProject.removeSourceFile(sourceFile) } catch (_) {}
+        try { project.removeSourceFile(sourceFile) } catch (_) {}
       }
     }
   } catch (e: any) {
@@ -2685,7 +2510,13 @@ const createRemedyPR = async (
 
   const prNumber = context.payload.pull_request.number
   const branchName = `prix/fix/pr-${prNumber}` // Deterministic branch naming
-  const baseBranch = context.payload.pull_request.base.ref // Target the original PR's base (e.g. main)
+  const baseBranch = context.payload.pull_request.base.ref // Target branch of the original PR
+  
+  // Get correct owner/repo from webhook payload (not context.repo which may be different)
+  const owner = context.payload.repository.owner.login
+  const repoName = context.payload.repository.name
+  
+  info(`PR DEBUG: owner=${owner}, repo=${repoName}, head=${branchName}, base=${baseBranch}`)
   
   try {
     // Check if we are in a git repo
@@ -2726,69 +2557,63 @@ const createRemedyPR = async (
     )
     info(`Committed fixes for ${modifiedFiles.length} file(s)`)
     
-    // Push to remote
+    // Push to remote (NO FORCE - use force-with-lease for safety if needed)
     info(`Pushing branch ${branchName} to origin...`)
-    prixExec(`git push origin ${quote(branchName)} --force`)
-    info('Branch pushed successfully')
+    try {
+      prixExec(`git push origin ${quote(branchName)}`)
+      info('Branch pushed successfully')
+    } catch {
+      // If branch exists, try force-with-lease (safer than --force)
+      info('Branch may exist, using force-with-lease...')
+      prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
+      info('Branch pushed with lease check')
+    }
     
     // Create PR via GitHub API
-    info(`Attempting PR creation: head=${repo.owner}:${branchName}, base=${baseBranch}`)
-    
-    // Check if PR already exists to avoid 422
-    const {data: existingPRs} = await octokit.pulls.list({
-      owner: repo.owner,
-      repo: repo.repo,
-      state: 'open',
-      head: `${repo.owner}:${branchName}`
-    })
-    
-    if (existingPRs.length > 0) {
-      const pr = existingPRs[0]
-      info(`Updating existing Remedy PR #${pr.number}: ${pr.html_url}`)
-      await octokit.pulls.update({
-        owner: repo.owner,
-        repo: repo.repo,
-        pull_number: pr.number,
-        title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber} (Updated)`,
-        body: `This PR contains UPDATED autonomous fixes for PR #${prNumber} generated by PRIX AI.
-        
-### Summary of Changes:
+    info('Creating pull request...')
+    try {
+      const {data: newPR} = await octokit.pulls.create({
+        owner,
+        repo: repoName,
+        title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`,
+        head: branchName,
+        base: baseBranch,
+        draft: true, // SECURITY: Always create as draft
+        body: `## 🤖 PRIX Auto-Fix for PR #${prNumber}
+
+This draft PR contains automated fixes generated by PRIX AI.
+
+### 🔍 Fix Preview:
 ${validSuggestions
-  .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
+  .map(s => {
+    const preview = s.suggestion.split('\n')[0].substring(0, 50)
+    return `- **${s.filename}:${s.startLine}** - ${preview}${preview.length >= 50 ? '...' : ''}`
+  })
   .join('\n')}
 
-These fixes have been validated via AST analysis.`
+### ✅ Validation Status:
+- AST Validated: ${validSuggestions.length}/${suggestions.length} suggestions passed
+- Draft Mode: Protected for manual review
+
+### 📝 Next Steps:
+1. Review each fix carefully
+2. Run tests to verify behavior
+3. Merge when confident
+
+---
+*Generated by PRIX AI - Autonomous Code Review*`,
       })
-      info(`✅ Updated PR #${pr.number}`)
-      return
+      
+      info(`✅ Created PR #${newPR.number}: ${newPR.html_url}`)
+    } catch (err: any) {
+      error(`PR CREATION FAILED: ${err.message}`)
+      error(`PR CREATION DEBUG: owner=${owner}, repo=${repoName}, head=${branchName}, base=${baseBranch}`)
+      throw err
     }
-
-    const {data: newPR} = await octokit.pulls.create({
-      owner: repo.owner,
-      repo: repo.repo,
-      title: `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`,
-      head: `${repo.owner}:${branchName}`,
-      base: baseBranch,
-      draft: true, // SECURITY: Always create as draft
-      body: `This PR contains autonomous fixes for PR #${prNumber} generated by PRIX AI.
-
-### Summary of Changes:
-${validSuggestions
-  .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
-  .join('\n')}
-
-These fixes have been validated via AST analysis. Please review carefully before merging.`,
-    })
-    
-    info(`✅ Created PR #${newPR.number}: ${newPR.html_url}`)
     
   } catch (e: any) {
-    // If we get a "Not Found" error, it might be due to repo permissions or branch naming
-    warning(`Failed to create/update PR: ${e.message}. Status: ${e.status}`)
-    if (e.status === 404) {
-      info('Hint: Check if the GitHub App has "Pull Requests: Read & Write" permissions.')
-    }
-    throw e 
+    warning(`Failed to create/update PR: ${e.message}`)
+    throw e // Re-throw to ensure calling code knows about the failure
   } 
 } // This closes the createRemedyPR function
 

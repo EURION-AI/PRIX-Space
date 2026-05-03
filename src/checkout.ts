@@ -1,4 +1,4 @@
-import {prixExec} from './utils'
+import {prixSpawn} from './utils'
 import {mkdirSync, existsSync, rmSync} from 'fs'
 import {join} from 'path'
 import {getCurrentContext} from './context'
@@ -39,14 +39,26 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   // SECURITY: Never log cloneUrl as it contains the installation token
   console.log(`Cloning ${owner}/${repo}...`)
   
-  // SECURITY: use --quiet to prevent token leakage in output, stdio: 'pipe' to capture errors privately
-  prixExec(`git clone --quiet --no-checkout ${cloneUrl} .`, {cwd: tempDir, stdio: 'pipe'})
-  prixExec(`git fetch origin ${headSha}`, {cwd: tempDir})
-  prixExec(`git checkout ${headSha}`, {cwd: tempDir})
+  // SAFETY: Use prixSpawn with argument array to prevent shell injection
+  // SECURITY: use --quiet to prevent token leakage in output
+  const cloneResult = prixSpawn('git', ['clone', '--quiet', '--no-checkout', cloneUrl, '.'], {cwd: tempDir})
+  if (cloneResult.status !== 0) {
+    throw new Error(`Git clone failed: ${cloneResult.stderr}`)
+  }
+  
+  const fetchResult = prixSpawn('git', ['fetch', 'origin', headSha], {cwd: tempDir})
+  if (fetchResult.status !== 0) {
+    throw new Error(`Git fetch failed: ${fetchResult.stderr}`)
+  }
+  
+  const checkoutResult = prixSpawn('git', ['checkout', headSha], {cwd: tempDir})
+  if (checkoutResult.status !== 0) {
+    throw new Error(`Git checkout failed: ${checkoutResult.stderr}`)
+  }
   
   // Configure git user for Remedy PRs
-  prixExec(`git config user.name "PRIX AI Auditor"`, {cwd: tempDir})
-  prixExec(`git config user.email "bot@prix.ai"`, {cwd: tempDir})
+  prixSpawn('git', ['config', 'user.name', 'PRIX AI Auditor'], {cwd: tempDir})
+  prixSpawn('git', ['config', 'user.email', 'bot@prix.ai'], {cwd: tempDir})
 
   return tempDir
 }

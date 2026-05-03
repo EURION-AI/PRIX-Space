@@ -42,10 +42,6 @@ class TokenThrottler {
       const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
       
       if (currentTokens + estimatedTokens > this.LIMIT) {
-        // If a single request is already over the limit, we can't wait for it to clear
-        if (estimatedTokens > this.LIMIT) {
-          throw new Error(`Single request estimated tokens (${estimatedTokens}) exceeds TPM limit (${this.LIMIT}). Please reduce review scope.`)
-        }
         // Bug #1 Fix: guard against empty array before accessing [0]
         const oldestTimestamp = this.usage.length > 0 ? this.usage[0].timestamp : now
         const waitTime = this.WINDOW_MS - (now - oldestTimestamp) + 1000
