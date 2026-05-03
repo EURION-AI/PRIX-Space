@@ -36,10 +36,11 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   }
   mkdirSync(tempDir, {recursive: true})
 
-  console.log(`Cloning ${owner}/${repo} into ${tempDir}...`)
+  // SECURITY: Never log cloneUrl as it contains the installation token
+  console.log(`Cloning ${owner}/${repo}...`)
   
-  // Bug #11 Fix: use 'pipe' not 'inherit' — prevents token leaking into public HF logs
-  prixExec(`git clone --no-checkout ${cloneUrl} .`, {cwd: tempDir, stdio: 'pipe'})
+  // SECURITY: use --quiet to prevent token leakage in output, stdio: 'pipe' to capture errors privately
+  prixExec(`git clone --quiet --no-checkout ${cloneUrl} .`, {cwd: tempDir, stdio: 'pipe'})
   prixExec(`git fetch origin ${headSha}`, {cwd: tempDir})
   prixExec(`git checkout ${headSha}`, {cwd: tempDir})
   

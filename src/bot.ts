@@ -99,7 +99,7 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
         apiOrg: process.env.AI_API_ORG || undefined,
         debug: this.options.debug,
         maxModelTokens: limits.maxTokens,
-        maxResponseTokens: limits.responseTokens,
+        maxResponseTokens: Math.min(600, limits.responseTokens), // OPTIMIZATION: Cap at 600 tokens
         completionParams: {
           temperature: this.options.modelTemperature,
           model: this.currentModel

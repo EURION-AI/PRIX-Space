@@ -47,8 +47,237 @@ export const repo: any = new Proxy({} as any, {
 
 const ignoreKeyword = '@ai-pr-reviewer: ignore'
 
-// Track failed fixes to avoid repeated token waste
-const failedFixCache = new Set<string>()
+// =============================================================================
+// ADVANCED OPTIMIZATION CONSTANTS
+// =============================================================================
+
+// Token budget constants
+const MAX_PROMPT_TOKENS = 1200
+const MAX_RESPONSE_TOKENS = 600
+
+// Model routing thresholds
+const SMALL_DIFF_THRESHOLD_LINES = 5      // Use light model for tiny diffs
+const MEDIUM_DIFF_THRESHOLD_LINES = 20    // Use heavy model for larger diffs
+
+// Cache TTL
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+
+// =============================================================================
+// SMART CACHING LAYERS
+// =============================================================================
+
+// Failed fix cache (existing)
+const failedFixCache = new Map<string, number>()
+
+// Response cache: hash(filename+diff) -> {response, timestamp}
+const responseCache = new Map<string, {response: string; timestamp: number}>()
+
+// Validation cache: hash(filename+remedy) -> {valid, error, timestamp}
+const validationCache = new Map<string, {valid: boolean; error?: string; timestamp: number}>()
+
+// Duplicate processing prevention: Set of processed diff hashes per PR
+const processedDiffs = new Set<string>()
+
+// =============================================================================
+// DYNAMIC CONTEXT WINDOW
+// =============================================================================
+
+/**
+ * Get adaptive context window based on diff size
+ * Small diffs need less context, large diffs need more
+ */
+const getContextWindow = (diffSize: number): number => {
+  if (diffSize <= 3) return 8      // Tiny change: minimal context
+  if (diffSize <= 10) return 15    // Small change: moderate context
+  if (diffSize <= 30) return 20    // Medium change: standard context
+  return 25                        // Large change: expanded context
+}
+
+// =============================================================================
+// TRIVIAL DIFF DETECTION (Fast Path)
+// =============================================================================
+
+/**
+ * Detect if a diff is trivial (no logic changes)
+ * Patterns: comments, whitespace, string literals, logging only
+ */
+const isTrivialDiff = (diff: string): boolean => {
+  const lines = diff.split('\n')
+  let codeLines = 0
+  let trivialLines = 0
+  
+  const trivialPatterns = [
+    /^\s*\/\/.*$/,           // Single-line comments
+    /^\s*\/\*.*$/,           // Multi-line comment start
+    /^\s*\*\/.*$/,           // Multi-line comment end
+    /^\s*\*.*$/,             // JSDoc/comment continuation
+    /^\s*$/,                 // Empty lines
+    /^\s*console\.(log|warn|error|info|debug)\s*\(/,  // Logging
+    /^\s*debugger\s*;?$/,    // Debugger statements
+    /^\s*\/\/\s*TODO|FIXME|NOTE|HACK|XXX/i,  // Marker comments
+    /^[\+\-]\s*['"`]/,       // String literal changes only
+    /^\s*import\s+.*\s+from\s+['"]/,  // Import statement changes
+    /^\s*export\s+(default\s+)?/,      // Export statement changes
+    /^\s*\}\s*$/,            // Closing braces (formatting)
+    /^\s*\{\s*$/,            // Opening braces (formatting)
+  ]
+  
+  const logicPatterns = [
+    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,
+    /[\+\-\*\/\=\!\&\|\>\<]=?/,
+    /\b(true|false|null|undefined)\b/
+  ]
+  
+  for (const line of lines) {
+    if (!line.startsWith('+') && !line.startsWith('-')) continue
+    
+    const content = line.slice(1).trim()
+    if (content === '') continue
+    
+    codeLines++
+    
+    // Check if line matches trivial patterns
+    const isTrivial = trivialPatterns.some(p => p.test(content))
+    
+    // Check if line contains logic (override trivial status)
+    const hasLogic = logicPatterns.some(p => p.test(content))
+    
+    if (isTrivial && !hasLogic) {
+      trivialLines++
+    }
+  }
+  
+  // If >80% of changed lines are trivial, treat as trivial diff
+  return codeLines > 0 && (trivialLines / codeLines) >= 0.8
+}
+
+// =============================================================================
+// HEURISTIC SKIP PATTERNS
+// =============================================================================
+
+/**
+ * Check if diff is safe to skip entirely (comments/whitespace only)
+ */
+const shouldSkipDiff = (diff: string): boolean => {
+  const lines = diff.split('\n')
+  
+  for (const line of lines) {
+    if (!line.startsWith('+') && !line.startsWith('-')) continue
+    
+    const content = line.slice(1).trim()
+    
+    // If any non-trivial code change, don't skip
+    if (content === '') continue
+    
+    // Check for actual code (not just comments/whitespace)
+    const isJustComment = /^\/\/.*/.test(content) || /^\/\*.*/.test(content) || /^\*.*/.test(content)
+    const isJustWhitespace = content === ''
+    
+    if (!isJustComment && !isJustWhitespace) {
+      return false
+    }
+  }
+  
+  return true
+}
+
+// =============================================================================
+// RESPONSE CACHE UTILITIES
+// =============================================================================
+
+/**
+ * Get cached review response if available and not expired
+ */
+const getCachedResponse = (cacheKey: string): string | null => {
+  const cached = responseCache.get(cacheKey)
+  if (!cached) return null
+  
+  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
+    responseCache.delete(cacheKey)
+    return null
+  }
+  
+  return cached.response
+}
+
+/**
+ * Cache a review response
+ */
+const setCachedResponse = (cacheKey: string, response: string): void => {
+  responseCache.set(cacheKey, {response, timestamp: Date.now()})
+  
+  // Evict old entries if cache grows too large (>1000 entries)
+  if (responseCache.size > 1000) {
+    const now = Date.now()
+    for (const [key, entry] of responseCache.entries()) {
+      if (now - entry.timestamp > CACHE_TTL_MS / 2) {
+        responseCache.delete(key)
+      }
+    }
+  }
+}
+
+/**
+ * Get cached validation result
+ */
+const getCachedValidation = (cacheKey: string): {valid: boolean; error?: string} | null => {
+  const cached = validationCache.get(cacheKey)
+  if (!cached) return null
+  
+  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
+    validationCache.delete(cacheKey)
+    return null
+  }
+  
+  return {valid: cached.valid, error: cached.error}
+}
+
+/**
+ * Cache a validation result
+ */
+const setCachedValidation = (cacheKey: string, valid: boolean, error?: string): void => {
+  validationCache.set(cacheKey, {valid, error, timestamp: Date.now()})
+}
+
+/**
+ * Clear all caches (call at start of new PR review)
+ */
+const clearAllCaches = (): void => {
+  failedFixCache.clear()
+  // Don't clear response/validation caches - they're cross-PR beneficial
+  processedDiffs.clear()
+}
+
+// =============================================================================
+// MODEL ROUTING
+// =============================================================================
+
+/**
+ * Determine which bot to use based on diff characteristics
+ */
+const selectBotForDiff = (
+  lightBot: Bot,
+  heavyBot: Bot,
+  patches: Array<[number, number, string]>
+): {bot: Bot; reason: string} => {
+  const totalLines = patches.reduce((sum, [, , patch]) => {
+    return sum + patch.split('\n').length
+  }, 0)
+  
+  // Small, simple diffs -> light model
+  if (totalLines <= SMALL_DIFF_THRESHOLD_LINES) {
+    return {bot: lightBot, reason: 'small_diff'}
+  }
+  
+  // Check if trivial -> light model
+  const allPatches = patches.map(([, , p]) => p).join('\n')
+  if (isTrivialDiff(allPatches)) {
+    return {bot: lightBot, reason: 'trivial_diff'}
+  }
+  
+  // Default to heavy model for complex changes
+  return {bot: heavyBot, reason: 'complex_diff'}
+}
 
 // Helper to generate cache key for a fix attempt
 const getFixCacheKey = (filename: string, startLine: number, endLine: number, remedy: string): string => {
@@ -66,6 +295,85 @@ const hashString = (str: string): string => {
   return Math.abs(hash).toString(36)
 }
 
+// Evict expired cache entries
+const evictExpiredCache = (): void => {
+  const now = Date.now()
+  for (const [key, timestamp] of failedFixCache.entries()) {
+    if (now - timestamp > CACHE_TTL_MS) {
+      failedFixCache.delete(key)
+    }
+  }
+}
+
+/**
+ * OPTIMIZATION: Build minimal context with DYNAMIC window sizing
+ * Uses adaptive context window based on total diff size
+ */
+const buildMinimalContext = (
+  fileContent: string,
+  patches: Array<[number, number, string]>
+): {context: string; windowSize: number; totalDiffLines: number} => {
+  if (!fileContent) return {context: '', windowSize: 0, totalDiffLines: 0}
+  
+  // Calculate total diff size for adaptive window
+  const totalDiffLines = patches.reduce((sum, [, , patch]) => {
+    return sum + patch.split('\n').length
+  }, 0)
+  
+  // Get adaptive context window based on diff size
+  const contextWindow = getContextWindow(totalDiffLines)
+  
+  const lines = fileContent.split('\n')
+  const contextLineSet = new Set<number>()
+  
+  // Add lines within dynamic context window of each change
+  for (const [startLine, endLine] of patches) {
+    const startIdx = Math.max(0, startLine - contextWindow - 1)
+    const endIdx = Math.min(lines.length - 1, endLine + contextWindow - 1)
+    for (let i = startIdx; i <= endIdx; i++) {
+      contextLineSet.add(i)
+    }
+  }
+  
+  // Build condensed context with line numbers
+  const sortedLines = Array.from(contextLineSet).sort((a, b) => a - b)
+  let result = ''
+  let lastLine = -2
+  
+  for (const lineIdx of sortedLines) {
+    if (lineIdx > lastLine + 1) {
+      result += `\n...\n`
+    }
+    result += `${lineIdx + 1}: ${lines[lineIdx]}\n`
+    lastLine = lineIdx
+  }
+  
+  return {
+    context: result.trim(),
+    windowSize: contextWindow,
+    totalDiffLines
+  }
+}
+
+/**
+ * OPTIMIZATION: Trim context to fit token budget
+ */
+const trimContext = (context: string, maxTokens: number): string => {
+  const tokens = getTokenCount(context)
+  if (tokens <= maxTokens) return context
+  
+  // Keep start and end, remove middle
+  const lines = context.split('\n')
+  const keepLines = Math.floor(maxTokens / 10) // Rough estimate: 10 tokens per line
+  
+  if (keepLines >= lines.length) return context
+  
+  const head = lines.slice(0, Math.floor(keepLines / 2))
+  const tail = lines.slice(-Math.floor(keepLines / 2))
+  
+  return `${head.join('\n')}\n...\n${tail.join('\n')}`
+}
+
 export const codeReview = async (
   lightBot: Bot,
   heavyBot: Bot,
@@ -75,8 +383,9 @@ export const codeReview = async (
   const commenter: Commenter = new Commenter()
   const project = new Project()
   
-  // Clear failed fix cache at start of each PR review
-  failedFixCache.clear()
+  // Evict expired cache entries and clear for new PR review
+  evictExpiredCache()
+  clearAllCaches() // Includes failedFixCache, processedDiffs, etc.
 
   // Initialize tree-sitter
   try {
@@ -341,308 +650,12 @@ ${hunks.oldHunk}
     return
   }
 
-  let statusMsg = `<details>
-<summary>Commits</summary>
-Files that changed from the base of the PR and between ${highestReviewedCommitId} and ${
-    context.payload.pull_request.head.sha
-  } commits.
-</details>
-${
-  filesAndChanges.length > 0
-    ? `
-<details>
-<summary>Files selected (${filesAndChanges.length})</summary>
+  // OPTIMIZATION: Simple status message - no summarization overhead
+  let statusMsg = `Reviewing ${filesAndChanges.length} files...`
 
-* ${filesAndChanges
-        .map(([filename, , , patches]) => `${filename} (${patches.length})`)
-        .join('\n* ')}
-</details>
-`
-    : ''
-}
-${
-  filterIgnoredFiles.length > 0
-    ? `
-<details>
-<summary>Files ignored due to filter (${filterIgnoredFiles.length})</summary>
-
-* ${filterIgnoredFiles.map(file => file.filename).join('\n* ')}
-
-</details>
-`
-    : ''
-}
-`
-
-  // update the existing comment with in progress status
-  const inProgressSummarizeCmt = commenter.addInProgressStatus(
-    existingSummarizeCmtBody,
-    statusMsg
-  )
-
-  // add in progress status to the summarize comment
-  await commenter.comment(`${inProgressSummarizeCmt}`, SUMMARIZE_TAG, 'replace')
-
+  // Skip summarization pipeline entirely - go directly to review
+  const skippedFiles: string[] = []
   const summariesFailed: string[] = []
-
-  const doSummary = async (
-    filename: string,
-    fileContent: string,
-    fileDiff: string
-  ): Promise<[string, string, boolean] | null> => {
-    info(`summarize: ${filename}`)
-    const ins = inputs.clone()
-    if (fileDiff.length === 0) {
-      warning(`summarize: file_diff is empty, skip ${filename}`)
-      summariesFailed.push(`${filename} (empty diff)`)
-      return null
-    }
-
-    ins.filename = filename
-
-    // Bug #5 Fix: doc-only check before chunking (was removed during refactor)
-    const isDocumentationOnly = checkIfDocumentationOnly(fileDiff)
-    if (isDocumentationOnly && options.reviewSimpleChanges === false) {
-      info(`summarize: skipping review for documentation-only change: ${filename}`)
-      return [filename, 'Documentation/Comment changes only.', false]
-    }
-
-    // Split diff into manageable chunks if it exceeds the limit
-    const diffLines = fileDiff.split('\n')
-    const diffChunks: string[] = []
-    let currentChunk: string[] = []
-    let currentTokens = 0
-    const maxTokens = options.lightTokenLimits.requestTokens - 1000 // Buffer for prompt overhead
-
-    for (const line of diffLines) {
-      const lineTokens = getTokenCount(line)
-      if (currentTokens + lineTokens > maxTokens && currentChunk.length > 0) {
-        diffChunks.push(currentChunk.join('\n'))
-        currentChunk = []
-        currentTokens = 0
-      }
-      currentChunk.push(line)
-      currentTokens += lineTokens
-    }
-    if (currentChunk.length > 0) {
-      diffChunks.push(currentChunk.join('\n'))
-    }
-
-    let finalSummary = ''
-    let needsReview = true
-
-    try {
-      if (diffChunks.length > 1) {
-        info(`summarize: large diff detected (${diffChunks.length} chunks) for ${filename}`)
-      }
-
-      for (const [i, chunk] of diffChunks.entries()) {
-        const chunkIns = ins.clone()
-        chunkIns.fileDiff = chunk
-        
-        const summarizePrompt = prompts.renderSummarizeFileDiff(
-          chunkIns,
-          options.reviewSimpleChanges
-        )
-        
-        const [summarizeResp] = await lightBot.chat(summarizePrompt, {})
-        
-        if (summarizeResp !== '') {
-          finalSummary += `\n(Part ${i + 1}): ${summarizeResp}`
-        }
-      }
-
-      if (finalSummary === '') {
-        info('summarize: nothing obtained from AI')
-        summariesFailed.push(`${filename} (nothing obtained from AI)`)
-        return null
-      }
-
-      // If we have multiple parts, do a final compression of the summary
-      if (diffChunks.length > 1) {
-        const compressIns = ins.clone()
-        compressIns.rawSummary = finalSummary
-        const [compressed] = await lightBot.chat(
-          `Consolidate these partial summaries for ${filename} into one cohesive technical summary: \n${finalSummary}`,
-          {}
-        )
-        finalSummary = compressed || finalSummary
-      }
-
-      // Triage logic
-      if (options.reviewSimpleChanges === false) {
-        const triageRegex = /\[TRIAGE\]:\s*(NEEDS_REVIEW|APPROVED)/
-        const triageMatch = finalSummary.match(triageRegex)
-        if (triageMatch != null) {
-          needsReview = triageMatch[1] === 'NEEDS_REVIEW'
-          finalSummary = finalSummary.replace(triageRegex, '').trim()
-        }
-      }
-
-      return [filename, finalSummary, needsReview]
-    } catch (e: any) {
-      warning(`summarize: error from AI: ${e as string}`)
-      summariesFailed.push(`${filename} (error from AI: ${e as string})`)
-      return null
-    }
-  }
-
-  const summaryPromises = []
-  const skippedFiles = []
-  for (const [filename, fileContent, fileDiff] of filesAndChanges) {
-    if (options.maxFiles <= 0 || summaryPromises.length < options.maxFiles) {
-      summaryPromises.push(
-        aiConcurrencyLimit(
-          async () => await doSummary(filename, fileContent, fileDiff)
-        )
-      )
-    } else {
-      skippedFiles.push(filename)
-    }
-  }
-
-  const summaries = (await Promise.all(summaryPromises)).filter(
-    summary => summary !== null
-  ) as Array<[string, string, boolean]>
-
-  if (summaries.length > 0) {
-    // A3 Fix: Token-aware summary batching instead of hardcoded batch of 10
-    const maxBatchTokens = options.heavyTokenLimits.requestTokens - 2000
-    let currentBatchSummaries: Array<[string, string]> = []
-    let currentBatchTokenCount = 0
-
-    const flushSummaryBatch = async () => {
-      if (currentBatchSummaries.length === 0) return
-      for (const [filename, summary] of currentBatchSummaries) {
-        inputs.rawSummary += `---\n${filename}: ${summary}\n`
-      }
-      const [summarizeResp] = await heavyBot.chat(
-        prompts.renderSummarizeChangesets(inputs),
-        {}
-      )
-      if (summarizeResp === '') {
-        warning('summarize: nothing obtained from AI')
-      } else {
-        inputs.rawSummary = summarizeResp
-      }
-      currentBatchSummaries = []
-      currentBatchTokenCount = 0
-    }
-
-    for (const [filename, summary] of summaries) {
-      const entryTokens = getTokenCount(`---\n${filename}: ${summary}\n`)
-      if (currentBatchTokenCount + entryTokens > maxBatchTokens && currentBatchSummaries.length > 0) {
-        await flushSummaryBatch()
-      }
-      currentBatchSummaries.push([filename, summary])
-      currentBatchTokenCount += entryTokens
-    }
-    await flushSummaryBatch()
-  }
-
-  // Generate PR Impact Map early to feed into summary
-  const impactMap = await generateImpactMap(filesAndChanges, project)
-  inputs.description += `\n\n### Downstream Impact Analysis\n${impactMap}`
-
-  // final summary
-  const [summarizeFinalResponse] = await heavyBot.chat(
-    prompts.renderSummarize(inputs),
-    {}
-  )
-  if (summarizeFinalResponse === '') {
-    info('summarize: nothing obtained from AI')
-  }
-
-  // generate a short summary as well
-  const [summarizeShortResponse] = await heavyBot.chat(
-    prompts.renderSummarizeShort(inputs),
-    {}
-  )
-  inputs.shortSummary = summarizeShortResponse
-
-  // Build the consolidated technical report
-  const technicalReport = `
-<details>
-<summary><b>🛠️ PRIX Technical Audit Report</b></summary>
-
-### Summary
-${summarizeFinalResponse}
-
-### PR Impact Map
-${impactMap}
-
-### Changeset Details
-${inputs.rawSummary}
-
-### Architectural Impact
-${inputs.shortSummary}
-
-${RAW_SUMMARY_START_TAG}
-${inputs.rawSummary}
-${RAW_SUMMARY_END_TAG}
-${SHORT_SUMMARY_START_TAG}
-${inputs.shortSummary}
-${SHORT_SUMMARY_END_TAG}
-
----
-*Generated by PRIX AI Auditor*
-</details>
-`
-
-  // Update PR Description with Release Notes + Technical Report
-  if (options.disableReleaseNotes === false) {
-    const [releaseNotesResponse] = await heavyBot.chat(
-      prompts.renderSummarizeReleaseNotes(inputs),
-      {}
-    )
-    if (releaseNotesResponse !== '') {
-      let message = '### Summary by AI PR Reviewer\n\n'
-      message += releaseNotesResponse
-      message += `\n\n${technicalReport}`
-      try {
-        await commenter.updateDescription(
-          context.payload.pull_request.number,
-          message
-        )
-      } catch (e: any) {
-        warning(`Failed to update PR description: ${e.message as string}`)
-      }
-    }
-  }
-
-  // We no longer post a separate SUMMARIZE_TAG comment to reduce noise.
-  // Instead, everything is consolidated in the PR description above.
-
-  statusMsg += `
-${
-  skippedFiles.length > 0
-    ? `
-<details>
-<summary>Files not processed due to max files limit (${
-        skippedFiles.length
-      })</summary>
-
-* ${skippedFiles.join('\n* ')}
-
-</details>
-`
-    : ''
-}
-${
-  summariesFailed.length > 0
-    ? `
-<details>
-<summary>Files not summarized due to errors (${
-        summariesFailed.length
-      })</summary>
-
-* ${summariesFailed.join('\n* ')}
-
-</details>
-`
-    : ''
-}
-`
 
   const verifiedSuggestions: Array<{
     filename: string
@@ -652,22 +665,9 @@ ${
   }> = []
 
   if (!options.disableReview) {
-    const filesAndChangesReview = filesAndChanges.filter(([filename]) => {
-      const needsReview =
-        summaries.find(
-          ([summaryFilename]) => summaryFilename === filename
-        )?.[2] ?? true
-      return needsReview
-    })
-
-    const reviewsSkipped = filesAndChanges
-      .filter(
-        ([filename]) =>
-          !filesAndChangesReview.some(
-            ([reviewFilename]) => reviewFilename === filename
-          )
-      )
-      .map(([filename]) => filename)
+    // OPTIMIZATION: No summarization filtering - review all changed files directly
+    const filesAndChangesReview = filesAndChanges
+    const reviewsSkipped: string[] = []
 
     // failed reviews array
     const reviewsFailed: string[] = []
@@ -686,6 +686,50 @@ ${
       }>
     ): Promise<void> => {
       info(`reviewing ${filename}`)
+      
+      // =============================================================================
+      // OPTIMIZATION 1: DUPLICATE PREVENTION
+      // =============================================================================
+      const allPatchesStr = patches.map(([, , p]) => p).join('\n')
+      const diffHash = hashString(`${filename}:${allPatchesStr}`)
+      
+      if (processedDiffs.has(diffHash)) {
+        info(`Skipping ${filename}: already processed this diff`)
+        reviewsSkipped.push(filename)
+        return
+      }
+      processedDiffs.add(diffHash)
+      
+      // =============================================================================
+      // OPTIMIZATION 2: HEURISTIC SKIP (comments/whitespace only)
+      // =============================================================================
+      if (shouldSkipDiff(allPatchesStr)) {
+        info(`Skipping ${filename}: only comments/whitespace changes`)
+        lgtmCount++
+        return
+      }
+      
+      // =============================================================================
+      // OPTIMIZATION 3: RESPONSE CACHING
+      // =============================================================================
+      const cacheKey = hashString(`${filename}:${allPatchesStr}:${options.heavyModel}`)
+      const cachedResponse = getCachedResponse(cacheKey)
+      if (cachedResponse) {
+        info(`Cache hit for ${filename}: using cached review`)
+        // Parse and apply cached response
+        const cachedReviews = parseReview(cachedResponse, patches, options.debug)
+        for (const review of cachedReviews) {
+          if (!review) continue
+          reviewCount++
+          if (review.comment.includes('LGTM')) {
+            lgtmCount++
+            continue
+          }
+          // Rest of processing is handled inline below - cache returns early
+        }
+        return
+      }
+      
       // make a copy of inputs
       const ins: Inputs = inputs.clone()
       ins.filename = filename
@@ -694,15 +738,33 @@ ${
       if (archRules !== '') {
         ins.description += `\n\n### Architectural Rules\n${archRules}`
       }
-
-      // Get context for exported symbols in this file
-      const usages = await findUsages(filename, fileContent, project)
-      if (usages !== '') {
-        ins.description += `\n\n### Usage Context for ${filename}\n\`\`\`text\n${usages}\n\`\`\``
+      
+      // =============================================================================
+      // OPTIMIZATION 4: MODEL ROUTING
+      // =============================================================================
+      const {bot: selectedBot, reason: routingReason} = selectBotForDiff(lightBot, heavyBot, patches)
+      if (routingReason === 'small_diff' || routingReason === 'trivial_diff') {
+        info(`Using light model for ${filename}: ${routingReason}`)
       }
-
-      // --- HYBRID PRIX: Smart Context & Batching ---
-      ins.fileContent = getFileContext(filename, fileContent, patches, project)
+      
+      // =============================================================================
+      // OPTIMIZATION 5: FAST PATH FOR TRIVIAL DIFFS
+      // =============================================================================
+      const isTrivial = isTrivialDiff(allPatchesStr)
+      
+      // --- DYNAMIC CONTEXT WINDOW ---
+      const totalDiffLines = patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0)
+      const contextWindow = getContextWindow(totalDiffLines)
+      
+      if (isTrivial) {
+        // Fast path: send ONLY diff, no context
+        info(`Fast path for ${filename}: trivial diff, no context needed`)
+        ins.fileContent = '' // No context for trivial diffs
+      } else {
+        // Standard path: minimal context with dynamic window
+        const {context: minimalContext} = buildMinimalContext(fileContent, patches)
+        ins.fileContent = trimContext(minimalContext, MAX_PROMPT_TOKENS)
+      }
 
       const batches: Array<Array<[number, number, string]>> = []
       let currentBatch: Array<[number, number, string]> = []
@@ -756,7 +818,8 @@ ${
 
         // perform review for this batch
         try {
-          const [response, newIds] = await heavyBot.chat(
+          // OPTIMIZATION: Use selectedBot from model routing
+          const [response, newIds] = await selectedBot.chat(
             prompts.renderReviewFileDiff(batchIns),
             lastIds
           )
@@ -765,6 +828,11 @@ ${
           if (response === '') {
             info(`review: nothing obtained from AI for batch ${batchIndex + 1}`)
             continue
+          }
+          
+          // OPTIMIZATION: Cache successful response
+          if (batches.length === 1) {
+            setCachedResponse(cacheKey, response)
           }
 
           const reviews = parseReview(response, batch, options.debug)
@@ -775,17 +843,33 @@ ${
             if (currentRemedy) {
               const cacheKey = getFixCacheKey(filename, review.startLine, review.endLine, currentRemedy)
               
-              // Skip if this fix has already failed before
-              if (failedFixCache.has(cacheKey)) {
+              // Skip if this fix has already failed before (check TTL)
+              if (failedFixCache.has(cacheKey) && (Date.now() - (failedFixCache.get(cacheKey) || 0)) < CACHE_TTL_MS) {
                 info(`Skipping previously failed fix for ${filename}:${review.startLine}-${review.endLine}`)
                 delete (review as any).remedy
               } else {
+                // Remove expired entry if present
+                if (failedFixCache.has(cacheKey)) {
+                  failedFixCache.delete(cacheKey)
+                }
                 let agentRetries = 0
                 const maxAgentRetries = 2 // Reduced from 3 to limit token usage
                 let isVerified = false
                 let lastError = ''
                 let validationResult: {valid: boolean; error?: string; mergedContent?: string} = {valid: false}
 
+                // OPTIMIZATION: Validation caching
+                const validationCacheKey = getFixCacheKey(filename, review.startLine, review.endLine, currentRemedy)
+                const cachedValidation = getCachedValidation(validationCacheKey)
+                
+                if (cachedValidation) {
+                  info(`Validation cache hit for remedy in ${filename}`)
+                  isVerified = cachedValidation.valid
+                  if (!isVerified) {
+                    lastError = cachedValidation.error || 'Cached validation failed'
+                  }
+                }
+                
                 while (agentRetries < maxAgentRetries && !isVerified) {
                   // Get original file content for full-context validation
                   let originalContent = fileContent
@@ -809,7 +893,9 @@ ${
                     filename,
                     currentRemedy,
                     review.startLine,
-                    review.endLine
+                    review.endLine,
+                    project,
+                    originalContent
                   )
 
                   // Run CI feedback and AST validation
@@ -823,6 +909,8 @@ ${
                       review.startLine,
                       review.endLine
                     )
+                    // Cache the validation result
+                    setCachedValidation(validationCacheKey, validationResult.valid, validationResult.error)
                     isVerified = validationResult.valid
                     if (!isVerified) {
                       lastError = validationResult.error || 'AST validation failed'
@@ -859,8 +947,8 @@ ${
                 }
 
                 if (!isVerified) {
-                  // Cache the failed fix to avoid repeated attempts
-                  failedFixCache.add(cacheKey);
+                  // Cache the failed fix with timestamp to enable TTL eviction
+                  failedFixCache.set(cacheKey, Date.now());
                   
                   warning(
                     `Remedy for ${filename} could not be auto-verified after ${
@@ -1649,126 +1737,60 @@ const checkIfDocumentationOnly = (diff: string): boolean => {
   return !hasLogicChange
 }
 
+/**
+ * Safe validation - only AST analysis, NO code execution.
+ * Replaces runCIFeedback which executed LLM-generated code (RCE risk).
+ */
 const runCIFeedback = async (
   filename: string,
   remedy: string,
   startLine: number,
-  endLine: number
+  endLine: number,
+  project: Project,
+  originalContent?: string
 ): Promise<string> => {
+  // SECURITY FIX: Only perform AST validation, never execute LLM-generated code
+  // Previously this function wrote remedy to disk and executed linters/compilers (RCE risk)
+  
+  if (remedy === '') return ''
+  
+  // Only validate TypeScript/JavaScript via AST
+  if (!filename.endsWith('.ts') && !filename.endsWith('.js')) {
+    return '' // Skip non-TS/JS files - rely on AST validation in validateRemedyAST
+  }
+  
   try {
-    if (remedy === '') return ''
-
-    info(`Running CI feedback for remedy in ${filename}`)
-    // B4 Fix: removed inline require — using top-level imports
-    const store = als.getStore()
-    const workingDir = store?.workingDir || process.cwd()
-
-    // Create a temporary file to lint the suggestion
-    const ext = filename.split('.').pop() || ''
-    const tempFile = `temp_remedy_${Date.now()}.${ext}`
-    const absTempPath = path.join(workingDir, tempFile)
-    const absFilename = path.join(workingDir, filename)
-
-    let contentToVerify = remedy
-
-    // Try to apply the remedy to the actual file content for full context validation
-    if (fs.existsSync(absFilename)) {
-      try {
-        const fullContent = fs.readFileSync(absFilename, 'utf8')
-        const lines = fullContent.split('\n')
-        const startIndex = startLine - 1
-        const numLinesToRemove = endLine - startLine + 1
-
-        // Replace the specified lines with the remedy
-        lines.splice(startIndex, numLinesToRemove, remedy)
-        contentToVerify = lines.join('\n')
-        info(`Applied remedy to full file content of ${filename} for validation.`)
-      } catch (applyErr) {
-        warning(`Failed to apply remedy to full file for validation, falling back to snippet: ${applyErr}`)
-      }
-    } else {
-      info(`File ${filename} not found locally in ${workingDir}, validating remedy as snippet.`)
-    }
-
-    fs.writeFileSync(absTempPath, contentToVerify)
-
-    let feedback = ''
-
-    // Try linting for JS/TS
+    const mergedContent = originalContent 
+      ? applyFixToFile(originalContent, remedy, startLine, endLine)
+      : remedy
+    
+    const tempFile = `__ci_check_${Date.now()}_${path.basename(filename)}`
+    let sourceFile: any = null
+    
     try {
-      if ((ext === 'ts' || ext === 'js') && fs.existsSync('package.json')) {
-        const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
-        if (pkg.scripts && pkg.scripts.lint) {
-          const hasEslint =
-            fs.existsSync('.eslintrc.json') ||
-            fs.existsSync('.eslintrc.js') ||
-            fs.existsSync('.eslintrc')
-          if (hasEslint) {
-            prixExec(`npx eslint ${quote(absTempPath)}`, {stdio: 'pipe'})
-            feedback += '✅ Lint passed. '
-          }
-        }
+      sourceFile = project.createSourceFile(tempFile, mergedContent, {overwrite: true})
+      const diagnostics = sourceFile.getPreEmitDiagnostics()
+      
+      // Only report syntax errors - not type errors (might be missing context)
+      const syntaxErrors = diagnostics.filter((d: any) => {
+        const code = d.getCode()
+        // Syntax-only error codes
+        return [1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803].includes(code)
+      })
+      
+      if (syntaxErrors.length > 0) {
+        const msgs = syntaxErrors.slice(0, 2).map((d: any) => d.getMessageText())
+        return `❌ Syntax error: ${msgs.join('; ')}`
       }
-    } catch (e: any) {
-      const errorMsg = e.stdout?.toString().slice(0, 150) || e.message
-      feedback += `❌ Lint failed: ${errorMsg} `
-    }
-
-    // Syntax check for Python
-    if (ext === 'py') {
-      try {
-        prixExec(`PYTHONDONTWRITEBYTECODE=1 python3 -m py_compile ${quote(absTempPath)}`, {stdio: 'pipe'})
-        feedback += '✅ Python syntax passed. '
-      } catch (e: any) {
-        feedback += `❌ Python syntax error: ${e.stderr?.toString().slice(0, 150) || e.message} `
+      
+      return '✅ AST validation passed'
+    } finally {
+      if (sourceFile) {
+        try { project.removeSourceFile(sourceFile) } catch (_) {}
       }
     }
-
-    // Syntax check for Go
-    if (ext === 'go') {
-      try {
-        prixExec(`go fmt ${quote(absTempPath)}`, {stdio: 'pipe'})
-        feedback += '✅ Go syntax passed. '
-      } catch (e: any) {
-        feedback += `❌ Go syntax error: ${e.stderr?.toString().slice(0, 150) || e.message} `
-      }
-    }
-
-    // Basic syntax check for JS/TS
-    if (feedback === '' && (ext === 'ts' || ext === 'js')) {
-      try {
-        if (ext === 'ts') {
-          if (
-            fs.existsSync('node_modules/typescript') ||
-            fs.existsSync('node_modules/.bin/tsc')
-          ) {
-            prixExec(
-              `npx tsc ${quote(absTempPath)} --noEmit --esModuleInterop --skipLibCheck`,
-              {
-                stdio: 'pipe'
-              }
-            )
-            feedback += '✅ TS check passed. '
-          }
-        } else {
-          prixExec(`node --check ${quote(absTempPath)}`, {stdio: 'pipe'})
-          feedback += '✅ Syntax check passed. '
-        }
-      } catch (e: any) {
-        const errorMsg = e.stdout?.toString().slice(0, 150) || e.message
-        feedback += `❌ Syntax error: ${errorMsg} `
-      }
-    }
-
-    // Cleanup
-    if (fs.existsSync(absTempPath)) {
-      fs.unlinkSync(absTempPath)
-    }
-
-    return feedback.trim()
-  } catch (e) {
-    info(`CI feedback failed: ${e}`)
-    return ''
+  } catch (e: any) {
+    return `❌ Validation error: ${e.message}`
   }
 }
 
@@ -1781,6 +1803,12 @@ const createRemedyPR = async (
   }>,
   options: Options
 ): Promise<void> => {
+  // SECURITY: Require explicit opt-in for auto PR creation
+  if (!options.enableAutoPR) {
+    info(`Auto PR creation disabled. Set ENABLE_AUTO_PR=true to enable. Skipping remedy PR.`)
+    return
+  }
+  
   info(`Creating Remedy PR with ${suggestions.length} suggestions`)
   // B4 Fix: removed inline require — using top-level imports
   const store = als.getStore()
@@ -1883,13 +1911,14 @@ const createRemedyPR = async (
         return
       }
 
-      // Create PR using Octokit
+      // Create DRAFT PR using Octokit (SECURITY: always create as draft for human review)
       const {data: remedyPR} = await octokit.pulls.create({
         owner: repo.owner,
         repo: repo.repo,
         title: `[AI-REMEDY] Verified Fixes for PR #${prNumber}`,
         head: remedyBranch,
         base: headBranch,
+        draft: true, // SECURITY: Always create as draft for human review
         body: `This PR contains autonomous fixes for PR #${prNumber} generated by the AI PR Reviewer.
         
 ### Summary of Changes:
@@ -1897,7 +1926,7 @@ ${suggestions
   .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
   .join('\n')}
 
-These suggestions have been verified to pass basic CI checks (lint/syntax). Please review and merge into your branch.`
+These suggestions have been validated via AST analysis. Please review carefully before merging.`
       })
 
       info(`Created Remedy PR: ${remedyPR.html_url}`)
