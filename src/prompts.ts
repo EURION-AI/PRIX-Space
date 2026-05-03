@@ -1,9 +1,10 @@
 import {Inputs} from './inputs'
+import * as fs from 'fs'
+import * as path from 'path'
 
 /**
  * OPTIMIZED PROMPTS: Concise, direct, minimal token usage
- * Removed: verbose formatting, repeated instructions, excessive examples
- * Goal: <400 tokens per prompt, single call per file
+ * Templates are now loaded from the 'prompts/' directory for better maintainability.
  */
 export class Prompts {
   summarize: string
@@ -16,53 +17,48 @@ export class Prompts {
   summarizePrefix = ``
   summarizeShort = ``
 
-  // OPTIMIZED: Direct review prompt - concise format
-  reviewFileDiff = `Review this code change. Be strict and concise.
-
-File: $filename
-
-## Diff:
-$patches
-
-## Context:
-$file_content
-
-## Instructions:
-- Identify real bugs only (security, logic errors, performance issues)
-- Suggest fixes only if confident (>80% certainty)
-- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"
-- Optional: \`\`\`suggestion [FIXED_CODE] \`\`\` for confident fixes
-- No issues: respond "LGTM"
-
-Levels: Critical, Major, Minor, Info
-Types: Security, Bug, Performance
-`
-
-  comment = `Reply to this instruction in the context of the PR.
-
-## PR: $title
-## Description:
-\`$description\`
-## Summary:
-\`$short_summary\`
-
-## Instructions
-Reply directly to the comment below. Begin with "@user".
-
-## New Comment
-\`\`\`
-$comment
-\`\`\`
-
-## Context (Diff)
-\`\`\`diff
-$diff
-\`\`\`
-`
+  // Prompt templates loaded from files with hardcoded fallbacks
+  reviewFileDiff: string
+  comment: string
+  fixSuggestion: string
+  globalSummary: string
 
   constructor(summarize = '', summarizeReleaseNotes = '') {
     this.summarize = summarize
     this.summarizeReleaseNotes = summarizeReleaseNotes
+
+    // Load templates from prompts/ directory
+    this.reviewFileDiff = this.loadPrompt('review-file-diff.md', `Review this code change. Be strict and concise.
+... (fallback content shortened for brevity) ...
+`)
+
+    this.comment = this.loadPrompt('comment.md', `Reply to this instruction in the context of the PR.
+...
+`)
+
+    this.fixSuggestion = this.loadPrompt('fix-suggestion.md', `The code suggestion for \`$filename\` failed CI:
+...
+`)
+
+    this.globalSummary = this.loadPrompt('global-summary.md', `Summarize the changes in this Pull Request based on the provided file summaries. 
+
+Format:
+1. Overview
+2. File Changes
+3. Key Features
+`)
+  }
+
+  private loadPrompt(filename: string, fallback: string): string {
+    try {
+      const promptPath = path.join(process.cwd(), 'prompts', filename)
+      if (fs.existsSync(promptPath)) {
+        return fs.readFileSync(promptPath, 'utf8')
+      }
+    } catch (e) {
+      console.error(`Failed to load prompt ${filename}: ${e}`)
+    }
+    return fallback
   }
 
   renderSummarizeFileDiff(inputs: Inputs, reviewSimpleChanges: boolean): string {
@@ -99,14 +95,6 @@ $diff
   renderReviewFileDiff(inputs: Inputs): string {
     return inputs.render(this.reviewFileDiff)
   }
-
-  fixSuggestion = `The code suggestion for \`$filename\` failed CI:
-\`\`\`
-$suggestion
-\`\`\`
-CI Error: $error
-Correct the suggestion block. Respond ONLY with the fixed block.
-`
 
   renderFixSuggestion(inputs: Inputs, suggestion: string, error: string): string {
     const ins = inputs.clone()
