@@ -339,7 +339,7 @@ ${tag}`
       cleanDescription = description.replace(/```[\s\S]*?```/g, '').trim()
     }
 
-    // Generate issue title (italic, specific)
+    // Generate issue title (italic, specific) - FIX 1: Clean header
     const issueTitle = this.generateIssueTitle(cleanDescription, type, functionName, path)
     
     // Generate short description (1-2 lines, no may/might)
@@ -348,33 +348,35 @@ ${tag}`
     // Format confidence (High/Medium/Low)
     const confidence = this.mapConfidence(level, astValid, validationConfidence)
     
-    // Format the fix diff (for dropdown)
-    const fixSection = remedy ? this.formatSurgicalDiff(remedy, type, startLine, endLine) : ''
+    // FIX 3 & 4: Format the fix diff - visible immediately, no nested dropdown, minimal
+    const fixDiff = remedy ? this.generateMinimalDiff(remedy) : ''
+    if (remedy) {
+      this.fixGeneratedCount++
+    }
     
     // Generate AI prompt (track for analytics)
     const aiPromptSection = this.generateEliteAIPrompt(path, functionName, context, type, remedy)
     if (aiPromptSection) {
       this.promptShownCount++
     }
-    if (remedy) {
-      this.fixGeneratedCount++
-    }
     
-    // Build validation section (moved below prompt)
+    // Build validation section
     const validationSection = this.formatValidationCompact(astValid, remedy, validationConfidence)
     
-    // Get severity color
+    // FIX 1: Get severity color and emoji
     const severityColor = (lvl: string): string => {
       if (lvl === 'critical') return '🔴 Critical'
       if (lvl === 'major') return '🟠 Major'
       if (lvl === 'minor') return '🟡 Minor'
       return '🟢 Info'
     }
+    
+    const issueTypeLabel = this.getIssueTypeLabel(type, level)
 
-    // Build formatted message with new structure
+    // FIX 2 & 3: Reordered structure - Why this matters BEFORE suggested fix
     const formattedMessage = `${COMMENT_GREETING}
 
-${severityEmoji} ${type} | ${severityColor(level)}
+${severityEmoji} ${issueTypeLabel} | ${severityColor(level)}
 
 *${issueTitle}*
 
@@ -382,26 +384,28 @@ ${shortDesc}
 
 **Confidence:** ${confidence}
 
-${fixSection ? `<details>
-<summary>🛠 Suggested fix</summary>
+---
 
-${fixSection}
+### 💡 Why this matters
 
-</details>
+${this.generateCleanImpact(type, level, context)}
 
-` : ''}<details>
-<summary>💡 Why this matters</summary>
+---
+${fixDiff ? `
+### 🛠 Suggested Fix
 
-${this.generateEliteImpact(type, level, context)}
+${fixDiff}
 
-</details>
-
+---
+` : ''}
 ${aiPromptSection ? `<details>
 <summary>🤖 Prompt for AI</summary>
 
 ${aiPromptSection.replace(/<details>\n<summary>.*?<\/summary>\n\n|\n<\/details>/g, '').trim()}
 
 </details>
+
+---
 
 ` : ''}${validationSection ? `<details>
 <summary>⚙️ Validation</summary>
@@ -1046,6 +1050,103 @@ ${prompt}
     return items.join('\n')
   }
 
+  /**
+   * FIX 1: Get clean issue type label (no special chars)
+   */
+  private getIssueTypeLabel(type: string, level: string): string {
+    const typeLower = type.toLowerCase()
+    if (typeLower.includes('bug') || typeLower.includes('error')) return 'Bug'
+    if (typeLower.includes('security')) return 'Security issue'
+    if (typeLower.includes('performance')) return 'Performance issue'
+    if (typeLower.includes('mutation')) return 'Object mutation'
+    if (typeLower.includes('null')) return 'Null safety'
+    if (typeLower.includes('async')) return 'Async issue'
+    if (typeLower.includes('syntax')) return 'Syntax error'
+    if (level === 'critical') return 'Critical issue'
+    if (level === 'major') return 'Major issue'
+    if (level === 'minor') return 'Potential issue'
+    return 'Suggestion'
+  }
+
+  /**
+   * FIX 4: Generate minimal diff - only changed lines, no nested dropdown
+   */
+  private generateMinimalDiff(remedy: string): string {
+    // Clean the remedy
+    let cleanFix = remedy
+      .replace(/\\ No newline at end of file/g, '')
+      .replace(/\bded\b/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+    
+    const lines = cleanFix.split('\n')
+    const removedLines: string[] = []
+    const addedLines: string[] = []
+    
+    // Extract only changed lines with +/- markers
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('//')) continue
+      if (trimmed.startsWith('-') && !trimmed.startsWith('---')) {
+        removedLines.push(trimmed)
+      } else if (trimmed.startsWith('+') && !trimmed.startsWith('+++')) {
+        addedLines.push(trimmed)
+      }
+    }
+    
+    // Build paired diff (removed then added)
+    const diffLines: string[] = []
+    const maxPairs = Math.min(removedLines.length, addedLines.length, 4)
+    
+    for (let i = 0; i < maxPairs; i++) {
+      diffLines.push(removedLines[i])
+      diffLines.push(addedLines[i])
+    }
+    
+    // Handle remaining lines
+    if (removedLines.length > maxPairs) {
+      for (let i = maxPairs; i < Math.min(removedLines.length, maxPairs + 2); i++) {
+        diffLines.push(removedLines[i])
+      }
+    }
+    if (addedLines.length > maxPairs) {
+      for (let i = maxPairs; i < Math.min(addedLines.length, maxPairs + 2); i++) {
+        diffLines.push(addedLines[i])
+      }
+    }
+    
+    // Max 8 lines total
+    const finalDiff = diffLines.slice(0, 8)
+    if (diffLines.length > 8) {
+      finalDiff.push('// ...')
+    }
+    
+    if (finalDiff.length === 0) {
+      return ''
+    }
+    
+    return "\`\`\`diff\n" + finalDiff.join('\n') + "\n\`\`\`"
+  }
+
+  /**
+   * FIX 5: Clean impact - 2 bullets max, no generic language
+   */
+  private generateCleanImpact(type: string, level: string, context: {variableName?: string, pattern?: string}): string {
+    const varRef = context.variableName ? `\`${context.variableName}\`` : 'this value'
+    const pattern = context.pattern || type.toLowerCase()
+    
+    const impacts: Record<string, string> = {
+      'mutation': `- Runtime crash: accessing undefined throws TypeError\n- Unstable behavior: breaks execution flow`,
+      'null-safety': `- Runtime crash: accessing undefined throws TypeError\n- Unstable behavior: breaks execution flow`,
+      'async': `- Race conditions: hard to reproduce timing bugs\n- Silent failures: errors swallowed without handling`,
+      'syntax': `- Build failure: code cannot execute\n- CI/CD block: pipelines will reject this commit`,
+      'security': `- Data exposure: unauthorized access possible\n- Compliance risk: security requirements violated`,
+      'performance': `- Resource waste: unnecessary computation\n- Scaling issues: problems compound under load`
+    }
+    
+    return impacts[pattern] || `- Code quality: can be improved\n- Maintainability: makes future changes harder`
+  }
+
   async deletePendingReview(pullNumber: number) {
     try {
       const reviews = await octokit.pulls.listReviews({
@@ -1091,12 +1192,9 @@ ${prompt}
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
     
-    const reviewDuration = getReviewDuration()
     const bodyHeader = `${COMMENT_GREETING}
 
 ${statusMsg}
-
-⚡ Review completed in ${reviewDuration}
 
 ${PRIX_FOOTER}`
 
