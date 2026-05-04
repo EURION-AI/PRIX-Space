@@ -58,9 +58,7 @@
           "autoPRTriggered": false,
           "suggestions": [],
           "comments": [],
-          "errors": [
-            "Missing 'GROQ_API_KEY' or 'AI_API_KEY'"
-          ],
+          "errors": ["Missing 'GROQ_API_KEY' or 'AI_API_KEY'"],
           "executionTime": 0,
           "changedLines": 0
         },
@@ -99,9 +97,7 @@
           "autoPRTriggered": false,
           "suggestions": [],
           "comments": [],
-          "errors": [
-            "Missing 'GROQ_API_KEY' or 'AI_API_KEY'"
-          ],
+          "errors": ["Missing 'GROQ_API_KEY' or 'AI_API_KEY'"],
           "executionTime": 0,
           "changedLines": 0
         },
@@ -139,9 +135,7 @@
           "autoPRTriggered": false,
           "suggestions": [],
           "comments": [],
-          "errors": [
-            "Missing 'GROQ_API_KEY' or 'AI_API_KEY'"
-          ],
+          "errors": ["Missing 'GROQ_API_KEY' or 'AI_API_KEY'"],
           "executionTime": 0,
           "changedLines": 0
         },

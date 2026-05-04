@@ -20,6 +20,7 @@
   "dependencies": {
     "@dqbd/tiktoken": "^1.0.7",
     "@octokit/rest": "^19.0.7",
+    "@sentry/node": "^7.100.0",
     "async-mutex": "^0.5.0",
     "chatgpt": "^5.2.5",
     "dotenv": "^16.0.3",

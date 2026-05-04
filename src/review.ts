@@ -32,6 +32,7 @@ import {Prompts} from './prompts'
 import {getTokenCount} from './tokenizer'
 import Parser from 'web-tree-sitter'
 import {als} from './context'
+import {trackEvent, trackError} from './analytics/events'
 
 // eslint-disable-next-line camelcase
 export const context: any = new Proxy({} as any, {
@@ -3194,8 +3195,13 @@ These suggestions have been validated via AST analysis. Please review carefully 
     })
 
     info(`Created new PR #${newPR.number}: ${newPR.html_url}`)
+    trackEvent("AUTO_PR_SUCCESS", { 
+      newPrNumber: newPR.number, 
+      repo: `${repo.owner}/${repo.repo}` 
+    })
   } catch (e: any) {
     warning(`Failed to create PR: ${e.message}`)
+    trackError(e, { flow: "auto_pr_create_legacy", repo: `${repo.owner}/${repo.repo}` })
   }
 }
 
@@ -3699,6 +3705,11 @@ ${
         })
 
         info(`🚀 New PR created: #${newPR.number} - ${newPR.html_url}`)
+        trackEvent("AUTO_PR_SUCCESS", { 
+          newPrNumber: newPR.number, 
+          originalPrNumber: prNumber, 
+          repo: `${owner}/${repoName}` 
+        })
         await postAutoPRFeedback(
           owner,
           repoName,
@@ -3729,11 +3740,16 @@ ${
           }
         } else {
           error(`❌ PR creation failed: ${err.message}`)
+          trackError(err, { 
+            flow: "auto_pr_create", 
+            prNumber, 
+            repo: `${owner}/${repoName}` 
+          })
           await postAutoPRFeedback(
             owner,
             repoName,
             prNumber,
-            `❌ **PR creation failed**\n\nError: ${err.message}`
+            `❌ **PR creation failed** — ${err.message}\n\nRetrying with latest changes or check branch permissions...`
           )
           throw err
         }

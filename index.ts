@@ -10,13 +10,19 @@ import {checkoutRepo} from './src/checkout'
 import {rmSync} from 'fs'
 import {join} from 'path'
 import {tmpdir} from 'os'
+import {initSentry, Sentry} from './src/monitoring/sentry'
+import {trackEvent, trackError} from './src/analytics/events'
 
 /**
  * PRIX (AI PR Reviewer and Auditor)
  * Probot Service Entry Point
  */
 export default (app: Probot) => {
+  // Initialize error monitoring
+  initSentry()
+  
   app.log.info('PRIX Service Started')
+  trackEvent("SERVICE_STARTED", { version: process.env.npm_package_version })
 
   // SECURITY: Webhook secret verification is handled automatically by Probot
   // Probot rejects requests with invalid/missing signatures when WEBHOOK_SECRET is set
@@ -71,9 +77,18 @@ export default (app: Probot) => {
     ],
     async context => {
       const {payload} = context
+      const prNumber = payload.pull_request.number
+      const repo = context.repo()
+      
       app.log.info(
-        `Received ${context.name}.${payload.action} for PR #${payload.pull_request.number}`
+        `Received ${context.name}.${payload.action} for PR #${prNumber}`
       )
+      
+      trackEvent("PR_REVIEW_STARTED", { 
+        prNumber, 
+        repo: `${repo.owner}/${repo.repo}`,
+        action: payload.action 
+      })
 
       try {
         const options = getOptions()
@@ -103,24 +118,45 @@ export default (app: Probot) => {
 
               // Trigger the main PRIX Audit
               await runAudit(context, options, prompts)
+              
+              trackEvent("PR_REVIEW_COMPLETED", { 
+                prNumber, 
+                repo: `${repo.owner}/${repo.repo}` 
+              })
+            } catch (auditErr: any) {
+              Sentry?.captureException?.(auditErr, {
+                extra: { prNumber, repo, tempDir }
+              })
+              trackError(auditErr, { prNumber, repo, flow: "audit" })
+              throw auditErr
             } finally {
               // Cleanup temp directory
               try {
                 rmSync(tempDir, {recursive: true, force: true})
-              } catch (cleanupErr) {
-                app.log.error(`Failed to cleanup ${tempDir}: ${cleanupErr}`)
+              } catch (cleanupErr: any) {
+                app.log.error(`Failed to cleanup ${tempDir}: ${cleanupErr.message}`)
+                console.error("Cleanup failed", { tempDir, error: cleanupErr.message })
               }
             }
           }
         )
 
         app.log.info(
-          `Successfully processed audit for PR #${payload.pull_request.number}`
+          `Successfully processed audit for PR #${prNumber}`
         )
       } catch (err: any) {
+        Sentry?.captureException?.(err, { extra: { prNumber, repo } })
+        trackError(err, { prNumber, repo, flow: "pr_review" })
+        
+        const errorMessage = err.message || "Unknown error"
         app.log.error(
-          `Failed to process audit for PR #${payload.pull_request.number}: ${err.message}`
+          `PR audit failed — PR #${prNumber}: ${errorMessage}`
         )
+        console.error("PR_REVIEW_FAILED", { 
+          prNumber, 
+          repo, 
+          error: errorMessage 
+        })
         // Log specific reason without crashing as per requirements
       }
     }
@@ -130,6 +166,7 @@ export default (app: Probot) => {
   app.on('pull_request.closed', async context => {
     const {payload} = context
     const pr = payload.pull_request
+    const repo = context.repo()
 
     // Only track PRs that were created by the bot (auto-remedy PRs)
     const isBotPR =
@@ -151,11 +188,19 @@ export default (app: Probot) => {
 
           if (pr.merged) {
             recordPROutcome('accepted')
+            trackEvent("AUTO_PR_ACCEPTED", { 
+              prNumber: pr.number, 
+              repo: `${repo.owner}/${repo.repo}` 
+            })
             app.log.info(
               `📊 Learning: Bot PR #${pr.number} was merged (accepted)`
             )
           } else {
             recordPROutcome('rejected')
+            trackEvent("AUTO_PR_REJECTED", { 
+              prNumber: pr.number, 
+              repo: `${repo.owner}/${repo.repo}` 
+            })
             app.log.info(
               `📊 Learning: Bot PR #${pr.number} was closed without merge (rejected)`
             )
@@ -163,13 +208,16 @@ export default (app: Probot) => {
         }
       )
     } catch (err: any) {
-      app.log.error(`Failed to record PR outcome: ${err.message}`)
+      Sentry?.captureException?.(err, { extra: { prNumber: pr.number, repo } })
+      trackError(err, { prNumber: pr.number, repo, flow: "pr_outcome" })
+      app.log.error(`Failed to record PR outcome — PR #${pr.number}: ${err.message}`)
     }
   })
 
   app.on('pull_request.edited', async context => {
     const {payload} = context
     const pr = payload.pull_request
+    const repo = context.repo()
 
     // Only track PRs that were created by the bot
     const isBotPR =
@@ -189,24 +237,39 @@ export default (app: Probot) => {
         async () => {
           setOctokit(context.octokit)
           recordPROutcome('modified')
+          trackEvent("AUTO_PR_MODIFIED", { 
+            prNumber: pr.number, 
+            repo: `${repo.owner}/${repo.repo}` 
+          })
           app.log.info(
             `📊 Learning: Bot PR #${pr.number} was edited by user (modified)`
           )
         }
       )
     } catch (err: any) {
-      app.log.error(`Failed to record PR modification: ${err.message}`)
+      Sentry?.captureException?.(err, { extra: { prNumber: pr.number, repo } })
+      trackError(err, { prNumber: pr.number, repo, flow: "pr_modified" })
+      app.log.error(`Failed to record PR modification — PR #${pr.number}: ${err.message}`)
     }
   })
 
   // 4. Event Listener for "Chat with Bot" (Reply to comments)
   app.on('pull_request_review_comment.created', async context => {
     const {payload} = context
+    const commentId = payload.comment.id
+    const prNumber = payload.pull_request?.number
+    const repo = context.repo()
 
     // Safety check: ensure it's not the bot replying to itself is handled inside runChat/handleReviewComment
     app.log.info(
-      `Received ${context.name}.${payload.action} for comment ${payload.comment.id}`
+      `Received ${context.name}.${payload.action} for comment ${commentId}`
     )
+    
+    trackEvent("CHAT_REPLY_STARTED", { 
+      commentId, 
+      prNumber, 
+      repo: `${repo.owner}/${repo.repo}` 
+    })
 
     try {
       const options = getOptions()
@@ -225,16 +288,30 @@ export default (app: Probot) => {
 
           // Trigger the "Chat with Bot" logic
           await runChat(context, options, prompts)
+          
+          trackEvent("CHAT_REPLY_COMPLETED", { 
+            commentId, 
+            prNumber, 
+            repo: `${repo.owner}/${repo.repo}` 
+          })
         }
       )
 
       app.log.info(
-        `Successfully processed chat reply for comment ${payload.comment.id}`
+        `Successfully processed chat reply for comment ${commentId}`
       )
     } catch (err: any) {
+      Sentry?.captureException?.(err, { extra: { commentId, prNumber, repo } })
+      trackError(err, { commentId, prNumber, repo, flow: "chat_reply" })
       app.log.error(
-        `Failed to process chat reply for comment ${payload.comment.id}: ${err.message}`
+        `Chat reply failed — comment ${commentId}: ${err.message}`
       )
+      console.error("CHAT_REPLY_FAILED", { 
+        commentId, 
+        prNumber, 
+        repo, 
+        error: err.message 
+      })
     }
   })
 }
