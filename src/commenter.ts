@@ -25,6 +25,20 @@ export const setCommenterContext = (newContext: any) => {
   // context and repo are now Proxies
 }
 
+/**
+ * PART 1: UTF-8 sanitize function - Remove invalid characters
+ * Prevents character from appearing in UI
+ */
+export const sanitizeText = (str: string): string => {
+  if (!str) return ''
+  // Remove control chars except tab/newline, replace unknown chars
+  return str
+    .replace(/[\x00-\x08\x0B-\x0C\x0E-\x1F\x7F-\x9F]/g, '')
+    .replace(/\uFFFD/g, '⚠️')
+}
+
+// Hardcoded emoji for consistent rendering
+export const ISSUE_ICON = '⚠️'
 
 export const COMMENT_GREETING = `## 🤖 PRIX AI Review`
 
@@ -373,28 +387,41 @@ ${tag}`
     
     const issueTypeLabel = this.getIssueTypeLabel(type, level)
 
-    // FIX 2 & 3: Reordered structure - Why this matters BEFORE suggested fix
+    // PART 1: Sanitize all text content
+    const sanitizedTitle = sanitizeText(issueTitle)
+    const sanitizedDesc = sanitizeText(shortDesc)
+    const sanitizedConfidence = sanitizeText(confidence)
+    const sanitizedFixDiff = fixDiff ? sanitizeText(fixDiff) : ''
+    
+    // PART 2 & 3: Reordered structure - Always show Suggested Fix if remedy exists
+    // PART 3: Only show Why this matters if impact is specific (not generic)
+    const impactText = this.generateCleanImpact(type, level, context)
+    const hasSpecificImpact = impactText && !impactText.includes('Code quality: can be improved')
+    
     const formattedMessage = `${COMMENT_GREETING}
 
 ${severityEmoji} ${issueTypeLabel} | ${severityColor(level)}
 
-*${issueTitle}*
+*${sanitizedTitle}*
 
-${shortDesc}
+${sanitizedDesc}
 
-**Confidence:** ${confidence}
+**Confidence:** ${sanitizedConfidence}
 
 ---
-
+${hasSpecificImpact ? `
 ### 💡 Why this matters
 
-${this.generateCleanImpact(type, level, context)}
+${impactText}
 
 ---
-${fixDiff ? `
+` : ''}
+${remedy ? `
 ### 🛠 Suggested Fix
 
-${fixDiff}
+\`\`\`diff
+${sanitizedFixDiff}
+\`\`\`
 
 ---
 ` : ''}
