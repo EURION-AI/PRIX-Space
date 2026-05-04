@@ -303,7 +303,7 @@ ${tag}`
     let level = 'minor'
     let type = 'issue'
     let description = message
-    let severityEmoji = '�'
+    let severityEmoji = '⚠️'
     let severityLabel = 'Minor'
 
     if (match != null) {
@@ -362,9 +362,11 @@ ${tag}`
     // Format confidence (High/Medium/Low)
     const confidence = this.mapConfidence(level, astValid, validationConfidence)
     
-    // FIX 3 & 4: Format the fix diff - visible immediately, no nested dropdown, minimal
-    const fixDiff = remedy ? this.generateMinimalDiff(remedy) : ''
-    if (remedy) {
+    // PART 1: Format the fix diff - use hardcoded emoji, sanitize text
+    // PART 2: Always show remedy if it exists and is not empty
+    const hasValidRemedy = remedy && remedy.trim().length > 0
+    const fixDiff = hasValidRemedy ? this.generateMinimalDiff('', remedy) : ''
+    if (hasValidRemedy) {
       this.fixGeneratedCount++
     }
     
@@ -1096,63 +1098,53 @@ ${prompt}
   }
 
   /**
-   * FIX 4: Generate minimal diff - only changed lines, no nested dropdown
+   * PART 1: Generate minimal diff - handles raw code, produces clean diff
    */
-  private generateMinimalDiff(remedy: string): string {
-    // Clean the remedy
-    let cleanFix = remedy
-      .replace(/\\ No newline at end of file/g, '')
-      .replace(/\bded\b/g, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
+  private generateMinimalDiff(original: string, fixed: string): string {
+    if (!original || !fixed) return ''
     
-    const lines = cleanFix.split('\n')
-    const removedLines: string[] = []
-    const addedLines: string[] = []
+    // Sanitize inputs
+    const cleanOriginal = sanitizeText(original).trim()
+    const cleanFixed = sanitizeText(fixed).trim()
     
-    // Extract only changed lines with +/- markers
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed || trimmed.startsWith('//')) continue
-      if (trimmed.startsWith('-') && !trimmed.startsWith('---')) {
-        removedLines.push(trimmed)
-      } else if (trimmed.startsWith('+') && !trimmed.startsWith('+++')) {
-        addedLines.push(trimmed)
-      }
-    }
+    const origLines = cleanOriginal.split('\n')
+    const fixedLines = cleanFixed.split('\n')
     
-    // Build paired diff (removed then added)
     const diffLines: string[] = []
-    const maxPairs = Math.min(removedLines.length, addedLines.length, 4)
+    let changesFound = 0
     
-    for (let i = 0; i < maxPairs; i++) {
-      diffLines.push(removedLines[i])
-      diffLines.push(addedLines[i])
-    }
-    
-    // Handle remaining lines
-    if (removedLines.length > maxPairs) {
-      for (let i = maxPairs; i < Math.min(removedLines.length, maxPairs + 2); i++) {
-        diffLines.push(removedLines[i])
+    // Find changed lines
+    for (let i = 0; i < Math.max(origLines.length, fixedLines.length); i++) {
+      const origLine = origLines[i] || ''
+      const fixedLine = fixedLines[i] || ''
+      
+      if (origLine !== fixedLine) {
+        if (origLine && origLine.trim()) {
+          diffLines.push(`- ${origLine}`)
+          changesFound++
+        }
+        if (fixedLine && fixedLine.trim()) {
+          diffLines.push(`+ ${fixedLine}`)
+          changesFound++
+        }
+        // Limit to 8 lines of changes
+        if (diffLines.length >= 8) break
       }
     }
-    if (addedLines.length > maxPairs) {
-      for (let i = maxPairs; i < Math.min(addedLines.length, maxPairs + 2); i++) {
-        diffLines.push(addedLines[i])
+    
+    // If no changes detected, show fixed code as added
+    if (changesFound === 0 && cleanFixed) {
+      const fixedPreview = cleanFixed.split('\n').slice(0, 4)
+      for (const line of fixedPreview) {
+        if (line.trim()) diffLines.push(`+ ${line}`)
       }
     }
     
-    // Max 8 lines total
-    const finalDiff = diffLines.slice(0, 8)
-    if (diffLines.length > 8) {
-      finalDiff.push('// ...')
-    }
-    
-    if (finalDiff.length === 0) {
+    if (diffLines.length === 0) {
       return ''
     }
     
-    return "\`\`\`diff\n" + finalDiff.join('\n') + "\n\`\`\`"
+    return diffLines.join('\n')
   }
 
   /**

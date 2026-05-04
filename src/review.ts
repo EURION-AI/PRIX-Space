@@ -1539,23 +1539,9 @@ ${lgtmCount > 0 ? `- ${lgtmCount} file${lgtmCount === 1 ? '' : 's'} look good` :
 
 ---
 
-${reviewCount > 0 ? `### 🛠 Fix all issues with AI
-<details>
-<summary>Copy prompt</summary>
+${reviewCount > 0 ? `### 🛠 Fix all issues instantly
 
-\`\`\`
-Review and fix ${reviewCount} issue${reviewCount === 1 ? '' : 's'} in this PR:
-
-${filesAndChanges.slice(0, 5).map(([filename]) => `- ${filename}`).join('\n')}
-
-Focus on:
-1. Object mutation issues - use immutable patterns
-2. Null safety - add proper checks
-3. Async handling - fix promise chains
-4. Syntax errors - correct invalid tokens
-\`\`\`
-
-</details>
+${filesAndChanges.slice(0, 5).map(([filename]) => `- \`${filename}\``).join('\n')}
 
 ---
 
@@ -3002,13 +2988,11 @@ const createRemedyPR = async (
     // STEP 1: SAFE GIT STATE - Check for uncommitted changes
     // ============================================================
     const hasLocalChanges = prixExec('git status --porcelain').toString().trim().length > 0
-    let stashed = false
     
     if (hasLocalChanges) {
       info('🔒 Stashing uncommitted changes before branch switch...')
       try {
         prixExec('git stash push --include-untracked -m "prix-auto-stash"')
-        stashed = true
         info('✅ Local changes stashed')
       } catch (stashErr) {
         warning(`⚠️ Could not stash changes: ${stashErr}`)
@@ -3016,12 +3000,18 @@ const createRemedyPR = async (
     }
     
     // ============================================================
-    // STEP 2: Create/switch branch FIRST (before modifying files)
+    // STEP 2: Fetch and reset branch BEFORE applying fixes
     // ============================================================
+    info(`🔄 Fetching remote origin...`)
+    prixExec('git fetch origin')
+    
     info(`🔀 Setting up branch: ${branchName}`)
     try {
       prixExec(`git checkout ${quote(branchName)}`)
       info(`✅ Using existing branch: ${branchName}`)
+      // Reset to remote to avoid stale info errors
+      info(`🔄 Resetting branch to origin/${branchName}...`)
+      prixExec(`git reset --hard origin/${branchName}`)
     } catch {
       // Branch doesn't exist, create from base
       try {
@@ -3034,16 +3024,7 @@ const createRemedyPR = async (
       info(`✅ Created new branch: ${branchName} from ${baseBranch}`)
     }
     
-    // Restore stashed changes if we stashed them
-    if (stashed) {
-      info('📦 Restoring stashed changes...')
-      try {
-        prixExec('git stash pop')
-        info('✅ Stashed changes restored')
-      } catch (popErr) {
-        warning(`⚠️ Could not restore stash: ${popErr}`)
-      }
-    }
+    // DO NOT restore stash - we want clean remote state before applying fixes
     
     // Configure git user
     prixExec(`git config user.name "github-actions[bot]"`)
