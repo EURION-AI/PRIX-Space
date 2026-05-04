@@ -454,12 +454,14 @@ ${impactText}
 }
 ${
   remedy
-    ? `
-### 🛠 Suggested Fix
+    ? `<details>
+<summary>🛠 Suggested Fix</summary>
 
 \`\`\`diff
 ${sanitizedFixDiff}
 \`\`\`
+
+</details>
 
 ---
 `

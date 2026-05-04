@@ -1705,6 +1705,37 @@ ${filesAndChanges
   .map(([filename]) => `- \`${filename}\``)
   .join('\n')}
 
+${
+  verifiedSuggestions.length > 0
+    ? `
+<details>
+<summary>📋 Master Fix Prompt - Apply all ${verifiedSuggestions.length} change${
+        verifiedSuggestions.length === 1 ? '' : 's'
+      }</summary>
+
+${verifiedSuggestions
+  .map(
+    (s, i) => `
+**${i + 1}. ${s.filename}** (lines ${s.startLine}-${s.endLine}):
+
+\`\`\`diff
+- [Original code removed]
++ ${s.suggestion.split('\n').join('\n+ ')}
+\`\`\`
+`
+  )
+  .join('\n')}
+
+---
+
+**To apply all fixes:**
+1. Click the auto-fix PR link below, OR
+2. Apply changes manually using the diffs above
+
+</details>
+`
+    : ''
+}
 ---
 
 `
@@ -3536,21 +3567,43 @@ const createRemedyPR = async (
     )
     info(`✅ Committed fixes for ${modifiedFiles.length} file(s)`)
 
-    // Push with safe fallback
+    // Push with smart strategy: detect if remote branch exists
     info(`🚀 Pushing to origin/${branchName}...`)
     try {
-      prixExec(`git push origin ${quote(branchName)}`)
-      info('✅ Branch pushed successfully')
-    } catch {
-      info('🔄 Non-fast-forward, using force-with-lease...')
-      // Fetch remote branch to update the "lease" and avoid stale info errors
+      // Check if remote branch exists
+      let remoteExists = false
       try {
-        prixExec(`git fetch origin ${quote(branchName)}`)
+        const lsRemote = prixExec(`git ls-remote origin ${quote(branchName)}`)
+        remoteExists = lsRemote.trim().length > 0
+        info(
+          `🔍 Remote branch check: ${remoteExists ? 'exists' : 'new branch'}`
+        )
       } catch {
-        // Ignore fetch errors, branch may not exist yet on remote
+        // If ls-remote fails, assume branch doesn't exist
+        info('⚠️ Could not check remote branch status, assuming new branch')
       }
-      prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
-      info('✅ Branch pushed with lease check')
+
+      if (!remoteExists) {
+        // New branch: simple push (no force needed)
+        prixExec(`git push origin ${quote(branchName)}`)
+        info('✅ New branch pushed successfully')
+      } else {
+        // Existing branch: fetch first to update lease, then force-with-lease
+        info('🔄 Fetching remote branch before force push...')
+        try {
+          prixExec(`git fetch origin ${quote(branchName)}`)
+          info('✅ Remote branch fetched')
+        } catch (fetchErr) {
+          warning(`⚠️ Could not fetch remote branch: ${fetchErr}`)
+        }
+        prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
+        info('✅ Branch force-pushed with lease check')
+      }
+    } catch (pushErr: any) {
+      // Last resort: try regular force push
+      warning(`⚠️ Push failed: ${pushErr.message}. Trying force push...`)
+      prixExec(`git push origin ${quote(branchName)} --force`)
+      info('✅ Branch force-pushed (last resort)')
     }
 
     // ============================================================
