@@ -3,7 +3,13 @@
  * Complete type definitions for test cases, results, and metrics
  */
 
-export type IssueType = 'bug' | 'security' | 'performance' | 'style' | 'mutation' | 'none'
+export type IssueType =
+  | 'bug'
+  | 'security'
+  | 'performance'
+  | 'style'
+  | 'mutation'
+  | 'none'
 export type ConfidenceLevel = 'high' | 'medium' | 'low'
 
 export interface TestSuggestion {
@@ -127,7 +133,7 @@ export interface MockPRContext {
   number: number
   title: string
   body: string
-  base: { ref: string; sha: string }
-  head: { ref: string; sha: string }
+  base: {ref: string; sha: string}
+  head: {ref: string; sha: string}
   files: DiffFile[]
 }

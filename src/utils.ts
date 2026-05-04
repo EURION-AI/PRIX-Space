@@ -6,16 +6,19 @@ import {als} from './context'
  * Thread-safe for Probot.
  * @deprecated Use prixSpawn for new code to avoid RCE risks
  */
-export const prixExec = (command: string, options: ExecSyncOptions = {}): string => {
+export const prixExec = (
+  command: string,
+  options: ExecSyncOptions = {}
+): string => {
   const context = als.getStore()
   const cwd = options.cwd || context?.workingDir || process.cwd()
-  
+
   const result = execSync(command, {
     ...options,
     cwd,
     encoding: 'utf8'
   })
-  
+
   return result ? result.toString() : ''
 }
 
@@ -31,14 +34,14 @@ export const prixSpawn = (
 ): {stdout: string; stderr: string; status: number | null} => {
   const context = als.getStore()
   const cwd = options.cwd || context?.workingDir || process.cwd()
-  
+
   const result = spawnSync(cmd, args, {
     cwd,
     env: {...process.env, ...options.env},
     encoding: 'utf8',
     maxBuffer: 10 * 1024 * 1024 // 10MB buffer
   })
-  
+
   return {
     stdout: result.stdout || '',
     stderr: result.stderr || '',

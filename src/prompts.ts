@@ -79,7 +79,10 @@ $diff
     this.summarizeReleaseNotes = summarizeReleaseNotes
   }
 
-  renderSummarizeFileDiff(inputs: Inputs, reviewSimpleChanges: boolean): string {
+  renderSummarizeFileDiff(
+    inputs: Inputs,
+    reviewSimpleChanges: boolean
+  ): string {
     let prompt = this.summarizeFileDiff
     if (reviewSimpleChanges === false) {
       prompt += this.triageFileDiff
@@ -131,7 +134,11 @@ CI Error: $error
 Correct the suggestion block. Respond ONLY with the fixed block.
 `
 
-  renderFixSuggestion(inputs: Inputs, suggestion: string, error: string): string {
+  renderFixSuggestion(
+    inputs: Inputs,
+    suggestion: string,
+    error: string
+  ): string {
     const ins = inputs.clone()
     ins.suggestion = suggestion
     ins.error = error

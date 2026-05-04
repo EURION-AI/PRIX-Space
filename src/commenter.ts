@@ -1,4 +1,3 @@
-
 // Removed @actions imports for Probot migration
 let info = console.log
 let warning = console.warn
@@ -55,7 +54,9 @@ export const startReviewTimer = (): void => {
 export const getReviewDuration = (): string => {
   if (!reviewStartTime) return '0s'
   const duration = Math.round((Date.now() - reviewStartTime) / 1000)
-  return duration < 60 ? `${duration}s` : `${Math.floor(duration / 60)}m ${duration % 60}s`
+  return duration < 60
+    ? `${duration}s`
+    : `${Math.floor(duration / 60)}m ${duration % 60}s`
 }
 
 export const PRIX_FOOTER = `---
@@ -99,15 +100,18 @@ export const COMMIT_ID_END_TAG = '<!-- commit_ids_reviewed_end -->'
 export class Commenter {
   // Track commits we've reviewed to prevent duplicate comments
   private reviewedCommits: Set<string> = new Set()
-  
+
   /**
    * Check if we've already reviewed this commit to prevent duplicates
    */
-  async hasReviewedCommit(pullNumber: number, commitId: string): Promise<boolean> {
+  async hasReviewedCommit(
+    pullNumber: number,
+    commitId: string
+  ): Promise<boolean> {
     if (this.reviewedCommits.has(commitId)) {
       return true
     }
-    
+
     // Check GitHub for existing bot reviews on this commit
     try {
       const reviews = await octokit.pulls.listReviews({
@@ -115,13 +119,14 @@ export class Commenter {
         repo: repo.repo,
         pull_number: pullNumber
       })
-      
+
       const botReviewOnCommit = reviews.data.find(
-        (r: any) => r.user?.login?.includes('bot') && 
-                    r.body?.includes(COMMENT_TAG) &&
-                    r.body?.includes(commitId.substring(0, 7))
+        (r: any) =>
+          r.user?.login?.includes('bot') &&
+          r.body?.includes(COMMENT_TAG) &&
+          r.body?.includes(commitId.substring(0, 7))
       )
-      
+
       if (botReviewOnCommit) {
         this.reviewedCommits.add(commitId)
         return true
@@ -129,7 +134,7 @@ export class Commenter {
     } catch (e) {
       warning(`Failed to check existing reviews: ${e}`)
     }
-    
+
     return false
   }
 
@@ -288,7 +293,8 @@ ${tag}`
     message: string,
     astValid?: boolean,
     remedy?: string,
-    validationConfidence?: 'strong' | 'partial' | 'failed'
+    validationConfidence?: 'strong' | 'partial' | 'failed',
+    originalCode?: string
   ) {
     // QUALITY FILTER: Skip low-confidence comments
     if (validationConfidence === 'failed' && !remedy) {
@@ -354,31 +360,54 @@ ${tag}`
     }
 
     // Generate issue title (italic, specific) - FIX 1: Clean header
-    const issueTitle = this.generateIssueTitle(cleanDescription, type, functionName, path)
-    
+    const issueTitle = this.generateIssueTitle(
+      cleanDescription,
+      type,
+      functionName,
+      path
+    )
+
     // Generate short description (1-2 lines, no may/might)
-    const shortDesc = this.generateShortDescriptionV2(cleanDescription, type, path, functionName, context)
-    
+    const shortDesc = this.generateShortDescriptionV2(
+      cleanDescription,
+      type,
+      path,
+      functionName,
+      context
+    )
+
     // Format confidence (High/Medium/Low)
     const confidence = this.mapConfidence(level, astValid, validationConfidence)
-    
+
     // PART 1: Format the fix diff - use hardcoded emoji, sanitize text
     // PART 2: Always show remedy if it exists and is not empty
     const hasValidRemedy = remedy && remedy.trim().length > 0
-    const fixDiff = hasValidRemedy ? this.generateMinimalDiff('', remedy) : ''
+    const fixDiff = hasValidRemedy
+      ? this.generateMinimalDiff(originalCode || '', remedy)
+      : ''
     if (hasValidRemedy) {
       this.fixGeneratedCount++
     }
-    
+
     // Generate AI prompt (track for analytics)
-    const aiPromptSection = this.generateEliteAIPrompt(path, functionName, context, type, remedy)
+    const aiPromptSection = this.generateEliteAIPrompt(
+      path,
+      functionName,
+      context,
+      type,
+      remedy
+    )
     if (aiPromptSection) {
       this.promptShownCount++
     }
-    
+
     // Build validation section
-    const validationSection = this.formatValidationCompact(astValid, remedy, validationConfidence)
-    
+    const validationSection = this.formatValidationCompact(
+      astValid,
+      remedy,
+      validationConfidence
+    )
+
     // FIX 1: Get severity color and emoji
     const severityColor = (lvl: string): string => {
       if (lvl === 'critical') return '🔴 Critical'
@@ -386,7 +415,7 @@ ${tag}`
       if (lvl === 'minor') return '🟡 Minor'
       return '🟢 Info'
     }
-    
+
     const issueTypeLabel = this.getIssueTypeLabel(type, level)
 
     // PART 1: Sanitize all text content
@@ -394,12 +423,13 @@ ${tag}`
     const sanitizedDesc = sanitizeText(shortDesc)
     const sanitizedConfidence = sanitizeText(confidence)
     const sanitizedFixDiff = fixDiff ? sanitizeText(fixDiff) : ''
-    
+
     // PART 2 & 3: Reordered structure - Always show Suggested Fix if remedy exists
     // PART 3: Only show Why this matters if impact is specific (not generic)
     const impactText = this.generateCleanImpact(type, level, context)
-    const hasSpecificImpact = impactText && !impactText.includes('Code quality: can be improved')
-    
+    const hasSpecificImpact =
+      impactText && !impactText.includes('Code quality: can be improved')
+
     const formattedMessage = `${COMMENT_GREETING}
 
 ${severityEmoji} ${issueTypeLabel} | ${severityColor(level)}
@@ -411,14 +441,20 @@ ${sanitizedDesc}
 **Confidence:** ${sanitizedConfidence}
 
 ---
-${hasSpecificImpact ? `
+${
+  hasSpecificImpact
+    ? `
 ### 💡 Why this matters
 
 ${impactText}
 
 ---
-` : ''}
-${remedy ? `
+`
+    : ''
+}
+${
+  remedy
+    ? `
 ### 🛠 Suggested Fix
 
 \`\`\`diff
@@ -426,33 +462,45 @@ ${sanitizedFixDiff}
 \`\`\`
 
 ---
-` : ''}
-${aiPromptSection ? `<details>
+`
+    : ''
+}
+${
+  aiPromptSection
+    ? `<details>
 <summary>🤖 Prompt for AI</summary>
 
-${aiPromptSection.replace(/<details>\n<summary>.*?<\/summary>\n\n|\n<\/details>/g, '').trim()}
+${aiPromptSection
+  .replace(/<details>\n<summary>.*?<\/summary>\n\n|\n<\/details>/g, '')
+  .trim()}
 
 </details>
 
 ---
 
-` : ''}${validationSection ? `<details>
+`
+    : ''
+}${
+      validationSection
+        ? `<details>
 <summary>⚙️ Validation</summary>
 
 ${validationSection}
 
 </details>
 
-` : ''}${PRIX_FOOTER}
+`
+        : ''
+    }${PRIX_FOOTER}
 
 ${COMMENT_TAG}`
 
     // Map severity to priority number for sorting
     const priorityMap: Record<string, number> = {
-      'critical': 1,
-      'major': 2,
-      'minor': 3,
-      'info': 4
+      critical: 1,
+      major: 2,
+      minor: 3,
+      info: 4
     }
 
     this.reviewCommentsBuffer.push({
@@ -467,21 +515,28 @@ ${COMMENT_TAG}`
   /**
    * Generate WOW factor insight for meaningful issues
    */
-  private generateInsight(type: string, level: string, context: {variableName?: string, pattern?: string}, description: string): string {
+  private generateInsight(
+    type: string,
+    level: string,
+    context: {variableName?: string; pattern?: string},
+    description: string
+  ): string {
     // Only add insight for meaningful issues (critical/major)
     if (level !== 'critical' && level !== 'major') {
       return ''
     }
 
-    const varRef = context.variableName ? `\`${context.variableName}\`` : 'this value'
+    const varRef = context.variableName
+      ? `\`${context.variableName}\``
+      : 'this value'
 
     // Pattern-specific insights that create "wow" moments
     const insights: Record<string, string> = {
-      'mutation': `⚠️ This can silently corrupt shared state if ${varRef} is reused elsewhere. `,
-      'async': `⚠️ Race conditions here are hard to reproduce and debug in production. `,
+      mutation: `⚠️ This can silently corrupt shared state if ${varRef} is reused elsewhere. `,
+      async: `⚠️ Race conditions here are hard to reproduce and debug in production. `,
       'null-safety': `⚠️ This will crash at runtime when ${varRef} is undefined. `,
-      'security': `⚠️ Security issues like this are often exploited in supply chain attacks. `,
-      'performance': `⚠️ Performance bottlenecks here compound under load and affect all users. `
+      security: `⚠️ Security issues like this are often exploited in supply chain attacks. `,
+      performance: `⚠️ Performance bottlenecks here compound under load and affect all users. `
     }
 
     const pattern = context.pattern || type.toLowerCase()
@@ -497,7 +552,7 @@ ${COMMENT_TAG}`
     if (funcMatch) {
       return funcMatch[1] || funcMatch[2] || funcMatch[3]
     }
-    
+
     // Try remedy
     if (remedy) {
       const remedyMatch = remedy.match(/function\s+(\w+)|(\w+)\s*\(/)
@@ -505,14 +560,19 @@ ${COMMENT_TAG}`
         return remedyMatch[1] || remedyMatch[2]
       }
     }
-    
+
     return ''
   }
 
   /**
    * Generate specific, actionable explanation
    */
-  private generateSpecificExplanation(description: string, type: string, path: string, functionName: string): string {
+  private generateSpecificExplanation(
+    description: string,
+    type: string,
+    path: string,
+    functionName: string
+  ): string {
     // Clean up weak phrases
     let cleaned = description
       .replace(/inconsistent indentation/gi, 'incorrect indentation')
@@ -528,7 +588,7 @@ ${COMMENT_TAG}`
 
     // Make specific enhancements based on patterns
     const contextPrefix = functionName ? `In \`${functionName}\`, ` : ''
-    
+
     if (/ded\b/i.test(cleaned)) {
       cleaned = `${contextPrefix}the token 'ded' is invalid and causes a syntax error. This is likely a typo.`
     } else if (/mutat/i.test(cleaned) && /object/i.test(cleaned)) {
@@ -552,11 +612,14 @@ ${COMMENT_TAG}`
    */
   private generateWhyItMatters(type: string, level: string): string {
     const reasons: Record<string, string> = {
-      'security': '- Can lead to vulnerabilities and exploits\n- May expose sensitive data',
-      'bug': '- Causes runtime errors or incorrect behavior\n- Can lead to data corruption',
-      'performance': '- Increases resource usage\n- Can slow down execution significantly',
-      'mutation': '- Breaks immutability principles\n- Can introduce hidden bugs in dependent code',
-      'syntax': '- Prevents code from executing\n- Indicates structural problems'
+      security:
+        '- Can lead to vulnerabilities and exploits\n- May expose sensitive data',
+      bug: '- Causes runtime errors or incorrect behavior\n- Can lead to data corruption',
+      performance:
+        '- Increases resource usage\n- Can slow down execution significantly',
+      mutation:
+        '- Breaks immutability principles\n- Can introduce hidden bugs in dependent code',
+      syntax: '- Prevents code from executing\n- Indicates structural problems'
     }
 
     const key = type.toLowerCase()
@@ -581,11 +644,11 @@ ${COMMENT_TAG}`
     // Convert to proper diff format if not already
     const lines = cleanFix.split('\n')
     const diffLines: string[] = []
-    
+
     for (const line of lines) {
       const trimmed = line.trim()
       if (!trimmed || trimmed.startsWith('//')) continue
-      
+
       // If line starts with - or +, keep it
       if (trimmed.startsWith('-') || trimmed.startsWith('+')) {
         diffLines.push(trimmed)
@@ -600,11 +663,12 @@ ${COMMENT_TAG}`
 
     // Build minimal diff
     let diffOutput = diffLines.join('\n')
-    
+
     // If no diff markers present, format as simple +/-
     if (!diffOutput.includes('-') && !diffOutput.includes('+')) {
       // Assume entire thing is the new code
-      diffOutput = cleanFix.split('\n')
+      diffOutput = cleanFix
+        .split('\n')
         .filter(l => l.trim())
         .map(l => `+ ${l}`)
         .join('\n')
@@ -627,20 +691,28 @@ ${diffOutput}
   /**
    * Generate AI prompt for manual fix
    */
-  private generateAIPrompt(path: string, functionName: string, type: string, description: string, remedy?: string): string {
+  private generateAIPrompt(
+    path: string,
+    functionName: string,
+    type: string,
+    description: string,
+    remedy?: string
+  ): string {
     const fileName = path.split('/').pop() || path
-    const funcContext = functionName ? `the \`${functionName}\` function` : 'this code'
-    
+    const funcContext = functionName
+      ? `the \`${functionName}\` function`
+      : 'this code'
+
     // Extract key issue
     let issue = type.toLowerCase()
     if (/mutat/i.test(description)) issue = 'object mutation'
     else if (/syntax/i.test(description)) issue = 'syntax error'
     else if (/undefined/i.test(description)) issue = 'undefined reference'
     else if (/security/i.test(description)) issue = 'security vulnerability'
-    
+
     // Build concise prompt
     let prompt = `In file \`${fileName}\`, update ${funcContext} to fix the ${issue}. `
-    
+
     if (/mutat/i.test(description)) {
       prompt += `Avoid mutating the original object. Create a shallow copy using object/array spreading before making changes.`
     } else if (/syntax/i.test(description)) {
@@ -666,7 +738,7 @@ ${prompt}
    */
   private formatStatusSection(astValid?: boolean, remedy?: string): string {
     const status: string[] = []
-    
+
     if (astValid === false) {
       status.push('❌ AST validation failed')
       status.push('🛠 Manual review required')
@@ -690,18 +762,26 @@ ${status.map(s => `- ${s}`).join('\n')}`
   /**
    * ELITE: Extract code context (variable names, patterns) for precise explanations
    */
-  private extractCodeContext(description: string, remedy?: string, type?: string): {variableName?: string, functionName?: string, pattern?: string} {
-    const context: {variableName?: string, functionName?: string, pattern?: string} = {}
-    
+  private extractCodeContext(
+    description: string,
+    remedy?: string,
+    type?: string
+  ): {variableName?: string; functionName?: string; pattern?: string} {
+    const context: {
+      variableName?: string
+      functionName?: string
+      pattern?: string
+    } = {}
+
     // Extract variable names (common patterns)
     const varPatterns = [
       /variable\s+`?(\w+)`?/i,
       /`?(\w+)`?\s+is\s+undefined/i,
       /mutat(?:ing|e)\s+(?:the\s+)?`?(\w+)`?/i,
       /`?(\w+)`?\s+object/i,
-      /original\s+`?(\w+)`?/i,
+      /original\s+`?(\w+)`?/i
     ]
-    
+
     for (const pattern of varPatterns) {
       const match = description.match(pattern)
       if (match) {
@@ -709,27 +789,37 @@ ${status.map(s => `- ${s}`).join('\n')}`
         break
       }
     }
-    
+
     // If not found in description, try remedy
     if (!context.variableName && remedy) {
-      const remedyVars = remedy.match(/(?:const|let|var)\s+(\w+)\s*=/) || remedy.match(/(\w+)\s*[=:]/)
+      const remedyVars =
+        remedy.match(/(?:const|let|var)\s+(\w+)\s*=/) ||
+        remedy.match(/(\w+)\s*[=:]/)
       if (remedyVars) context.variableName = remedyVars[1]
     }
-    
+
     // Extract pattern type
     if (/mutat/i.test(description)) context.pattern = 'mutation'
     else if (/async|await|promise/i.test(description)) context.pattern = 'async'
-    else if (/null|undefined/i.test(description)) context.pattern = 'null-safety'
+    else if (/null|undefined/i.test(description))
+      context.pattern = 'null-safety'
     else if (/memory|leak/i.test(description)) context.pattern = 'memory'
-    else if (/performance|slow|inefficient/i.test(description)) context.pattern = 'performance'
-    
+    else if (/performance|slow|inefficient/i.test(description))
+      context.pattern = 'performance'
+
     return context
   }
 
   /**
    * ELITE: Generate context-aware, specific explanation without generic language
    */
-  private generateEliteExplanation(description: string, type: string, path: string, functionName: string, context: {variableName?: string, pattern?: string}): string {
+  private generateEliteExplanation(
+    description: string,
+    type: string,
+    path: string,
+    functionName: string,
+    context: {variableName?: string; pattern?: string}
+  ): string {
     // Clean up weak phrases
     let cleaned = description
       .replace(/inconsistent indentation/gi, 'incorrect indentation')
@@ -743,90 +833,112 @@ ${status.map(s => `- ${s}`).join('\n')}`
       .replace(/it's recommended that\s*/gi, '')
       .replace(/it is recommended that\s*/gi, '')
       .trim()
-    
+
     const fileName = path.split('/').pop() || path
     const funcRef = functionName ? `\`${functionName}\`` : 'this code'
-    const varRef = context.variableName ? `\`${context.variableName}\`` : 'the value'
-    
+    const varRef = context.variableName
+      ? `\`${context.variableName}\``
+      : 'the value'
+
     // Generate specific explanations based on pattern
     if (context.pattern === 'mutation' || /mutat/i.test(cleaned)) {
       cleaned = `In ${funcRef}, ${varRef} is being mutated directly. If this object is reused elsewhere (e.g., in state, cache, or passed to other functions), this change will propagate unexpectedly and cause side effects that are difficult to trace.`
     } else if (/syntax error/i.test(cleaned) || /ded\b/i.test(cleaned)) {
       cleaned = `There's a syntax error in ${funcRef}. The token \`ded\` is invalid JavaScript/TypeScript—this appears to be a typo or incomplete edit that will prevent the code from executing.`
-    } else if (context.pattern === 'null-safety' || /undefined/i.test(cleaned)) {
+    } else if (
+      context.pattern === 'null-safety' ||
+      /undefined/i.test(cleaned)
+    ) {
       cleaned = `In ${funcRef}, ${varRef} may be \`undefined\` at runtime. Accessing properties or calling methods on it will throw a TypeError. This needs a null check before use.`
     } else if (context.pattern === 'async' || /async|await/i.test(cleaned)) {
       cleaned = `The async handling in ${funcRef} is incorrect. This will cause promises to resolve unexpectedly or errors to be swallowed, leading to race conditions or silent failures.`
-    } else if (cleaned.length < 40 || cleaned.includes('issue') || cleaned.includes('problem')) {
+    } else if (
+      cleaned.length < 40 ||
+      cleaned.includes('issue') ||
+      cleaned.includes('problem')
+    ) {
       // Too generic - regenerate with context
-      cleaned = `In ${fileName}, ${funcRef} has an issue: ${cleaned.replace(/issue|problem/gi, '').trim() || 'code quality concern'}`
+      cleaned = `In ${fileName}, ${funcRef} has an issue: ${
+        cleaned.replace(/issue|problem/gi, '').trim() || 'code quality concern'
+      }`
     }
-    
+
     // Capitalize first letter
     cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
-    
+
     return cleaned
   }
 
   /**
    * Generate specific impact statement (clean, no emojis)
    */
-  private generateEliteImpact(type: string, level: string, context: {variableName?: string, pattern?: string}): string {
+  private generateEliteImpact(
+    type: string,
+    level: string,
+    context: {variableName?: string; pattern?: string}
+  ): string {
     const impacts: Record<string, Record<string, string>> = {
-      'mutation': {
-        'critical': `**Data corruption:** Mutated objects in shared state will corrupt application data.\n\n**Silent bugs:** Side effects may not surface immediately, making debugging difficult.`,
-        'major': `**Unexpected state changes:** Other parts of the app using this object will see unplanned modifications.\n\n**Testing difficulties:** Mutations make unit tests flaky and hard to write.`,
-        'default': `**Side effects:** Changes to ${context.variableName || 'the object'} will propagate to all references.`
+      mutation: {
+        critical: `**Data corruption:** Mutated objects in shared state will corrupt application data.\n\n**Silent bugs:** Side effects may not surface immediately, making debugging difficult.`,
+        major: `**Unexpected state changes:** Other parts of the app using this object will see unplanned modifications.\n\n**Testing difficulties:** Mutations make unit tests flaky and hard to write.`,
+        default: `**Side effects:** Changes to ${
+          context.variableName || 'the object'
+        } will propagate to all references.`
       },
-      'syntax': {
-        'critical': `**Runtime crash:** This code will throw a SyntaxError and prevent execution.\n\n**Build failure:** CI/CD pipelines will reject this commit.`,
-        'default': `**Execution blocked:** The code cannot run until this is fixed.`
+      syntax: {
+        critical: `**Runtime crash:** This code will throw a SyntaxError and prevent execution.\n\n**Build failure:** CI/CD pipelines will reject this commit.`,
+        default: `**Execution blocked:** The code cannot run until this is fixed.`
       },
-      'security': {
-        'critical': `**Vulnerability:** This could be exploited to access unauthorized data.\n\n**Compliance risk:** Security issues may violate SOC2/ISO requirements.`,
-        'default': `**Security exposure:** This pattern is known to create vulnerabilities.`
+      security: {
+        critical: `**Vulnerability:** This could be exploited to access unauthorized data.\n\n**Compliance risk:** Security issues may violate SOC2/ISO requirements.`,
+        default: `**Security exposure:** This pattern is known to create vulnerabilities.`
       },
       'null-safety': {
-        'major': `**Runtime crash:** Accessing properties on undefined will throw TypeError.\n\n**User-facing errors:** This will likely trigger error boundaries or crash the UI.`,
-        'default': `**Defensive coding needed:** Missing null check before property access.`
+        major: `**Runtime crash:** Accessing properties on undefined will throw TypeError.\n\n**User-facing errors:** This will likely trigger error boundaries or crash the UI.`,
+        default: `**Defensive coding needed:** Missing null check before property access.`
       }
     }
-    
+
     const patternImpacts = impacts[context.pattern || type.toLowerCase()]
     if (patternImpacts) {
       return patternImpacts[level] || patternImpacts['default']
     }
-    
+
     // Default impact based on severity
     if (level === 'critical') {
       return `**System failure:** This will cause crashes or data loss.\n\n**Production risk:** This should be fixed before deployment.`
     } else if (level === 'major') {
       return `**Bug introduction:** This pattern is known to cause runtime errors.\n\n**Maintainability:** This makes the code harder to understand and modify.`
     }
-    
+
     return `**Code quality:** This can be improved for better maintainability.\n\n**Best practice:** Following patterns prevents similar issues.`
   }
 
   /**
    * ELITE: Format surgical diff (only changed lines, minimal context)
    */
-  private formatSurgicalDiff(remedy: string, type: string, startLine?: number, endLine?: number): string {
+  private formatSurgicalDiff(
+    remedy: string,
+    type: string,
+    startLine?: number,
+    endLine?: number
+  ): string {
     // Clean the remedy
     let cleanFix = remedy
       .replace(/\\ No newline at end of file/g, '')
       .replace(/\bded\b/g, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
-    
+
     // Parse lines and extract diff format
     const lines = cleanFix.split('\n')
     const diffLines: string[] = []
-    
+
     for (const line of lines) {
       const trimmed = line.trim()
       if (!trimmed) continue
       if (trimmed.startsWith('//')) continue // Skip comment-only lines
-      
+
       // Keep diff markers
       if (trimmed.startsWith('-') || trimmed.startsWith('+')) {
         diffLines.push(trimmed)
@@ -837,13 +949,15 @@ ${status.map(s => `- ${s}`).join('\n')}`
         diffLines.push(' ' + trimmed)
       }
     }
-    
+
     // If no diff markers, create them
     if (!diffLines.some(l => l.startsWith('-') || l.startsWith('+'))) {
       // Split into removed and added
-      const originalLines = diffLines.filter(l => l.includes('= ')).map(l => '- ' + l.trim().replace(/^\s*/, ''))
+      const originalLines = diffLines
+        .filter(l => l.includes('= '))
+        .map(l => '- ' + l.trim().replace(/^\s*/, ''))
       const newLines = diffLines.map(l => '+ ' + l.trim().replace(/^\s*/, ''))
-      
+
       if (originalLines.length > 0 && newLines.length > 0) {
         diffLines.length = 0
         diffLines.push(...originalLines, ...newLines)
@@ -852,17 +966,17 @@ ${status.map(s => `- ${s}`).join('\n')}`
         diffLines.push(...newLines)
       }
     }
-    
+
     // Limit to 10 lines max for readability
     const limitedDiff = diffLines.slice(0, 10)
     if (diffLines.length > 10) {
       limitedDiff.push('// ... (additional changes)')
     }
-    
+
     if (limitedDiff.length === 0) {
       return ''
     }
-    
+
     return `<details>
 <summary>🛠 View diff</summary>
 
@@ -876,46 +990,60 @@ ${limitedDiff.join('\n')}
   /**
    * Status section with validation confidence (neutral/informative tone)
    */
-  private formatEliteStatusSection(astValid?: boolean, remedy?: string, validationConfidence?: 'strong' | 'partial' | 'failed'): string {
+  private formatEliteStatusSection(
+    astValid?: boolean,
+    remedy?: string,
+    validationConfidence?: 'strong' | 'partial' | 'failed'
+  ): string {
     const status: string[] = []
-    
+
     if (astValid === true) {
       if (validationConfidence === 'strong') {
         status.push('**Status:** Fully verified (full-file AST check)')
         if (remedy) status.push('**Action:** Auto-fix ready — safe to apply')
       } else if (validationConfidence === 'partial') {
         status.push('**Status:** Partially verified (limited context)')
-        if (remedy) status.push('**Action:** Review suggested — verify in your codebase')
+        if (remedy)
+          status.push('**Action:** Review suggested — verify in your codebase')
       } else {
         status.push('**Status:** Basic verification passed')
         if (remedy) status.push('**Action:** Review suggested before applying')
       }
     } else if (astValid === false) {
       status.push('**Status:** Requires manual review')
-      if (remedy) status.push('**Action:** Auto-fix not applied (could not be fully verified)')
+      if (remedy)
+        status.push(
+          '**Action:** Auto-fix not applied (could not be fully verified)'
+        )
     } else {
       status.push('**Status:** Suggestion provided')
       if (remedy) status.push('**Action:** Review recommended before applying')
     }
-    
+
     if (!remedy) {
       status.push('**Note:** No automated fix available for this issue')
     }
-    
+
     return status.join('\n\n')
   }
 
   /**
    * ELITE: Generate precise AI prompt with bullet steps (IDE-ready)
    */
-  private generateEliteAIPrompt(path: string, functionName: string, context: {variableName?: string, pattern?: string}, type: string, remedy?: string): string {
+  private generateEliteAIPrompt(
+    path: string,
+    functionName: string,
+    context: {variableName?: string; pattern?: string},
+    type: string,
+    remedy?: string
+  ): string {
     const fileName = path.split('/').pop() || path
     const funcContext = functionName || 'the affected function'
     const varRef = context.variableName || 'the value'
-    
+
     // Build precise prompt with bullet steps
     let steps: string[] = []
-    
+
     if (context.pattern === 'mutation') {
       steps = [
         `Do NOT mutate ${varRef} directly`,
@@ -948,9 +1076,11 @@ ${limitedDiff.join('\n')}
         `Maintain original functionality`
       ]
     }
-    
-    const prompt = `In \`${fileName}\`, refactor ${funcContext}:\n\n${steps.map(s => `* ${s}`).join('\n')}`
-    
+
+    const prompt = `In \`${fileName}\`, refactor ${funcContext}:\n\n${steps
+      .map(s => `* ${s}`)
+      .join('\n')}`
+
     return `<details>
 <summary>📋 Copy prompt for IDE AI</summary>
 
@@ -964,10 +1094,15 @@ ${prompt}
   /**
    * Generate italic issue title (specific, 1 line)
    */
-  private generateIssueTitle(description: string, type: string, functionName: string, path: string): string {
+  private generateIssueTitle(
+    description: string,
+    type: string,
+    functionName: string,
+    path: string
+  ): string {
     const funcRef = functionName ? `\`${functionName}\`` : 'this code'
     const fileName = path.split('/').pop() || path
-    
+
     // Pattern-specific titles
     if (/mutat/i.test(description)) {
       return `Unsafe object mutation in ${funcRef}`
@@ -982,28 +1117,36 @@ ${prompt}
     } else if (/performance|slow/i.test(description)) {
       return `Performance issue in ${funcRef}`
     }
-    
+
     // Generic: extract key action or first key phrase
     const keyPhrase = description
       .replace(/this code|the function|the method/gi, funcRef)
       .split(/[.!?]/)[0]
       .trim()
-    
+
     if (keyPhrase.length > 10 && keyPhrase.length < 80) {
       return keyPhrase.charAt(0).toUpperCase() + keyPhrase.slice(1)
     }
-    
+
     return `${type} in \`${fileName}\``
   }
 
   /**
    * Generate short description (1-2 lines, no may/might)
    */
-  private generateShortDescriptionV2(description: string, type: string, path: string, functionName: string, context: {variableName?: string, pattern?: string}): string {
+  private generateShortDescriptionV2(
+    description: string,
+    type: string,
+    path: string,
+    functionName: string,
+    context: {variableName?: string; pattern?: string}
+  ): string {
     const funcRef = functionName ? `\`${functionName}\`` : 'this code'
-    const varRef = context.variableName ? `\`${context.variableName}\`` : 'this value'
+    const varRef = context.variableName
+      ? `\`${context.variableName}\``
+      : 'this value'
     const fileName = path.split('/').pop() || path
-    
+
     // Clean weak language
     let cleaned = description
       .replace(/may\s+/gi, '')
@@ -1015,25 +1158,30 @@ ${prompt}
       .replace(/possibly\s+/gi, '')
       .replace(/probably\s+/gi, '')
       .trim()
-    
+
     // Pattern-specific descriptions
     if (context.pattern === 'mutation' || /mutat/i.test(cleaned)) {
       return `\`${fileName}\`: ${funcRef} mutates ${varRef} directly. This causes side effects when the object is reused.`
-    } else if (context.pattern === 'null-safety' || /null|undefined/i.test(cleaned)) {
+    } else if (
+      context.pattern === 'null-safety' ||
+      /null|undefined/i.test(cleaned)
+    ) {
       return `\`${fileName}\`: ${funcRef} accesses ${varRef} without validation. This throws a runtime error.`
     } else if (context.pattern === 'async' || /async|await/i.test(cleaned)) {
       return `\`${fileName}\`: ${funcRef} handles promises incorrectly. This causes race conditions or swallowed errors.`
     } else if (/syntax/i.test(cleaned)) {
       return `\`${fileName}\`: ${funcRef} contains invalid syntax that prevents execution.`
     }
-    
+
     // Generic: take first 1-2 sentences, limit to 120 chars
     const sentences = cleaned.split(/[.!?]+/).filter(s => s.trim().length > 5)
     if (sentences.length >= 2) {
       const combined = `${sentences[0].trim()}. ${sentences[1].trim()}.`
-      return combined.length > 120 ? combined.substring(0, 117) + '...' : combined
+      return combined.length > 120
+        ? combined.substring(0, 117) + '...'
+        : combined
     }
-    
+
     const single = sentences[0] || cleaned
     return single.length > 120 ? single.substring(0, 117) + '...' : single
   }
@@ -1041,19 +1189,28 @@ ${prompt}
   /**
    * Map internal confidence to High/Medium/Low
    */
-  private mapConfidence(level: string, astValid?: boolean, validationConfidence?: 'strong' | 'partial' | 'failed'): string {
+  private mapConfidence(
+    level: string,
+    astValid?: boolean,
+    validationConfidence?: 'strong' | 'partial' | 'failed'
+  ): string {
     if (level === 'critical') return 'High'
     if (level === 'major') return astValid ? 'High' : 'Medium'
-    if (level === 'minor') return validationConfidence === 'strong' ? 'Medium' : 'Low'
+    if (level === 'minor')
+      return validationConfidence === 'strong' ? 'Medium' : 'Low'
     return 'Low'
   }
 
   /**
    * Format compact validation for dropdown
    */
-  private formatValidationCompact(astValid?: boolean, remedy?: string, validationConfidence?: 'strong' | 'partial' | 'failed'): string {
+  private formatValidationCompact(
+    astValid?: boolean,
+    remedy?: string,
+    validationConfidence?: 'strong' | 'partial' | 'failed'
+  ): string {
     const items: string[] = []
-    
+
     // AST validation status
     if (astValid === true) {
       items.push(`- **AST:** Passed`)
@@ -1062,7 +1219,7 @@ ${prompt}
     } else {
       items.push(`- **AST:** Not verified`)
     }
-    
+
     // Auto-fix status
     if (remedy) {
       if (validationConfidence === 'strong') {
@@ -1075,7 +1232,7 @@ ${prompt}
     } else {
       items.push(`- **Auto-fix:** Not available`)
     }
-    
+
     return items.join('\n')
   }
 
@@ -1101,23 +1258,24 @@ ${prompt}
    * PART 1: Generate minimal diff - handles raw code, produces clean diff
    */
   private generateMinimalDiff(original: string, fixed: string): string {
-    if (!original || !fixed) return ''
-    
+    if (!fixed) return ''
+    // If no original code, we'll show fixed as additions (handled below)
+
     // Sanitize inputs
     const cleanOriginal = sanitizeText(original).trim()
     const cleanFixed = sanitizeText(fixed).trim()
-    
+
     const origLines = cleanOriginal.split('\n')
     const fixedLines = cleanFixed.split('\n')
-    
+
     const diffLines: string[] = []
     let changesFound = 0
-    
+
     // Find changed lines
     for (let i = 0; i < Math.max(origLines.length, fixedLines.length); i++) {
       const origLine = origLines[i] || ''
       const fixedLine = fixedLines[i] || ''
-      
+
       if (origLine !== fixedLine) {
         if (origLine && origLine.trim()) {
           diffLines.push(`- ${origLine}`)
@@ -1131,7 +1289,7 @@ ${prompt}
         if (diffLines.length >= 8) break
       }
     }
-    
+
     // If no changes detected, show fixed code as added
     if (changesFound === 0 && cleanFixed) {
       const fixedPreview = cleanFixed.split('\n').slice(0, 4)
@@ -1139,31 +1297,40 @@ ${prompt}
         if (line.trim()) diffLines.push(`+ ${line}`)
       }
     }
-    
+
     if (diffLines.length === 0) {
       return ''
     }
-    
+
     return diffLines.join('\n')
   }
 
   /**
    * FIX 5: Clean impact - 2 bullets max, no generic language
    */
-  private generateCleanImpact(type: string, level: string, context: {variableName?: string, pattern?: string}): string {
-    const varRef = context.variableName ? `\`${context.variableName}\`` : 'this value'
+  private generateCleanImpact(
+    type: string,
+    level: string,
+    context: {variableName?: string; pattern?: string}
+  ): string {
+    const varRef = context.variableName
+      ? `\`${context.variableName}\``
+      : 'this value'
     const pattern = context.pattern || type.toLowerCase()
-    
+
     const impacts: Record<string, string> = {
-      'mutation': `- Runtime crash: accessing undefined throws TypeError\n- Unstable behavior: breaks execution flow`,
+      mutation: `- Runtime crash: accessing undefined throws TypeError\n- Unstable behavior: breaks execution flow`,
       'null-safety': `- Runtime crash: accessing undefined throws TypeError\n- Unstable behavior: breaks execution flow`,
-      'async': `- Race conditions: hard to reproduce timing bugs\n- Silent failures: errors swallowed without handling`,
-      'syntax': `- Build failure: code cannot execute\n- CI/CD block: pipelines will reject this commit`,
-      'security': `- Data exposure: unauthorized access possible\n- Compliance risk: security requirements violated`,
-      'performance': `- Resource waste: unnecessary computation\n- Scaling issues: problems compound under load`
+      async: `- Race conditions: hard to reproduce timing bugs\n- Silent failures: errors swallowed without handling`,
+      syntax: `- Build failure: code cannot execute\n- CI/CD block: pipelines will reject this commit`,
+      security: `- Data exposure: unauthorized access possible\n- Compliance risk: security requirements violated`,
+      performance: `- Resource waste: unnecessary computation\n- Scaling issues: problems compound under load`
     }
-    
-    return impacts[pattern] || `- Code quality: can be improved\n- Maintainability: makes future changes harder`
+
+    return (
+      impacts[pattern] ||
+      `- Code quality: can be improved\n- Maintainability: makes future changes harder`
+    )
   }
 
   async deletePendingReview(pullNumber: number) {
@@ -1207,10 +1374,10 @@ ${prompt}
       info(`Skipping duplicate review for commit ${commitId.substring(0, 7)}`)
       return
     }
-    
+
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
-    
+
     const bodyHeader = `${COMMENT_GREETING}
 
 ${statusMsg}
@@ -1264,7 +1431,9 @@ ${PRIX_FOOTER}`
     await this.deletePendingReview(pullNumber)
 
     // ELITE: Sort comments by priority (Critical → Major → Minor → Info)
-    this.reviewCommentsBuffer.sort((a, b) => (a.priority || 3) - (b.priority || 3))
+    this.reviewCommentsBuffer.sort(
+      (a, b) => (a.priority || 3) - (b.priority || 3)
+    )
 
     // Unified Review: All comments are standalone threads to support suggestions
     const pushableComments = this.reviewCommentsBuffer.map(comment =>
@@ -1323,9 +1492,7 @@ ${PRIX_FOOTER}`
         }
 
         commentCounter++
-        info(
-          `Comment ${commentCounter}/${pushableComments.length} posted`
-        )
+        info(`Comment ${commentCounter}/${pushableComments.length} posted`)
       }
     }
   }

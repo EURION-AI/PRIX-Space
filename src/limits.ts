@@ -6,7 +6,7 @@ export class TokenLimits {
 
   constructor(model = 'groq/compound') {
     this.knowledgeCutOff = '2023-12-01'
-    
+
     // Default for modern large context models
     this.maxTokens = 128000
     this.responseTokens = 4000 // Standardized at 4k for safety across all models
@@ -16,7 +16,7 @@ export class TokenLimits {
     } else if (model.includes('groq') || model.includes('llama-3.3')) {
       // Groq 'On Demand' tier has strict TPM limits (e.g. 12k-16k)
       // We must cap the context to avoid 'Request too large' 413 errors
-      this.maxTokens = 12000 
+      this.maxTokens = 12000
       this.responseTokens = 3000 // Leave more room for input
     } else if (model.includes('qwen') || model.includes('llama-4')) {
       this.maxTokens = 128000
@@ -31,10 +31,10 @@ export class TokenLimits {
     ) {
       this.maxTokens = 128000
     }
-    
-    // Provide some margin 
+
+    // Provide some margin
     this.requestTokens = this.maxTokens - this.responseTokens - 500
-    
+
     // Ensure requestTokens is never negative
     if (this.requestTokens < 1000) {
       this.requestTokens = 1000

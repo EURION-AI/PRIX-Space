@@ -34,51 +34,52 @@ export class MetricsAggregator {
     const totalTests = results.length
     const passedTests = results.filter(r => r.passed).length
     const failedTests = totalTests - passedTests
-    
+
     // Calculate accuracy
     const accuracy = totalTests > 0 ? passedTests / totalTests : 0
 
     // Calculate false positives and negatives
-    const falsePositives = results.filter(r => 
-      !r.expected.shouldDetectIssue && r.output.detectedIssues
+    const falsePositives = results.filter(
+      r => !r.expected.shouldDetectIssue && r.output.detectedIssues
     ).length
-    
-    const falseNegatives = results.filter(r => 
-      r.expected.shouldDetectIssue && !r.output.detectedIssues
+
+    const falseNegatives = results.filter(
+      r => r.expected.shouldDetectIssue && !r.output.detectedIssues
     ).length
 
     // Auto-PR metrics
     const autoPRTests = results.filter(r => r.expected.shouldAutoPR)
-    const autoPRCorrect = autoPRTests.filter(r => 
-      r.expected.shouldAutoPR === r.output.autoPRTriggered
+    const autoPRCorrect = autoPRTests.filter(
+      r => r.expected.shouldAutoPR === r.output.autoPRTriggered
     ).length
-    const autoPRPrecision = autoPRTests.length > 0 
-      ? autoPRCorrect / autoPRTests.length 
-      : 0
-    
+    const autoPRPrecision =
+      autoPRTests.length > 0 ? autoPRCorrect / autoPRTests.length : 0
+
     // Calculate recall for auto-PR (of all that should have auto-PR, how many did)
     const autoPRTriggered = results.filter(r => r.output.autoPRTriggered)
-    const autoPRCorrectRecall = autoPRTriggered.filter(r => 
-      r.expected.shouldAutoPR === r.output.autoPRTriggered
+    const autoPRCorrectRecall = autoPRTriggered.filter(
+      r => r.expected.shouldAutoPR === r.output.autoPRTriggered
     ).length
-    const autoPRRecall = autoPRTriggered.length > 0
-      ? autoPRCorrectRecall / autoPRTriggered.length
-      : 0
+    const autoPRRecall =
+      autoPRTriggered.length > 0
+        ? autoPRCorrectRecall / autoPRTriggered.length
+        : 0
 
     // Calculate average execution time
-    const avgExecutionTime = results.length > 0
-      ? results.reduce((sum, r) => sum + r.executionTime, 0) / results.length
-      : 0
+    const avgExecutionTime =
+      results.length > 0
+        ? results.reduce((sum, r) => sum + r.executionTime, 0) / results.length
+        : 0
 
     // Aggregate by category
     const byCategory: Record<string, CategoryMetrics> = {}
     const categories = [...new Set(results.map(r => r.category))]
-    
+
     for (const category of categories) {
       const categoryResults = results.filter(r => r.category === category)
       const catTotal = categoryResults.length
       const catPassed = categoryResults.filter(r => r.passed).length
-      
+
       byCategory[category] = {
         total: catTotal,
         passed: catPassed,
@@ -138,7 +139,7 @@ export class MetricsAggregator {
    */
   detectRegression(currentResults: TestResult[]): RegressionReport {
     const baseline = this.loadBaseline()
-    
+
     if (!baseline) {
       return {
         hasRegression: false,
@@ -160,8 +161,10 @@ export class MetricsAggregator {
     const fixedTests: string[] = []
 
     for (const current of currentResults) {
-      const baselineResult = baseline.results.find(r => r.testName === current.testName)
-      
+      const baselineResult = baseline.results.find(
+        r => r.testName === current.testName
+      )
+
       if (baselineResult) {
         if (baselineResult.passed && !current.passed) {
           newFailures.push(current.testName)
@@ -175,9 +178,11 @@ export class MetricsAggregator {
     const hasRegression = accuracyDelta < -0.05 || newFailures.length > 0
 
     const details: string[] = []
-    
+
     if (accuracyDelta < 0) {
-      details.push(`Accuracy decreased by ${(Math.abs(accuracyDelta) * 100).toFixed(1)}%`)
+      details.push(
+        `Accuracy decreased by ${(Math.abs(accuracyDelta) * 100).toFixed(1)}%`
+      )
     } else if (accuracyDelta > 0) {
       details.push(`Accuracy increased by ${(accuracyDelta * 100).toFixed(1)}%`)
     }
@@ -222,7 +227,7 @@ export class MetricsAggregator {
     }
 
     history.push(entry)
-    
+
     // Keep only last 50 entries
     if (history.length > 50) {
       history = history.slice(-50)
@@ -234,7 +239,10 @@ export class MetricsAggregator {
   /**
    * Generate comprehensive metrics report
    */
-  generateReport(summary: MetricsSummary, regression?: RegressionReport): string {
+  generateReport(
+    summary: MetricsSummary,
+    regression?: RegressionReport
+  ): string {
     const lines = [
       '\n' + '='.repeat(70),
       'PRIX AI Evaluation Metrics Report',
@@ -242,7 +250,9 @@ export class MetricsAggregator {
       '',
       '--- Overall Metrics ---',
       `  Total Tests:    ${summary.totalTests}`,
-      `  Passed:         ${summary.passedTests} (${(summary.accuracy * 100).toFixed(1)}%)`,
+      `  Passed:         ${summary.passedTests} (${(
+        summary.accuracy * 100
+      ).toFixed(1)}%)`,
       `  Failed:         ${summary.failedTests}`,
       '',
       '--- Quality Metrics ---',
@@ -253,24 +263,33 @@ export class MetricsAggregator {
       '--- Performance ---',
       `  Avg Execution Time: ${summary.avgExecutionTime.toFixed(0)}ms per test`,
       '',
-      '--- By Category ---',
+      '--- By Category ---'
     ]
 
     for (const [category, metrics] of Object.entries(summary.byCategory)) {
       lines.push(`  ${category}:`)
-      lines.push(`    Total: ${metrics.total}, Passed: ${metrics.passed}, Failed: ${metrics.failed}`)
+      lines.push(
+        `    Total: ${metrics.total}, Passed: ${metrics.passed}, Failed: ${metrics.failed}`
+      )
       lines.push(`    Accuracy: ${(metrics.accuracy * 100).toFixed(1)}%`)
     }
 
     if (regression) {
       lines.push('')
       lines.push('--- Regression Analysis ---')
-      lines.push(`  Status: ${regression.hasRegression ? '❌ REGRESSION DETECTED' : '✅ No Regression'}`)
-      
+      lines.push(
+        `  Status: ${
+          regression.hasRegression
+            ? '❌ REGRESSION DETECTED'
+            : '✅ No Regression'
+        }`
+      )
+
       if (regression.accuracyDelta !== 0) {
-        const deltaStr = regression.accuracyDelta > 0 
-          ? `+${(regression.accuracyDelta * 100).toFixed(1)}%`
-          : `${(regression.accuracyDelta * 100).toFixed(1)}%`
+        const deltaStr =
+          regression.accuracyDelta > 0
+            ? `+${(regression.accuracyDelta * 100).toFixed(1)}%`
+            : `${(regression.accuracyDelta * 100).toFixed(1)}%`
         lines.push(`  Accuracy Delta: ${deltaStr}`)
       }
 
@@ -299,17 +318,20 @@ export class MetricsAggregator {
   /**
    * Export metrics in various formats
    */
-  exportMetrics(summary: MetricsSummary, format: 'json' | 'csv' | 'markdown'): string {
+  exportMetrics(
+    summary: MetricsSummary,
+    format: 'json' | 'csv' | 'markdown'
+  ): string {
     switch (format) {
       case 'json':
         return JSON.stringify(summary, null, 2)
-      
+
       case 'csv':
         return this.toCSV(summary)
-      
+
       case 'markdown':
         return this.toMarkdown(summary)
-      
+
       default:
         throw new Error(`Unsupported format: ${format}`)
     }
@@ -330,7 +352,9 @@ export class MetricsAggregator {
 
     lines.push('\nCategory,Total,Passed,Failed,Accuracy')
     for (const [category, metrics] of Object.entries(summary.byCategory)) {
-      lines.push(`${category},${metrics.total},${metrics.passed},${metrics.failed},${metrics.accuracy}`)
+      lines.push(
+        `${category},${metrics.total},${metrics.passed},${metrics.failed},${metrics.accuracy}`
+      )
     }
 
     return lines.join('\n')
@@ -345,7 +369,9 @@ export class MetricsAggregator {
       '| Metric | Value |',
       '|--------|-------|',
       `| Total Tests | ${summary.totalTests} |`,
-      `| Passed | ${summary.passedTests} (${(summary.accuracy * 100).toFixed(1)}%) |`,
+      `| Passed | ${summary.passedTests} (${(summary.accuracy * 100).toFixed(
+        1
+      )}%) |`,
       `| Failed | ${summary.failedTests} |`,
       `| False Positives | ${summary.falsePositives} |`,
       `| False Negatives | ${summary.falseNegatives} |`,
@@ -359,7 +385,11 @@ export class MetricsAggregator {
     ]
 
     for (const [category, metrics] of Object.entries(summary.byCategory)) {
-      lines.push(`| ${category} | ${metrics.total} | ${metrics.passed} | ${metrics.failed} | ${(metrics.accuracy * 100).toFixed(1)}% |`)
+      lines.push(
+        `| ${category} | ${metrics.total} | ${metrics.passed} | ${
+          metrics.failed
+        } | ${(metrics.accuracy * 100).toFixed(1)}% |`
+      )
     }
 
     return lines.join('\n')

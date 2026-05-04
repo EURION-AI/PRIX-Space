@@ -5,6 +5,7 @@ Complete testing and evaluation framework for the PRIX AI PR reviewer.
 ## Overview
 
 This system enables:
+
 - **Local PR Simulation** - Test code changes without GitHub
 - **Automated Evaluation** - Validate review accuracy
 - **Metrics Tracking** - Monitor performance over time
@@ -58,26 +59,31 @@ tests/
 ## CLI Commands
 
 ### Run All Tests
+
 ```bash
 npm run test:eval
 ```
 
 ### Run Single Test
+
 ```bash
 npm run test:single -- --test tests/bugs/mutation_bug
 ```
 
 ### Compare with Baseline
+
 ```bash
 npm run test:compare
 ```
 
 ### Save New Baseline
+
 ```bash
 npm run test:baseline
 ```
 
 ### Generate Report
+
 ```bash
 npm run test:report
 # Or with specific format:
@@ -87,6 +93,7 @@ npm run test:report -- --format csv
 ```
 
 ### Fail on Regression
+
 ```bash
 npm run test:eval -- --fail-on-regression
 ```
@@ -94,6 +101,7 @@ npm run test:eval -- --fail-on-regression
 ## Scoring System
 
 Each test is scored on:
+
 - **Detection** - Was the issue correctly detected?
 - **Classification** - Was the issue type correct?
 - **Confidence** - Did confidence match expectation?
@@ -122,6 +130,7 @@ eval-output/
 ## Regression Detection
 
 The system automatically:
+
 1. Compares current results with baseline
 2. Detects accuracy degradation
 3. Identifies new test failures
@@ -131,10 +140,10 @@ The system automatically:
 ## API Usage
 
 ```typescript
-import { TestRunner, Evaluator, MetricsAggregator } from './src/eval'
+import {TestRunner, Evaluator, MetricsAggregator} from './src/eval'
 
 // Run a test
-const runner = new TestRunner({ testsDir: './tests', outputDir: './output' })
+const runner = new TestRunner({testsDir: './tests', outputDir: './output'})
 const testCases = runner.loadTestCases()
 const output = await runner.runTestCase(testCases[0])
 
@@ -143,7 +152,7 @@ const evaluator = new Evaluator()
 const result = evaluator.evaluate(testCases[0], output)
 
 // Aggregate metrics
-const metrics = new MetricsAggregator({ baselinePath: './baseline.json' })
+const metrics = new MetricsAggregator({baselinePath: './baseline.json'})
 const summary = metrics.aggregate([result])
 const regression = metrics.detectRegression([result])
 ```

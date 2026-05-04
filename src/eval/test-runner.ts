@@ -40,10 +40,10 @@ export class TestRunner {
       mockAI: false,
       ...options
     }
-    
+
     // Ensure output directory exists
     if (!fs.existsSync(this.options.outputDir)) {
-      fs.mkdirSync(this.options.outputDir, { recursive: true })
+      fs.mkdirSync(this.options.outputDir, {recursive: true})
     }
   }
 
@@ -52,18 +52,22 @@ export class TestRunner {
    */
   loadTestCases(): TestCase[] {
     const tests: TestCase[] = []
-    const categories = fs.readdirSync(this.options.testsDir)
-      .filter(f => fs.statSync(path.join(this.options.testsDir, f)).isDirectory())
+    const categories = fs
+      .readdirSync(this.options.testsDir)
+      .filter(f =>
+        fs.statSync(path.join(this.options.testsDir, f)).isDirectory()
+      )
 
     for (const category of categories) {
       const categoryPath = path.join(this.options.testsDir, category)
-      const testDirs = fs.readdirSync(categoryPath)
+      const testDirs = fs
+        .readdirSync(categoryPath)
         .filter(f => fs.statSync(path.join(categoryPath, f)).isDirectory())
 
       for (const testDir of testDirs) {
         const testPath = path.join(categoryPath, testDir)
         const expectedPath = path.join(testPath, 'expected.json')
-        
+
         if (!fs.existsSync(expectedPath)) {
           console.warn(`⚠️  Skipping ${testDir}: no expected.json found`)
           continue
@@ -93,13 +97,13 @@ export class TestRunner {
   async runTestCase(testCase: TestCase): Promise<TestOutput> {
     const startTime = Date.now()
     this.currentTest = testCase.name
-    
+
     console.log(`\n🧪 Running test: ${testCase.category}/${testCase.name}`)
 
     try {
       // 1. Load base and head files
       const files = this.loadDiffFiles(testCase)
-      
+
       if (files.length === 0) {
         throw new Error('No files found in base/head directories')
       }
@@ -112,14 +116,14 @@ export class TestRunner {
         number: 1,
         title: `[EVAL] ${testCase.name}`,
         body: 'Test PR for evaluation',
-        base: { ref: testCase.basePath, sha: 'base-sha' },
-        head: { ref: testCase.headPath, sha: 'head-sha' },
+        base: {ref: testCase.basePath, sha: 'base-sha'},
+        head: {ref: testCase.headPath, sha: 'head-sha'},
         files: diffFiles
       }
 
       // 4. Create mock GitHub layer
       const logFile = path.join(this.options.outputDir, `${testCase.name}.log`)
-      const mockLayer = new MockGitHubLayer(mockContext, { logFile })
+      const mockLayer = new MockGitHubLayer(mockContext, {logFile})
       const probotContext = mockLayer.createMockProbotContext()
 
       // 5. Suppress actual GitHub calls
@@ -130,7 +134,7 @@ export class TestRunner {
       const store: PRIXContext = {
         probotContext,
         octokit: mockOctokit,
-        repo: { owner: 'mock-owner', repo: 'mock-repo' },
+        repo: {owner: 'mock-owner', repo: 'mock-repo'},
         workingDir: testCase.headPath
       }
 
@@ -152,25 +156,25 @@ export class TestRunner {
 
         // Create options and prompts - Options constructor takes individual parameters
         const options = new Options(
-          this.options.verbose || false,  // debug
-          false,  // disableReview
-          true,   // disableReleaseNotes
-          '0',    // maxFiles
-          false,  // reviewSimpleChanges
-          false,  // reviewCommentLGTM
-          null,   // pathFilters
-          '',     // systemMessage
-          'groq/compound',  // lightModel
-          'llama-3.3-70b-versatile',  // heavyModel
-          '0.0',  // modelTemperature
-          '3',    // retries
-          '120000',  // timeoutMS
-          '6',    // concurrencyLimit
-          '6',    // githubConcurrencyLimit
-          'https://api.groq.com/openai/v1',  // apiBaseUrl
-          'en-US',  // language
-          false,  // createRemedyPR
-          !this.options.skipAutoPR  // enableAutoPR
+          this.options.verbose || false, // debug
+          false, // disableReview
+          true, // disableReleaseNotes
+          '0', // maxFiles
+          false, // reviewSimpleChanges
+          false, // reviewCommentLGTM
+          null, // pathFilters
+          '', // systemMessage
+          'groq/compound', // lightModel
+          'llama-3.3-70b-versatile', // heavyModel
+          '0.0', // modelTemperature
+          '3', // retries
+          '120000', // timeoutMS
+          '6', // concurrencyLimit
+          '6', // githubConcurrencyLimit
+          'https://api.groq.com/openai/v1', // apiBaseUrl
+          'en-US', // language
+          false, // createRemedyPR
+          !this.options.skipAutoPR // enableAutoPR
         )
 
         const prompts = new Prompts()
@@ -185,9 +189,12 @@ export class TestRunner {
 
           // Calculate changed lines
           const changedLines = diffFiles.reduce((sum, f) => {
-            return sum + f.diff.split('\n').filter(l => 
-              l.startsWith('+') || l.startsWith('-')
-            ).length
+            return (
+              sum +
+              f.diff
+                .split('\n')
+                .filter(l => l.startsWith('+') || l.startsWith('-')).length
+            )
           }, 0)
 
           // Parse suggestions from comments
@@ -211,7 +218,6 @@ export class TestRunner {
       })
 
       return output
-
     } catch (err: any) {
       return {
         detectedIssues: false,
@@ -228,7 +234,9 @@ export class TestRunner {
   /**
    * Load files from base and head directories
    */
-  private loadDiffFiles(testCase: TestCase): Array<{filename: string; base: string; head: string}> {
+  private loadDiffFiles(
+    testCase: TestCase
+  ): Array<{filename: string; base: string; head: string}> {
     const files: Array<{filename: string; base: string; head: string}> = []
 
     if (!fs.existsSync(testCase.headPath)) {
@@ -236,13 +244,13 @@ export class TestRunner {
     }
 
     const headFiles = this.getAllFiles(testCase.headPath)
-    
+
     for (const relPath of headFiles) {
       const headFile = path.join(testCase.headPath, relPath)
       const baseFile = path.join(testCase.basePath, relPath)
 
       const headContent = fs.readFileSync(headFile, 'utf8')
-      const baseContent = fs.existsSync(baseFile) 
+      const baseContent = fs.existsSync(baseFile)
         ? fs.readFileSync(baseFile, 'utf8')
         : ''
 
@@ -280,7 +288,9 @@ export class TestRunner {
   /**
    * Generate unified diffs for files
    */
-  private generateDiffs(files: Array<{filename: string; base: string; head: string}>): DiffFile[] {
+  private generateDiffs(
+    files: Array<{filename: string; base: string; head: string}>
+  ): DiffFile[] {
     return files.map(f => {
       const diff = this.createUnifiedDiff(f.filename, f.base, f.head)
       return {
@@ -295,19 +305,23 @@ export class TestRunner {
   /**
    * Create unified diff format
    */
-  private createUnifiedDiff(filename: string, base: string, head: string): string {
+  private createUnifiedDiff(
+    filename: string,
+    base: string,
+    head: string
+  ): string {
     const baseLines = base.split('\n')
     const headLines = head.split('\n')
 
     let diff = `--- a/${filename}\n+++ b/${filename}\n`
-    
+
     // Simple line-by-line diff (for testing purposes)
     const maxLen = Math.max(baseLines.length, headLines.length)
-    
+
     for (let i = 0; i < maxLen; i++) {
       const baseLine = baseLines[i] || ''
       const headLine = headLines[i] || ''
-      
+
       if (baseLine !== headLine) {
         if (baseLine !== undefined) {
           diff += `-${baseLine}\n`
@@ -331,7 +345,9 @@ export class TestRunner {
 
     for (const comment of comments) {
       // Extract suggestion blocks from comment body
-      const suggestionMatch = comment.body.match(/```suggestion\n([\s\S]*?)\n```/)
+      const suggestionMatch = comment.body.match(
+        /```suggestion\n([\s\S]*?)\n```/
+      )
       if (suggestionMatch) {
         suggestions.push({
           filename: comment.path,
@@ -350,8 +366,11 @@ export class TestRunner {
    */
   private inferIssueType(comments: any[]): any {
     const types = ['security', 'bug', 'performance', 'style']
-    const text = comments.map(c => c.body).join(' ').toLowerCase()
-    
+    const text = comments
+      .map(c => c.body)
+      .join(' ')
+      .toLowerCase()
+
     for (const type of types) {
       if (text.includes(type)) return type
     }
@@ -362,9 +381,13 @@ export class TestRunner {
    * Infer confidence from comments
    */
   private inferConfidence(comments: any[]): any {
-    const text = comments.map(c => c.body).join(' ').toLowerCase()
-    
-    if (text.includes('high confidence') || text.includes('critical')) return 'high'
+    const text = comments
+      .map(c => c.body)
+      .join(' ')
+      .toLowerCase()
+
+    if (text.includes('high confidence') || text.includes('critical'))
+      return 'high'
     if (text.includes('low confidence') || text.includes('minor')) return 'low'
     return 'medium'
   }
@@ -373,15 +396,18 @@ export class TestRunner {
 /**
  * Utility function to run a single test by path
  */
-export async function runTestCase(testPath: string, options?: Partial<TestRunnerOptions>): Promise<TestOutput> {
+export async function runTestCase(
+  testPath: string,
+  options?: Partial<TestRunnerOptions>
+): Promise<TestOutput> {
   const expectedPath = path.join(testPath, 'expected.json')
-  
+
   if (!fs.existsSync(expectedPath)) {
     throw new Error(`No expected.json found at ${testPath}`)
   }
 
   const expected = JSON.parse(fs.readFileSync(expectedPath, 'utf8'))
-  
+
   const testCase: TestCase = {
     name: path.basename(testPath),
     path: testPath,

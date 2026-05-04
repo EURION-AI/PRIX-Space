@@ -67,7 +67,10 @@ export class Evaluator {
     // Confidence check
     let confidenceMatch = true
     if (expected.expectedConfidence && output.confidence) {
-      confidenceMatch = this.matchConfidence(expected.expectedConfidence, output.confidence)
+      confidenceMatch = this.matchConfidence(
+        expected.expectedConfidence,
+        output.confidence
+      )
     }
 
     // Auto-PR check
@@ -76,7 +79,8 @@ export class Evaluator {
     // Suggestion count check (if specific count expected)
     let suggestionCountMatch = true
     if (expected.expectedSuggestions) {
-      suggestionCountMatch = expected.expectedSuggestions.length === output.suggestions.length
+      suggestionCountMatch =
+        expected.expectedSuggestions.length === output.suggestions.length
     }
 
     // Calculate overall score
@@ -87,9 +91,10 @@ export class Evaluator {
       autoPRMatch,
       suggestionCountMatch
     ]
-    
+
     // Weight detection more heavily
-    const overall = detectionMatch && 
+    const overall =
+      detectionMatch &&
       (typeMatch || !this.options.strictIssueType) &&
       (confidenceMatch || !this.options.strictConfidence) &&
       autoPRMatch
@@ -115,35 +120,39 @@ export class Evaluator {
    */
   private matchIssueType(expected: IssueType, actual: IssueType): boolean {
     if (expected === actual) return true
-    
+
     if (!this.options.strictIssueType) {
       // Allow some flexibility in classification
       const securityTypes: IssueType[] = ['security', 'bug']
       const bugTypes: IssueType[] = ['bug', 'mutation']
-      
-      if (securityTypes.includes(expected) && securityTypes.includes(actual)) return true
+
+      if (securityTypes.includes(expected) && securityTypes.includes(actual))
+        return true
       if (bugTypes.includes(expected) && bugTypes.includes(actual)) return true
     }
-    
+
     return false
   }
 
   /**
    * Match confidence levels
    */
-  private matchConfidence(expected: ConfidenceLevel, actual: ConfidenceLevel): boolean {
+  private matchConfidence(
+    expected: ConfidenceLevel,
+    actual: ConfidenceLevel
+  ): boolean {
     if (expected === actual) return true
-    
+
     if (!this.options.strictConfidence) {
       // Allow adjacent confidence levels
       const levels: ConfidenceLevel[] = ['low', 'medium', 'high']
       const expectedIdx = levels.indexOf(expected)
       const actualIdx = levels.indexOf(actual)
-      
+
       // Within 1 level is acceptable
       return Math.abs(expectedIdx - actualIdx) <= 1
     }
-    
+
     return false
   }
 
@@ -179,7 +188,7 @@ export class Evaluator {
       `  Auto-PR: ${result.score.autoPR ? '✅' : '❌'}`,
       '',
       '--- Errors ---',
-      ...(result.output.errors.length > 0 
+      ...(result.output.errors.length > 0
         ? result.output.errors.map(e => `  ❌ ${e}`)
         : ['  None'])
     ]
@@ -190,23 +199,28 @@ export class Evaluator {
   /**
    * Compare two test results for regression detection
    */
-  compareResults(baseline: TestResult, current: TestResult): {regressed: boolean; changes: string[]} {
+  compareResults(
+    baseline: TestResult,
+    current: TestResult
+  ): {regressed: boolean; changes: string[]} {
     const changes: string[] = []
-    
+
     if (baseline.passed && !current.passed) {
       changes.push(`Test ${current.testName} started failing`)
     }
-    
+
     if (!baseline.passed && current.passed) {
       changes.push(`Test ${current.testName} now passing (improvement)`)
     }
-    
+
     if (baseline.score.overall && !current.score.overall) {
       changes.push(`Overall score degraded for ${current.testName}`)
     }
 
     return {
-      regressed: changes.some(c => c.includes('failing') || c.includes('degraded')),
+      regressed: changes.some(
+        c => c.includes('failing') || c.includes('degraded')
+      ),
       changes
     }
   }
@@ -216,8 +230,8 @@ export class Evaluator {
  * Utility function for quick evaluation
  */
 export function evaluate(
-  output: TestOutput, 
-  expected: ExpectedResult, 
+  output: TestOutput,
+  expected: ExpectedResult,
   options?: EvaluationOptions
 ): TestScore {
   const evaluator = new Evaluator(options)

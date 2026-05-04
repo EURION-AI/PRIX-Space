@@ -21,7 +21,7 @@ export class MockGitHubLayer {
   private context: MockPRContext
   private logFile: string | null = null
 
-  constructor(context: MockPRContext, options?: { logFile?: string }) {
+  constructor(context: MockPRContext, options?: {logFile?: string}) {
     this.context = context
     if (options?.logFile) {
       this.logFile = options.logFile
@@ -44,7 +44,7 @@ export class MockGitHubLayer {
             severity: 'info'
           })
           self.log(`💬 Comment created on ${params.path}:${params.line}`)
-          return { data: { id: Date.now(), ...params } }
+          return {data: {id: Date.now(), ...params}}
         }
       },
       pulls: {
@@ -57,16 +57,16 @@ export class MockGitHubLayer {
           }
           self.createdPRs.push(pr)
           self.log(`🔀 PR created: ${pr.title} (draft: ${params.draft})`)
-          return { data: pr }
+          return {data: pr}
         },
         update: async (params: any) => {
           self.recordCall('PATCH', 'pulls.update', params)
           self.log(`📝 PR #${params.pull_number} updated`)
-          return { data: { ...params } }
+          return {data: {...params}}
         },
         list: async (params: any) => {
           self.recordCall('GET', 'pulls.list', params)
-          return { data: self.createdPRs.filter(pr => pr.state === params.state) }
+          return {data: self.createdPRs.filter(pr => pr.state === params.state)}
         }
       },
       repos: {
@@ -87,7 +87,7 @@ export class MockGitHubLayer {
           } catch (e) {
             // File not found, return empty
           }
-          return { data: null }
+          return {data: null}
         }
       },
       rest: {
@@ -124,7 +124,7 @@ export class MockGitHubLayer {
       payload: {
         pull_request: this.context,
         repository: {
-          owner: { login: 'mock-owner' },
+          owner: {login: 'mock-owner'},
           name: 'mock-repo'
         }
       },
@@ -148,7 +148,7 @@ export class MockGitHubLayer {
     const timestamp = new Date().toISOString()
     const logLine = `[${timestamp}] ${message}`
     console.log(logLine)
-    
+
     if (this.logFile) {
       fs.appendFileSync(this.logFile, logLine + '\n')
     }
@@ -183,7 +183,9 @@ export class MockGitHubLayer {
       ...this.calls.map(c => `  ${c.method} ${c.endpoint}`),
       '',
       'Comments:',
-      ...this.comments.map(c => `  ${c.path}:${c.line} - ${c.body.substring(0, 50)}...`),
+      ...this.comments.map(
+        c => `  ${c.path}:${c.line} - ${c.body.substring(0, 50)}...`
+      ),
       '',
       'Created PRs:',
       ...this.createdPRs.map(pr => `  #${pr.number}: ${pr.title}`)

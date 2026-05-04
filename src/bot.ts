@@ -40,25 +40,30 @@ class TokenThrottler {
     await this.mutex.runExclusive(async () => {
       const now = Date.now()
       this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
-      
+
       const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
-      
+
       if (currentTokens + estimatedTokens > this.LIMIT) {
         // Calculate wait time based on oldest entry
-        const oldestTimestamp = this.usage.length > 0 ? this.usage[0].timestamp : now
+        const oldestTimestamp =
+          this.usage.length > 0 ? this.usage[0].timestamp : now
         const waitTime = this.WINDOW_MS - (now - oldestTimestamp) + 1000
-        info(`TPM Limit approaching (${currentTokens}/${this.LIMIT} tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`)
-        
+        info(
+          `TPM Limit approaching (${currentTokens}/${
+            this.LIMIT
+          } tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`
+        )
+
         // Release mutex while sleeping, then re-acquire
         this.mutex.release()
         await sleep(Math.max(waitTime, 1000))
-        
+
         // Recursive call to re-check limits after sleep
         // No need to re-acquire as recursive call will acquire its own lock
         await this.throttle(estimatedTokens)
         return
       }
-      
+
       this.usage.push({timestamp: Date.now(), tokens: estimatedTokens})
     })
   }
@@ -75,16 +80,18 @@ export class Bot {
     this.options = options
     this.aiOptions = aiOptions
     this.currentModel = aiOptions.model
-    
+
     // Setup fallback chain based on tier
     if (Options.HEAVY_MODELS.includes(this.currentModel)) {
       this.fallbackModels = [...Options.HEAVY_MODELS]
     } else {
       this.fallbackModels = [...Options.LIGHT_MODELS]
     }
-    
+
     // Remove current model from fallbacks to avoid immediate repeat
-    this.fallbackModels = this.fallbackModels.filter(m => m !== this.currentModel)
+    this.fallbackModels = this.fallbackModels.filter(
+      m => m !== this.currentModel
+    )
 
     this.initClient()
   }
@@ -161,16 +168,22 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
               return await this.api!.sendMessage(message, opts)
             } catch (e: any) {
               // 429 Rate Limit or 413 Payload Too Large Detected
-              if ((e?.status === 429 || e?.status === 413) && this.fallbackModels.length > 0) {
+              if (
+                (e?.status === 429 || e?.status === 413) &&
+                this.fallbackModels.length > 0
+              ) {
                 const nextModel = this.fallbackModels.shift()
                 if (nextModel) {
-                  const errorType = e?.status === 429 ? 'Rate limit' : 'Payload size'
-                  warning(`${errorType} hit for ${this.currentModel}. Switching to fallback: ${nextModel}`)
+                  const errorType =
+                    e?.status === 429 ? 'Rate limit' : 'Payload size'
+                  warning(
+                    `${errorType} hit for ${this.currentModel}. Switching to fallback: ${nextModel}`
+                  )
                   this.currentModel = nextModel
                   this.initClient() // Re-initialize with new model
                   // A5 Fix: clear conversation chain — new client has no message history
                   delete opts.parentMessageId
-                  throw e 
+                  throw e
                 }
               }
               throw e
@@ -178,8 +191,10 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
           },
           {
             retries: this.options.retries,
-            onFailedAttempt: (error) => {
-                info(`Attempt ${error.attemptNumber} failed. ${error.retriesLeft} retries left.`)
+            onFailedAttempt: error => {
+              info(
+                `Attempt ${error.attemptNumber} failed. ${error.retriesLeft} retries left.`
+              )
             }
           }
         )
@@ -188,18 +203,18 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
           info(`AI Error: ${e.message} (Last model used: ${this.currentModel})`)
         }
       }
-      
+
       const end = Date.now()
       info(`AI response time: ${end - start} ms`)
     } else {
       setFailed('AI client is not initialized')
     }
-    
+
     let responseText = ''
     if (response != null) {
       responseText = response.text
     }
-    
+
     const newIds: Ids = {
       parentMessageId: response?.id,
       conversationId: response?.conversationId

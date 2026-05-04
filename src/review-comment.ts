@@ -1,4 +1,3 @@
-
 // Removed @actions imports for Probot migration
 let info = console.log
 let warning = console.warn
@@ -209,25 +208,31 @@ export const run = async (
   // Setup logger shim
   info = (msg: string) => probotContext.log.info(msg)
   warning = (msg: string) => probotContext.log.warn(msg)
-  
+
   // context and repo are now handled via Proxy + AsyncLocalStorage
   setCommenterContext(probotContext)
-  
+
   // Setup octokit shim
   setOctokit(probotContext.octokit)
-  
+
   // Initialize heavy bot (used for comments)
-  const heavyAIOptions = new AIOptions(options.heavyModel, options.heavyTokenLimits)
+  const heavyAIOptions = new AIOptions(
+    options.heavyModel,
+    options.heavyTokenLimits
+  )
   const heavyBot = new Bot(options, heavyAIOptions)
-  
-  probotContext.log.info(`PRIX Chat starting for Comment in PR #${probotContext.payload.pull_request.number}`)
-  
+
+  probotContext.log.info(
+    `PRIX Chat starting for Comment in PR #${probotContext.payload.pull_request.number}`
+  )
+
   try {
     await handleReviewComment(heavyBot, options, prompts)
-    probotContext.log.info(`PRIX Chat completed for PR #${probotContext.payload.pull_request.number}`)
+    probotContext.log.info(
+      `PRIX Chat completed for PR #${probotContext.payload.pull_request.number}`
+    )
   } catch (err: any) {
     probotContext.log.error(`PRIX Chat failed: ${err.message}`)
     throw err
   }
 }
-

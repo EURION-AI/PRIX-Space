@@ -28,7 +28,7 @@ const HISTORY_PATH = path.join(DEFAULT_OUTPUT_DIR, 'metrics_history.json')
 
 function parseArgs(): CLIOptions {
   const args = process.argv.slice(2)
-  
+
   const options: CLIOptions = {
     command: 'eval',
     testsDir: DEFAULT_TESTS_DIR,
@@ -40,7 +40,7 @@ function parseArgs(): CLIOptions {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
-    
+
     switch (arg) {
       case 'eval':
       case 'single':
@@ -127,7 +127,7 @@ async function runAllTests(options: CLIOptions): Promise<void> {
   })
 
   const testCases = runner.loadTestCases()
-  
+
   if (testCases.length === 0) {
     console.error('❌ No test cases found!')
     process.exit(1)
@@ -161,8 +161,8 @@ async function runAllTests(options: CLIOptions): Promise<void> {
 
   // Save results
   const resultsPath = path.join(options.outputDir, 'last_results.json')
-  fs.writeFileSync(resultsPath, JSON.stringify({ results, summary }, null, 2))
-  
+  fs.writeFileSync(resultsPath, JSON.stringify({results, summary}, null, 2))
+
   // Append to history
   metrics.appendHistory(results)
 
@@ -192,7 +192,7 @@ async function runSingleTest(options: CLIOptions): Promise<void> {
   }
 
   const fullPath = path.resolve(options.testPath)
-  
+
   if (!fs.existsSync(fullPath)) {
     console.error(`❌ Test path not found: ${fullPath}`)
     process.exit(1)
@@ -209,7 +209,7 @@ async function runSingleTest(options: CLIOptions): Promise<void> {
   const expected = JSON.parse(fs.readFileSync(expectedPath, 'utf8'))
 
   const evaluator = new Evaluator()
-  
+
   const testCase = {
     name: path.basename(fullPath),
     path: fullPath,
@@ -234,13 +234,13 @@ async function runSingleTest(options: CLIOptions): Promise<void> {
 
 async function compareWithBaseline(options: CLIOptions): Promise<void> {
   const resultsPath = path.join(options.outputDir, 'last_results.json')
-  
+
   if (!fs.existsSync(resultsPath)) {
     console.error('❌ No results found. Run tests first.')
     process.exit(1)
   }
 
-  const { results } = JSON.parse(fs.readFileSync(resultsPath, 'utf8'))
+  const {results} = JSON.parse(fs.readFileSync(resultsPath, 'utf8'))
 
   const metrics = new MetricsAggregator({
     baselinePath: path.join(options.outputDir, 'baseline_metrics.json'),
@@ -251,9 +251,13 @@ async function compareWithBaseline(options: CLIOptions): Promise<void> {
 
   console.log('📊 Regression Analysis')
   console.log('='.repeat(50))
-  console.log(`Status: ${regression.hasRegression ? '❌ REGRESSION DETECTED' : '✅ No Regression'}`)
+  console.log(
+    `Status: ${
+      regression.hasRegression ? '❌ REGRESSION DETECTED' : '✅ No Regression'
+    }`
+  )
   console.log(`Accuracy Delta: ${(regression.accuracyDelta * 100).toFixed(2)}%`)
-  
+
   if (regression.newFailures.length > 0) {
     console.log('\nNew Failures:')
     for (const test of regression.newFailures) {
@@ -275,13 +279,13 @@ async function compareWithBaseline(options: CLIOptions): Promise<void> {
 
 async function saveBaseline(options: CLIOptions): Promise<void> {
   const resultsPath = path.join(options.outputDir, 'last_results.json')
-  
+
   if (!fs.existsSync(resultsPath)) {
     console.error('❌ No results found. Run tests first.')
     process.exit(1)
   }
 
-  const { results } = JSON.parse(fs.readFileSync(resultsPath, 'utf8'))
+  const {results} = JSON.parse(fs.readFileSync(resultsPath, 'utf8'))
 
   const metrics = new MetricsAggregator({
     baselinePath: path.join(options.outputDir, 'baseline_metrics.json'),
@@ -294,13 +298,13 @@ async function saveBaseline(options: CLIOptions): Promise<void> {
 
 async function generateReport(options: CLIOptions): Promise<void> {
   const resultsPath = path.join(options.outputDir, 'last_results.json')
-  
+
   if (!fs.existsSync(resultsPath)) {
     console.error('❌ No results found. Run tests first.')
     process.exit(1)
   }
 
-  const { summary } = JSON.parse(fs.readFileSync(resultsPath, 'utf8'))
+  const {summary} = JSON.parse(fs.readFileSync(resultsPath, 'utf8'))
 
   const metrics = new MetricsAggregator({
     baselinePath: path.join(options.outputDir, 'baseline_metrics.json'),
