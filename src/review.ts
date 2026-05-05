@@ -1713,6 +1713,26 @@ ${
         verifiedSuggestions.length === 1 ? '' : 's'
       }</summary>
 
+#### 🤖 Master Fix Prompt (Copy & Paste to AI)
+\`\`\`text
+I need you to apply the following ${verifiedSuggestions.length} fixes to the codebase:
+
+${verifiedSuggestions
+  .map(
+    (s, i) => `${i + 1}. In file \`${s.filename}\`, replace lines ${s.startLine}-${s.endLine} with:
+\`\`\`
+${s.suggestion}
+\`\`\`
+`
+  )
+  .join('\n')}
+
+Please apply these changes exactly as shown above.
+\`\`\`
+
+---
+
+#### 🔍 Individual Changes
 ${verifiedSuggestions
   .map(
     (s, i) => `
