@@ -37,7 +37,7 @@ export async function verifyEligibility(
     }
   }
 
-  const {
+  let {
     plan,
     selected_repos,
     prs_reviewed,
