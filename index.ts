@@ -1,4 +1,6 @@
-import {Probot} from 'probot'
+import {Probot, ApplicationFunctionOptions} from 'probot'
+import express from 'express'
+
 import {Options} from './src/options'
 import {Prompts} from './src/prompts'
 import {run as runAudit} from './src/review'
@@ -12,12 +14,53 @@ import {join} from 'path'
 import {tmpdir} from 'os'
 import {initSentry, Sentry} from './src/monitoring/sentry'
 import {trackEvent, trackError} from './src/analytics/events'
+import {verifyEligibility, logAuditCompletion} from './src/eligibility'
+import {handleMount} from './src/mount'
+
 
 /**
  * PRIX (AI PR Reviewer and Auditor)
  * Probot Service Entry Point
  */
-export default (app: Probot) => {
+export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
+  // 0. Custom HTTP Routes (Mount API)
+  if (getRouter) {
+    const router = getRouter('/api')
+    
+    // Middleware for parsing JSON bodies
+    router.use(express.json())
+    
+    // CORS configuration
+    router.use((req, res, next) => {
+      const origin = req.headers.origin
+      const allowedOrigins = ['https://www.prixai.xyz', 'http://localhost:3000']
+      
+      if (origin && allowedOrigins.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin)
+      }
+      
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+      
+      if (req.method === 'OPTIONS') {
+        res.sendStatus(200)
+        return
+      }
+      next()
+    })
+
+    // Mount Endpoint
+    router.post('/github/mount', async (req, res) => {
+      try {
+        const result = await handleMount(req.body)
+        res.status(result.success ? 200 : 400).json(result)
+      } catch (err: any) {
+        app.log.error(`API Error: ${err.message}`)
+        res.status(500).json({ success: false, error: 'Internal Server Error' })
+      }
+    })
+  }
+
   // Initialize error monitoring
   initSentry()
   
@@ -90,6 +133,34 @@ export default (app: Probot) => {
         action: payload.action 
       })
 
+      // --- ELIGIBILITY GATE ---
+      try {
+        const githubId = payload.repository.owner.id
+        const repoFullName = payload.repository.full_name
+        const isPrivate = payload.repository.private
+
+        const eligibility = await verifyEligibility(githubId, repoFullName, isPrivate)
+
+        if (!eligibility.eligible) {
+          app.log.info(`Skipping audit for ${repoFullName}: ${eligibility.reason}`)
+          trackEvent("AUDIT_SKIPPED", {
+            repo: repoFullName,
+            reason: eligibility.reason,
+            plan: eligibility.plan,
+            prsUsed: eligibility.prsUsed
+          })
+          return // Silent skip
+        }
+        
+        app.log.info(`Eligibility verified for ${repoFullName} (Plan: ${eligibility.plan})`)
+      } catch (eligibilityErr: any) {
+        app.log.error(`Error during eligibility check: ${eligibilityErr.message}`)
+        // Fallback: If DB is down, we might want to fail-open or fail-closed.
+        // Failing-closed (return) is safer for business logic.
+        return 
+      }
+      // --- END ELIGIBILITY GATE ---
+
       try {
         const options = getOptions()
         const prompts = new Prompts()
@@ -123,6 +194,17 @@ export default (app: Probot) => {
                 prNumber, 
                 repo: `${repo.owner}/${repo.repo}` 
               })
+
+              // Log audit completion to Supabase
+              try {
+                const githubId = payload.repository.owner.id
+                const repoFullName = payload.repository.full_name
+                await logAuditCompletion(githubId, repoFullName, prNumber)
+                app.log.info(`Successfully logged audit completion for ${repoFullName} PR #${prNumber}`)
+              } catch (logErr: any) {
+                app.log.error(`Failed to log audit completion: ${logErr.message}`)
+                // Don't throw here, the audit itself was successful
+              }
             } catch (auditErr: any) {
               Sentry?.captureException?.(auditErr, {
                 extra: { prNumber, repo, tempDir }
