@@ -9,7 +9,7 @@ const __dirname = dirname(__filename)
 
 export default tseslint.config(
   {
-    ignores: ['lib/**', 'node_modules/**', 'dist/**', 'coverage/**']
+    ignores: ['lib/**', 'node_modules/**', 'dist/**', 'coverage/**', 'tests/**']
   },
   tseslint.configs.recommended,
   {
