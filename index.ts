@@ -1,5 +1,6 @@
 import {Probot, ApplicationFunctionOptions} from 'probot'
-import express from 'express'
+import * as express from 'express'
+import {json, Request, Response, NextFunction} from 'express'
 
 import {Options} from './src/options'
 import {Prompts} from './src/prompts'
@@ -17,31 +18,33 @@ import {trackEvent, trackError} from './src/analytics/events'
 import {verifyEligibility, logAuditCompletion} from './src/eligibility'
 import {handleMount} from './src/mount'
 
-
 /**
  * PRIX (AI PR Reviewer and Auditor)
  * Probot Service Entry Point
  */
-export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
+export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   // 0. Custom HTTP Routes (Mount API)
   if (getRouter) {
     const router = getRouter('/api')
-    
+
     // Middleware for parsing JSON bodies
-    router.use(express.json())
-    
+    router.use(json())
+
     // CORS configuration
-    router.use((req, res, next) => {
+    router.use((req: any, res: any, next: any) => {
       const origin = req.headers.origin
       const allowedOrigins = ['https://www.prixai.xyz', 'http://localhost:3000']
-      
+
       if (origin && allowedOrigins.includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin)
       }
-      
+
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
-      
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization'
+      )
+
       if (req.method === 'OPTIONS') {
         res.sendStatus(200)
         return
@@ -50,22 +53,22 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
     })
 
     // Mount Endpoint
-    router.post('/github/mount', async (req, res) => {
+    router.post('/github/mount', async (req: any, res: any) => {
       try {
         const result = await handleMount(req.body)
         res.status(result.success ? 200 : 400).json(result)
       } catch (err: any) {
         app.log.error(`API Error: ${err.message}`)
-        res.status(500).json({ success: false, error: 'Internal Server Error' })
+        res.status(500).json({success: false, error: 'Internal Server Error'})
       }
     })
   }
 
   // Initialize error monitoring
   initSentry()
-  
+
   app.log.info('PRIX Service Started')
-  trackEvent("SERVICE_STARTED", { version: process.env.npm_package_version })
+  trackEvent('SERVICE_STARTED', {version: process.env.npm_package_version})
 
   // SECURITY: Webhook secret verification is handled automatically by Probot
   // Probot rejects requests with invalid/missing signatures when WEBHOOK_SECRET is set
@@ -122,15 +125,15 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
       const {payload} = context
       const prNumber = payload.pull_request.number
       const repo = context.repo()
-      
+
       app.log.info(
         `Received ${context.name}.${payload.action} for PR #${prNumber}`
       )
-      
-      trackEvent("PR_REVIEW_STARTED", { 
-        prNumber, 
+
+      trackEvent('PR_REVIEW_STARTED', {
+        prNumber,
         repo: `${repo.owner}/${repo.repo}`,
-        action: payload.action 
+        action: payload.action
       })
 
       // --- ELIGIBILITY GATE ---
@@ -139,11 +142,17 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
         const repoFullName = payload.repository.full_name
         const isPrivate = payload.repository.private
 
-        const eligibility = await verifyEligibility(githubId, repoFullName, isPrivate)
+        const eligibility = await verifyEligibility(
+          githubId,
+          repoFullName,
+          isPrivate
+        )
 
         if (!eligibility.eligible) {
-          app.log.info(`Skipping audit for ${repoFullName}: ${eligibility.reason}`)
-          trackEvent("AUDIT_SKIPPED", {
+          app.log.info(
+            `Skipping audit for ${repoFullName}: ${eligibility.reason}`
+          )
+          trackEvent('AUDIT_SKIPPED', {
             repo: repoFullName,
             reason: eligibility.reason,
             plan: eligibility.plan,
@@ -151,13 +160,17 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
           })
           return // Silent skip
         }
-        
-        app.log.info(`Eligibility verified for ${repoFullName} (Plan: ${eligibility.plan})`)
+
+        app.log.info(
+          `Eligibility verified for ${repoFullName} (Plan: ${eligibility.plan})`
+        )
       } catch (eligibilityErr: any) {
-        app.log.error(`Error during eligibility check: ${eligibilityErr.message}`)
+        app.log.error(
+          `Error during eligibility check: ${eligibilityErr.message}`
+        )
         // Fallback: If DB is down, we might want to fail-open or fail-closed.
         // Failing-closed (return) is safer for business logic.
-        return 
+        return
       }
       // --- END ELIGIBILITY GATE ---
 
@@ -189,10 +202,10 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
 
               // Trigger the main PRIX Audit
               await runAudit(context, options, prompts)
-              
-              trackEvent("PR_REVIEW_COMPLETED", { 
-                prNumber, 
-                repo: `${repo.owner}/${repo.repo}` 
+
+              trackEvent('PR_REVIEW_COMPLETED', {
+                prNumber,
+                repo: `${repo.owner}/${repo.repo}`
               })
 
               // Log audit completion to Supabase
@@ -200,44 +213,49 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
                 const githubId = payload.repository.owner.id
                 const repoFullName = payload.repository.full_name
                 await logAuditCompletion(githubId, repoFullName, prNumber)
-                app.log.info(`Successfully logged audit completion for ${repoFullName} PR #${prNumber}`)
+                app.log.info(
+                  `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
+                )
               } catch (logErr: any) {
-                app.log.error(`Failed to log audit completion: ${logErr.message}`)
+                app.log.error(
+                  `Failed to log audit completion: ${logErr.message}`
+                )
                 // Don't throw here, the audit itself was successful
               }
             } catch (auditErr: any) {
               Sentry?.captureException?.(auditErr, {
-                extra: { prNumber, repo, tempDir }
+                extra: {prNumber, repo, tempDir}
               })
-              trackError(auditErr, { prNumber, repo, flow: "audit" })
+              trackError(auditErr, {prNumber, repo, flow: 'audit'})
               throw auditErr
             } finally {
               // Cleanup temp directory
               try {
                 rmSync(tempDir, {recursive: true, force: true})
               } catch (cleanupErr: any) {
-                app.log.error(`Failed to cleanup ${tempDir}: ${cleanupErr.message}`)
-                console.error("Cleanup failed", { tempDir, error: cleanupErr.message })
+                app.log.error(
+                  `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
+                )
+                console.error('Cleanup failed', {
+                  tempDir,
+                  error: cleanupErr.message
+                })
               }
             }
           }
         )
 
-        app.log.info(
-          `Successfully processed audit for PR #${prNumber}`
-        )
+        app.log.info(`Successfully processed audit for PR #${prNumber}`)
       } catch (err: any) {
-        Sentry?.captureException?.(err, { extra: { prNumber, repo } })
-        trackError(err, { prNumber, repo, flow: "pr_review" })
-        
-        const errorMessage = err.message || "Unknown error"
-        app.log.error(
-          `PR audit failed — PR #${prNumber}: ${errorMessage}`
-        )
-        console.error("PR_REVIEW_FAILED", { 
-          prNumber, 
-          repo, 
-          error: errorMessage 
+        Sentry?.captureException?.(err, {extra: {prNumber, repo}})
+        trackError(err, {prNumber, repo, flow: 'pr_review'})
+
+        const errorMessage = err.message || 'Unknown error'
+        app.log.error(`PR audit failed — PR #${prNumber}: ${errorMessage}`)
+        console.error('PR_REVIEW_FAILED', {
+          prNumber,
+          repo,
+          error: errorMessage
         })
         // Log specific reason without crashing as per requirements
       }
@@ -270,18 +288,18 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
 
           if (pr.merged) {
             recordPROutcome('accepted')
-            trackEvent("AUTO_PR_ACCEPTED", { 
-              prNumber: pr.number, 
-              repo: `${repo.owner}/${repo.repo}` 
+            trackEvent('AUTO_PR_ACCEPTED', {
+              prNumber: pr.number,
+              repo: `${repo.owner}/${repo.repo}`
             })
             app.log.info(
               `📊 Learning: Bot PR #${pr.number} was merged (accepted)`
             )
           } else {
             recordPROutcome('rejected')
-            trackEvent("AUTO_PR_REJECTED", { 
-              prNumber: pr.number, 
-              repo: `${repo.owner}/${repo.repo}` 
+            trackEvent('AUTO_PR_REJECTED', {
+              prNumber: pr.number,
+              repo: `${repo.owner}/${repo.repo}`
             })
             app.log.info(
               `📊 Learning: Bot PR #${pr.number} was closed without merge (rejected)`
@@ -290,9 +308,11 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
         }
       )
     } catch (err: any) {
-      Sentry?.captureException?.(err, { extra: { prNumber: pr.number, repo } })
-      trackError(err, { prNumber: pr.number, repo, flow: "pr_outcome" })
-      app.log.error(`Failed to record PR outcome — PR #${pr.number}: ${err.message}`)
+      Sentry?.captureException?.(err, {extra: {prNumber: pr.number, repo}})
+      trackError(err, {prNumber: pr.number, repo, flow: 'pr_outcome'})
+      app.log.error(
+        `Failed to record PR outcome — PR #${pr.number}: ${err.message}`
+      )
     }
   })
 
@@ -319,9 +339,9 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
         async () => {
           setOctokit(context.octokit)
           recordPROutcome('modified')
-          trackEvent("AUTO_PR_MODIFIED", { 
-            prNumber: pr.number, 
-            repo: `${repo.owner}/${repo.repo}` 
+          trackEvent('AUTO_PR_MODIFIED', {
+            prNumber: pr.number,
+            repo: `${repo.owner}/${repo.repo}`
           })
           app.log.info(
             `📊 Learning: Bot PR #${pr.number} was edited by user (modified)`
@@ -329,9 +349,11 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
         }
       )
     } catch (err: any) {
-      Sentry?.captureException?.(err, { extra: { prNumber: pr.number, repo } })
-      trackError(err, { prNumber: pr.number, repo, flow: "pr_modified" })
-      app.log.error(`Failed to record PR modification — PR #${pr.number}: ${err.message}`)
+      Sentry?.captureException?.(err, {extra: {prNumber: pr.number, repo}})
+      trackError(err, {prNumber: pr.number, repo, flow: 'pr_modified'})
+      app.log.error(
+        `Failed to record PR modification — PR #${pr.number}: ${err.message}`
+      )
     }
   })
 
@@ -346,11 +368,11 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
     app.log.info(
       `Received ${context.name}.${payload.action} for comment ${commentId}`
     )
-    
-    trackEvent("CHAT_REPLY_STARTED", { 
-      commentId, 
-      prNumber, 
-      repo: `${repo.owner}/${repo.repo}` 
+
+    trackEvent('CHAT_REPLY_STARTED', {
+      commentId,
+      prNumber,
+      repo: `${repo.owner}/${repo.repo}`
     })
 
     try {
@@ -370,29 +392,25 @@ export default (app: Probot, { getRouter }: ApplicationFunctionOptions) => {
 
           // Trigger the "Chat with Bot" logic
           await runChat(context, options, prompts)
-          
-          trackEvent("CHAT_REPLY_COMPLETED", { 
-            commentId, 
-            prNumber, 
-            repo: `${repo.owner}/${repo.repo}` 
+
+          trackEvent('CHAT_REPLY_COMPLETED', {
+            commentId,
+            prNumber,
+            repo: `${repo.owner}/${repo.repo}`
           })
         }
       )
 
-      app.log.info(
-        `Successfully processed chat reply for comment ${commentId}`
-      )
+      app.log.info(`Successfully processed chat reply for comment ${commentId}`)
     } catch (err: any) {
-      Sentry?.captureException?.(err, { extra: { commentId, prNumber, repo } })
-      trackError(err, { commentId, prNumber, repo, flow: "chat_reply" })
-      app.log.error(
-        `Chat reply failed — comment ${commentId}: ${err.message}`
-      )
-      console.error("CHAT_REPLY_FAILED", { 
-        commentId, 
-        prNumber, 
-        repo, 
-        error: err.message 
+      Sentry?.captureException?.(err, {extra: {commentId, prNumber, repo}})
+      trackError(err, {commentId, prNumber, repo, flow: 'chat_reply'})
+      app.log.error(`Chat reply failed — comment ${commentId}: ${err.message}`)
+      console.error('CHAT_REPLY_FAILED', {
+        commentId,
+        prNumber,
+        repo,
+        error: err.message
       })
     }
   })

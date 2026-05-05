@@ -19,7 +19,6 @@ import {getTokenCount} from './tokenizer'
 
 import {als} from './context'
 
-// eslint-disable-next-line camelcase
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
     return (als.getStore()?.probotContext as any)[prop]

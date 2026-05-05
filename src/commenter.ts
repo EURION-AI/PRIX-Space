@@ -1,13 +1,12 @@
 // Removed @actions imports for Probot migration
-let info = console.log
-let warning = console.warn
+const info = console.log
+const warning = console.warn
 const getInput = (name: string) => process.env[name.toUpperCase()] || ''
 
 import {octokit} from './octokit'
 
 import {als} from './context'
 
-// eslint-disable-next-line camelcase
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
     return (als.getStore()?.probotContext as any)[prop]
@@ -235,7 +234,7 @@ ${tag}`
       const pr = await octokit.pulls.get({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         pull_number: pullNumber
       })
       let body = ''
@@ -253,7 +252,7 @@ ${tag}`
       await octokit.pulls.update({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         pull_number: pullNumber,
         body: newDescription
       })
@@ -637,7 +636,7 @@ ${COMMENT_TAG}`
    */
   private formatDiffView(remedy: string, type: string): string {
     // Clean the remedy
-    let cleanFix = remedy
+    const cleanFix = remedy
       .replace(/\\ No newline at end of file/g, '')
       .replace(/\bded\b/g, '')
       .replace(/\n{3,}/g, '\n\n')
@@ -926,7 +925,7 @@ ${status.map(s => `- ${s}`).join('\n')}`
     endLine?: number
   ): string {
     // Clean the remedy
-    let cleanFix = remedy
+    const cleanFix = remedy
       .replace(/\\ No newline at end of file/g, '')
       .replace(/\bded\b/g, '')
       .replace(/\n{3,}/g, '\n\n')
@@ -1150,7 +1149,7 @@ ${prompt}
     const fileName = path.split('/').pop() || path
 
     // Clean weak language
-    let cleaned = description
+    const cleaned = description
       .replace(/may\s+/gi, '')
       .replace(/might\s+/gi, '')
       .replace(/could\s+/gi, '')
@@ -1340,7 +1339,7 @@ ${prompt}
       const reviews = await octokit.pulls.listReviews({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         pull_number: pullNumber
       })
 
@@ -1356,9 +1355,9 @@ ${prompt}
           await octokit.pulls.deletePendingReview({
             owner: repo.owner,
             repo: repo.repo,
-            // eslint-disable-next-line camelcase
+
             pull_number: pullNumber,
-            // eslint-disable-next-line camelcase
+
             review_id: pendingReview.id
           })
         } catch (e) {
@@ -1393,9 +1392,9 @@ ${PRIX_FOOTER}`
         await octokit.pulls.createReview({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           pull_number: pullNumber,
-          // eslint-disable-next-line camelcase
+
           commit_id: commitId,
           event: 'COMMENT',
           body: bodyHeader
@@ -1420,7 +1419,7 @@ ${PRIX_FOOTER}`
             await octokit.pulls.deleteReviewComment({
               owner: repo.owner,
               repo: repo.repo,
-              // eslint-disable-next-line camelcase
+
               comment_id: c.id
             })
           } catch (e) {
@@ -1446,9 +1445,9 @@ ${PRIX_FOOTER}`
       const review = await octokit.pulls.createReview({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         pull_number: pullNumber,
-        // eslint-disable-next-line camelcase
+
         commit_id: commitId,
         comments: pushableComments.map(comment => comment)
       })
@@ -1460,9 +1459,9 @@ ${PRIX_FOOTER}`
       await octokit.pulls.submitReview({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         pull_number: pullNumber,
-        // eslint-disable-next-line camelcase
+
         review_id: review.data.id,
         event: 'COMMENT',
         body: bodyHeader
@@ -1480,9 +1479,9 @@ ${PRIX_FOOTER}`
         const commentData: any = {
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           pull_number: pullNumber,
-          // eslint-disable-next-line camelcase
+
           commit_id: commitId,
           ...comment
         }
@@ -1507,9 +1506,8 @@ ${PRIX_FOOTER}`
     }
 
     if (comment.startLine !== comment.endLine) {
-      // eslint-disable-next-line camelcase
       commentData.start_line = comment.startLine
-      // eslint-disable-next-line camelcase
+
       commentData.start_side = 'RIGHT'
     }
 
@@ -1533,10 +1531,10 @@ ${COMMENT_REPLY_TAG}`
       await octokit.pulls.createReplyForReviewComment({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         pull_number: pullNumber,
         body: reply,
-        // eslint-disable-next-line camelcase
+
         comment_id: topLevelComment.id
       })
     } catch (error) {
@@ -1545,10 +1543,10 @@ ${COMMENT_REPLY_TAG}`
         await octokit.pulls.createReplyForReviewComment({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           pull_number: pullNumber,
           body: `Could not post the reply to the top-level comment due to the following error: ${error}`,
-          // eslint-disable-next-line camelcase
+
           comment_id: topLevelComment.id
         })
       } catch (e) {
@@ -1565,7 +1563,7 @@ ${COMMENT_REPLY_TAG}`
         await octokit.pulls.updateReviewComment({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           comment_id: topLevelComment.id,
           body: newBody
         })
@@ -1716,10 +1714,10 @@ ${chain}
         const {data: comments} = await octokit.pulls.listReviewComments({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           pull_number: target,
           page,
-          // eslint-disable-next-line camelcase
+
           per_page: 100
         })
         allComments.push(...comments)
@@ -1743,7 +1741,7 @@ ${chain}
       const response = await octokit.issues.createComment({
         owner: repo.owner,
         repo: repo.repo,
-        // eslint-disable-next-line camelcase
+
         issue_number: target,
         body
       })
@@ -1765,7 +1763,7 @@ ${chain}
         await octokit.issues.updateComment({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           comment_id: cmt.id,
           body
         })
@@ -1807,10 +1805,10 @@ ${chain}
         const {data: comments} = await octokit.issues.listComments({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           issue_number: target,
           page,
-          // eslint-disable-next-line camelcase
+
           per_page: 100
         })
         allComments.push(...comments)
@@ -1893,9 +1891,9 @@ ${chain}
         commits = await octokit.pulls.listCommits({
           owner: repo.owner,
           repo: repo.repo,
-          // eslint-disable-next-line camelcase
+
           pull_number: context.payload.pull_request.number,
-          // eslint-disable-next-line camelcase
+
           per_page: 100,
           page
         })

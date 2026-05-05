@@ -44,9 +44,7 @@ async function createInstallationOctokit(installationId: number): Promise<{
   }
 
   // Sanitize private key (same as index.ts)
-  privateKey = privateKey
-    .replace(/\\n/g, '\n')
-    .replace(/^"(.*)"$/, '$1')
+  privateKey = privateKey.replace(/\\n/g, '\n').replace(/^"(.*)"$/, '$1')
 
   const auth = createAppAuth({
     appId: Number(appId),
@@ -66,7 +64,9 @@ async function createInstallationOctokit(installationId: number): Promise<{
   return {
     octokit,
     token: installationAuth.token,
-    expiresAt: (installationAuth as any).expiresAt || new Date(Date.now() + 3600000).toISOString()
+    expiresAt:
+      (installationAuth as any).expiresAt ||
+      new Date(Date.now() + 3600000).toISOString()
   }
 }
 
@@ -82,13 +82,10 @@ async function listInstallationRepos(
   const perPage = 100
 
   while (true) {
-    const response = await octokit.request(
-      'GET /installation/repositories',
-      {
-        per_page: perPage,
-        page
-      }
-    )
+    const response = await octokit.request('GET /installation/repositories', {
+      per_page: perPage,
+      page
+    })
 
     const fetchedRepos = response.data.repositories || []
     for (const repo of fetchedRepos) {
@@ -135,9 +132,7 @@ async function syncUserInstallation(
 /**
  * Main mount handler — called by the Express route.
  */
-export async function handleMount(
-  body: MountRequest
-): Promise<MountResponse> {
+export async function handleMount(body: MountRequest): Promise<MountResponse> {
   const {installationId, githubId} = body
 
   // 1. Validate
@@ -162,8 +157,7 @@ export async function handleMount(
     console.log(
       `[MOUNT] Generating installation token for installation=${installationId}, user=${githubId}`
     )
-    const {octokit, expiresAt} =
-      await createInstallationOctokit(installationId)
+    const {octokit, expiresAt} = await createInstallationOctokit(installationId)
 
     // 3. List accessible repos
     const repos = await listInstallationRepos(octokit)

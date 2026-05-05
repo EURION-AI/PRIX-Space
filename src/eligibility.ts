@@ -1,4 +1,4 @@
-import { db } from './supabase'
+import {db} from './supabase'
 
 export interface EligibilityResult {
   eligible: boolean
@@ -11,7 +11,7 @@ export interface EligibilityResult {
 /**
  * Verifies if a repository audit should proceed based on user plan and selection.
  * Implements "on-the-fly" monthly PR count reset.
- * 
+ *
  * @param githubId The GitHub ID of the repository owner
  * @param repoFullName Full name of the repository (e.g. "owner/repo")
  * @param isPrivate Whether the repository is private
@@ -37,7 +37,7 @@ export async function verifyEligibility(
     }
   }
 
-  let {
+  const {
     plan,
     selected_repos,
     prs_reviewed,
@@ -52,7 +52,9 @@ export async function verifyEligibility(
 
   // 2. On-the-fly monthly reset check
   if (last_reset_month !== currentMonth) {
-    console.log(`[ELIGIBILITY] Resetting monthly PR count for user ${githubId} (${last_reset_month} -> ${currentMonth})`)
+    console.log(
+      `[ELIGIBILITY] Resetting monthly PR count for user ${githubId} (${last_reset_month} -> ${currentMonth})`
+    )
     await db.query(
       'UPDATE users SET monthly_prs_reviewed = 0, last_reset_month = $1 WHERE github_id = $2',
       [currentMonth, githubId]
@@ -61,7 +63,8 @@ export async function verifyEligibility(
   }
 
   // 3. Safety Check 1: Repository Selection
-  const isSelected = Array.isArray(selected_repos) && selected_repos.includes(repoFullName)
+  const isSelected =
+    Array.isArray(selected_repos) && selected_repos.includes(repoFullName)
   if (!isSelected) {
     return {
       eligible: false,

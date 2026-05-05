@@ -32,46 +32,45 @@ export class MockGitHubLayer {
    * Create a mock Octokit-like object that captures all API calls
    */
   createMockOctokit(): any {
-    const self = this
     return {
       issues: {
         createComment: async (params: any) => {
-          self.recordCall('POST', 'issues.createComment', params)
-          self.comments.push({
+          this.recordCall('POST', 'issues.createComment', params)
+          this.comments.push({
             path: params.path || 'general',
             line: params.line || 0,
             body: params.body,
             severity: 'info'
           })
-          self.log(`💬 Comment created on ${params.path}:${params.line}`)
+          this.log(`💬 Comment created on ${params.path}:${params.line}`)
           return {data: {id: Date.now(), ...params}}
         }
       },
       pulls: {
         create: async (params: any) => {
-          self.recordCall('POST', 'pulls.create', params)
+          this.recordCall('POST', 'pulls.create', params)
           const pr = {
             number: Date.now(),
             html_url: `https://github.com/mock/repo/pull/${Date.now()}`,
             ...params
           }
-          self.createdPRs.push(pr)
-          self.log(`🔀 PR created: ${pr.title} (draft: ${params.draft})`)
+          this.createdPRs.push(pr)
+          this.log(`🔀 PR created: ${pr.title} (draft: ${params.draft})`)
           return {data: pr}
         },
         update: async (params: any) => {
-          self.recordCall('PATCH', 'pulls.update', params)
-          self.log(`📝 PR #${params.pull_number} updated`)
+          this.recordCall('PATCH', 'pulls.update', params)
+          this.log(`📝 PR #${params.pull_number} updated`)
           return {data: {...params}}
         },
         list: async (params: any) => {
-          self.recordCall('GET', 'pulls.list', params)
-          return {data: self.createdPRs.filter(pr => pr.state === params.state)}
+          this.recordCall('GET', 'pulls.list', params)
+          return {data: this.createdPRs.filter(pr => pr.state === params.state)}
         }
       },
       repos: {
         getContent: async (params: any) => {
-          self.recordCall('GET', 'repos.getContent', params)
+          this.recordCall('GET', 'repos.getContent', params)
           // Return mock content from local files
           try {
             const filePath = path.join(this.context.head.ref, params.path)
@@ -93,7 +92,7 @@ export class MockGitHubLayer {
       rest: {
         pulls: {
           listFiles: async (params: any) => {
-            self.recordCall('GET', 'pulls.listFiles', params)
+            this.recordCall('GET', 'pulls.listFiles', params)
             return {
               data: this.context.files.map(f => ({
                 filename: f.filename,
