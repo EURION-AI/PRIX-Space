@@ -1405,46 +1405,28 @@ const generateImplementationPlanWithPrompt = async (
 // =============================================================================
 
 const parsePlanResponse = (response: string): ImplementationPlan => {
-  // Simple parser - in production this would be more sophisticated
-  const lines = response.split('\n')
-  const plan: ImplementationPlan = {
+  const cleanedMarkdown = response
+    .trim()
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+
+  console.log('RAW_MARKDOWN_PARSED', { length: cleanedMarkdown.length, preview: cleanedMarkdown.substring(0, 300) })
+
+  return {
     complexity: 'Medium',
     estimatedScope: {
       filesAffected: 5,
       effort: 'Medium',
       riskLevel: 'Medium'
     },
-    understanding: response.substring(0, 500),
+    understanding: cleanedMarkdown,
     relevantAreas: [],
     phases: [],
     testingChecklist: [],
-    aiPrompts: []
+    aiPrompts: [],
+    rawMarkdown: cleanedMarkdown
   }
-
-  // Extract relevant areas
-  const relevantMatch = response.match(/Relevant Areas:[\s\S]*?(?=\n\n|\n##|$)/i)
-  if (relevantMatch) {
-    const areaLines = relevantMatch[0].split('\n').filter(l => l.trim().startsWith('-'))
-    plan.relevantAreas = areaLines.map(l => l.replace(/^- /, '').trim())
-  }
-
-  // Extract phases
-  const phaseMatches = response.match(/Phase \d+:?[\s\S]*?(?=Phase \d+:?|$)/gi) || []
-  plan.phases = phaseMatches.map(phase => ({
-    title: phase.substring(0, 50),
-    purpose: 'Implementation phase',
-    tasks: phase.split('\n').filter(l => l.trim().startsWith('-')).map(l => l.replace(/^- /, '').trim()),
-    risks: []
-  }))
-
-  // Extract testing checklist
-  const testMatch = response.match(/Testing:[\s\S]*?(?=\n\n|\n##|$)/i)
-  if (testMatch) {
-    const testLines = testMatch[0].split('\n').filter(l => l.trim().startsWith('-'))
-    plan.testingChecklist = testLines.map(l => l.replace(/^- /, '').trim())
-  }
-
-  return plan
 }
 
 // =============================================================================
