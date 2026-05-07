@@ -214,7 +214,7 @@ export const mapRepositoryStructure = async (
               path: 'package.json',
               ref
             })
-            if (!Array.isArray(file) && file.content) {
+            if (!Array.isArray(file) && file.type === 'file' && file.content) {
               structure.packageJson = JSON.parse(
                 Buffer.from(file.content, 'base64').toString()
               )
@@ -429,7 +429,7 @@ export const retrieveFiles = async (
         ref
       })
 
-      if (Array.isArray(file) || !file.content) {
+      if (Array.isArray(file) || file.type !== 'file' || !file.content) {
         continue
       }
 
@@ -511,7 +511,7 @@ export const expandContext = async (
         ref
       })
 
-      if (!Array.isArray(file) && file.content) {
+      if (!Array.isArray(file) && file.type === 'file' && file.content) {
         const content = Buffer.from(file.content, 'base64').toString()
         expandedFiles.push({
           path: resolvedPath,
