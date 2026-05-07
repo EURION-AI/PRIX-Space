@@ -17,6 +17,9 @@ import {initSentry, Sentry} from './src/monitoring/sentry'
 import {trackEvent, trackError} from './src/analytics/events'
 import {verifyEligibility, logAuditCompletion} from './src/eligibility'
 import {handleMount} from './src/mount'
+import {generatePlan, formatPlanAsComment, type PlanTier} from './src/issue-planner'
+import {Bot} from './src/bot'
+import {AIOptions} from './src/options'
 
 /**
  * PRIX (AI PR Reviewer and Auditor)
@@ -409,6 +412,133 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       console.error('CHAT_REPLY_FAILED', {
         commentId,
         prNumber,
+        repo,
+        error: err.message
+      })
+    }
+  })
+
+  // 5. Event Listener for Issue Planning (!prix plan command)
+  app.on('issue_comment.created', async context => {
+    const {payload} = context
+    const commentBody = payload.comment.body || ''
+    const repo = context.repo()
+    const issueNumber = payload.issue?.number
+
+    // Check if this is a PR comment (not an issue comment)
+    if (payload.issue?.pull_request) {
+      return // Skip PR comments, only handle issue comments
+    }
+
+    // Check for !prix plan command
+    const planCommand = commentBody.match(/!prix\s+plan/i)
+    if (!planCommand) {
+      return
+    }
+
+    app.log.info(
+      `Received !prix plan command for issue #${issueNumber} in ${repo.owner}/${repo.repo}`
+    )
+
+    trackEvent('ISSUE_PLAN_STARTED', {
+      issueNumber,
+      repo: `${repo.owner}/${repo.repo}`
+    })
+
+    try {
+      // Determine user tier (default to 'starter' for now, will be fetched from DB in production)
+      const tier: PlanTier = 'pro' // Default to pro tier for full functionality
+
+      // Create a safe, isolated execution context
+      await als.run(
+        {
+          probotContext: context,
+          octokit: context.octokit,
+          repo: context.repo()
+        },
+        async () => {
+          setOctokit(context.octokit)
+
+          // Post loading comment
+          const loadingComment = await context.octokit.issues.createComment({
+            owner: repo.owner,
+            repo: repo.repo,
+            issue_number: issueNumber,
+            body: '🔄 Generating implementation plan... This may take a moment.'
+          })
+
+          try {
+            // Initialize bot for LLM calls
+            const options = getOptions()
+            const aiOptions = new AIOptions(
+              options.lightModel,
+              options.lightTokenLimits
+            )
+            const bot = new Bot(options, aiOptions)
+
+            // Generate plan
+            const {plan, metrics} = await generatePlan(
+              {
+                tier,
+                owner: repo.owner,
+                repo: repo.repo,
+                ref: context.payload.repository.default_branch,
+                issueNumber,
+                issueTitle: payload.issue.title,
+                issueBody: payload.issue.body || ''
+              },
+              bot
+            )
+
+            // Format plan as comment
+            const planComment = formatPlanAsComment(plan)
+
+            // Update the loading comment with the plan
+            await context.octokit.issues.updateComment({
+              owner: repo.owner,
+              repo: repo.repo,
+              comment_id: loadingComment.data.id,
+              body: planComment
+            })
+
+            // Log metrics
+            console.log('ISSUE_PLAN_METRICS', {
+              issueNumber,
+              repo: `${repo.owner}/${repo.repo}`,
+              ...metrics
+            })
+
+            trackEvent('ISSUE_PLAN_COMPLETED', {
+              issueNumber,
+              repo: `${repo.owner}/${repo.repo}`,
+              tier,
+              filesRetrieved: metrics.filesRetrieved,
+              tokenEstimate: metrics.tokenEstimate,
+              executionDuration: metrics.executionDuration
+            })
+
+            app.log.info(
+              `Successfully generated plan for issue #${issueNumber} (${metrics.executionDuration}ms, ${metrics.filesRetrieved} files, ${metrics.tokenEstimate} tokens)`
+            )
+          } catch (planErr: any) {
+            // Update loading comment with error
+            await context.octokit.issues.updateComment({
+              owner: repo.owner,
+              repo: repo.repo,
+              comment_id: loadingComment.data.id,
+              body: `❌ Failed to generate implementation plan: ${planErr.message}`
+            })
+
+            throw planErr
+          }
+        }
+      )
+    } catch (err: any) {
+      Sentry?.captureException?.(err, {extra: {issueNumber, repo}})
+      trackError(err, {issueNumber, repo, flow: 'issue_plan'})
+      app.log.error(`Issue plan failed — issue #${issueNumber}: ${err.message}`)
+      console.error('ISSUE_PLAN_FAILED', {
+        issueNumber,
         repo,
         error: err.message
       })

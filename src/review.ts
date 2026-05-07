@@ -2,6 +2,12 @@ import {prixExec, quote} from './utils'
 import {Project, SyntaxKind} from 'ts-morph'
 import * as fs from 'fs'
 import * as path from 'path'
+import {
+  classifyFiles,
+  generateConsolidatedRecommendations,
+  logTokenSavings,
+  type FileClassification
+} from './file-filter'
 
 // Escape special regex characters in a string for safe interpolation into regex/shell
 const escapeRegex = (s: string): string =>
@@ -860,10 +866,47 @@ export const codeReview = async (
     return
   }
 
-  // skip files if they are filtered out
+  // =============================================================================
+  // SMART FILE CLASSIFICATION - PRE-LLM FILTERING
+  // =============================================================================
+  // Apply intelligent file classification BEFORE any LLM processing to save tokens
+  const filenames = files.map((f: any) => f.filename)
+  const { classifications, metrics } = classifyFiles(filenames)
+  
+  // Log token savings metrics
+  logTokenSavings(metrics)
+  
+  // Generate lightweight recommendations for skipped files
+  const skippedClassifications = classifications.filter(c => c.skipLLM)
+  const recommendations = generateConsolidatedRecommendations(skippedClassifications)
+  
+  // Post recommendations as comments if any files were skipped
+  if (recommendations.length > 0) {
+    for (const recommendation of recommendations) {
+      await commenter.comment(
+        recommendation,
+        'OPTIMIZATION_RECOMMENDATION',
+        'create'
+      )
+    }
+    info(`Posted ${recommendations.length} lightweight recommendation(s) for skipped files`)
+  }
+
+  // Now apply the existing path filter to the files that passed smart classification
   const filterSelectedFiles = []
   const filterIgnoredFiles = []
-  for (const file of files) {
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i]
+    const classification = classifications[i]
+    
+    // Skip if smart classification marked it for LLM skip
+    if (classification.skipLLM) {
+      info(`Smart filter skipped: ${file.filename} (${classification.category})`)
+      filterIgnoredFiles.push(file)
+      continue
+    }
+    
+    // Apply existing path filter
     if (!options.checkPath(file.filename)) {
       info(`skip for excluded path: ${file.filename}`)
       filterIgnoredFiles.push(file)
