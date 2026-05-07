@@ -190,17 +190,17 @@ $diff
   renderComment(inputs: Inputs): string {
     // SECURITY: Sanitize user inputs before rendering
     const sanitized = inputs.clone()
-    sanitized.title = sanitizeForPrompt(sanitized.title)
-    sanitized.description = sanitizeForPrompt(sanitized.description)
-    sanitized.comment = sanitizeForPrompt(sanitized.comment)
+    sanitized.title = sanitizeForPrompt(sanitized.title || '')
+    sanitized.description = sanitizeForPrompt(sanitized.description || '')
+    sanitized.comment = sanitizeForPrompt(sanitized.comment || '')
     return sanitized.render(this.comment)
   }
 
   renderReviewFileDiff(inputs: Inputs): string {
     // SECURITY: Sanitize user inputs before rendering
     const sanitized = inputs.clone()
-    sanitized.title = sanitizeForPrompt(sanitized.title)
-    sanitized.description = sanitizeForPrompt(sanitized.description)
+    sanitized.title = sanitizeForPrompt(sanitized.title || '')
+    sanitized.description = sanitizeForPrompt(sanitized.description || '')
     return sanitized.render(this.reviewFileDiff)
   }
 

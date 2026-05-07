@@ -128,7 +128,7 @@ export const handleReviewComment = async (
       }
 
       // use file diff if no diff was found in the comment
-      if (inputs.diff.length === 0) {
+      if (!inputs.diff || inputs.diff.length === 0) {
         if (fileDiff.length > 0) {
           inputs.diff = fileDiff
           fileDiff = ''

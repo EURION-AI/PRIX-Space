@@ -14,6 +14,7 @@ export class Inputs {
   suggestion?: string
   error?: string
   staticAnalysis?: string
+  issues?: string
 
   constructor(
     systemMessage?: string,
@@ -30,7 +31,8 @@ export class Inputs {
     comment?: string,
     suggestion?: string,
     error?: string,
-    staticAnalysis?: string
+    staticAnalysis?: string,
+    issues?: string
   ) {
     this.systemMessage = systemMessage
     this.title = title
@@ -47,6 +49,7 @@ export class Inputs {
     this.suggestion = suggestion
     this.error = error
     this.staticAnalysis = staticAnalysis
+    this.issues = issues
   }
 
   clone(): Inputs {
@@ -65,7 +68,8 @@ export class Inputs {
       this.comment,
       this.suggestion,
       this.error,
-      this.staticAnalysis
+      this.staticAnalysis,
+      this.issues
     )
   }
 

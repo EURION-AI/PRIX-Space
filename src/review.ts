@@ -841,7 +841,7 @@ export const codeReview = async (
   }
 
   // if the description contains ignore_keyword, skip
-  if (inputs.description.includes(ignoreKeyword)) {
+  if (inputs.description && inputs.description.includes(ignoreKeyword)) {
     info('Skipped: description contains ignore_keyword')
     return
   }
