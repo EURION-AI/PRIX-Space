@@ -39,6 +39,16 @@ import {
   setCommenterContext,
   startReviewTimer
 } from './commenter'
+import {
+  parseStructuredResponse,
+  renderReviewComment,
+  type ReviewIssue
+} from './schemas'
+import {
+  isDuplicateIssue,
+  registerIssue,
+  clearDedupCache
+} from './dedup'
 import {Inputs} from './inputs'
 import {type Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
@@ -148,10 +158,10 @@ const LEARNING_FILE = 'learning_stats.json'
 
 // Global adaptive weights
 const confidenceWeights: ConfidenceWeights = {
-  parser: 30,
-  llm: 30,
-  remedy: 25,
-  indicators: 15
+  parser: 25,
+  llm: 15,
+  remedy: 40,
+  indicators: 20
 }
 
 /**
@@ -392,13 +402,21 @@ const calculateSemanticConfidence = (
 
 /**
  * Determine if review is eligible for auto-PR based on confidence
+ * CRITICAL FIX: Require AST validation for auto-PR, confidence alone is insufficient
  */
 const isAutoPREligible = (
   confidence: 'high' | 'medium' | 'low',
   hasRemedy: boolean,
   astValid: boolean
 ): boolean => {
-  return confidence === 'high' && hasRemedy && astValid
+  // Must have AST validation - non-negotiable
+  if (!astValid) return false
+  
+  // Must have remedy
+  if (!hasRemedy) return false
+  
+  // Must be high confidence (already conservative due to weight changes)
+  return confidence === 'high'
 }
 
 /**
@@ -608,6 +626,8 @@ const clearAllCaches = (): void => {
   failedFixCache.clear()
   // Don't clear response/validation caches - they're cross-PR beneficial
   processedDiffs.clear()
+  clearDedupCache() // Clear dedup cache for new PR
+  cleanupRateLimits() // Clean up expired rate limit records
 }
 
 // =============================================================================
@@ -2039,8 +2059,8 @@ const formatRawResponse = (response: string, maxLines = 10): string => {
 }
 
 /**
- * Parse AI review response into structured reviews
- * TOLERANT: Handles multiple formats, has fallback parsing, tracks confidence
+ * Parse AI review response using STRUCTURED OUTPUTS
+ * Uses JSON schema validation with fallback to legacy regex parsing
  */
 function parseReview(
   response: string,
@@ -2068,23 +2088,91 @@ function parseReview(
     return []
   }
 
-  const reviews: Review[] = []
-  response = sanitizeResponse(response.trim())
+  // Try structured JSON parsing first
+  const structuredResult = parseStructuredResponse(response)
+  
+  if (structuredResult.success && structuredResult.data) {
+    info('Parser: Structured JSON parsing successful')
+    recordParserMetric('strictParse', structuredResult.data.confidence >= 0.8 ? 'high' : 'medium')
+    
+    const reviews: Review[] = []
+    
+    for (const issue of structuredResult.data.issues) {
+      // Map line numbers to patches
+      let startLine = issue.startLine
+      let endLine = issue.endLine
+      let bestPatchStartLine = -1
+      let bestPatchEndLine = -1
+      let maxIntersection = 0
+      let withinPatch = false
 
+      for (const [patchStart, patchEnd] of patches) {
+        const intersectionStart = Math.max(startLine, patchStart)
+        const intersectionEnd = Math.min(endLine, patchEnd)
+        const intersectionLength = Math.max(0, intersectionEnd - intersectionStart + 1)
+
+        if (intersectionLength > maxIntersection) {
+          maxIntersection = intersectionLength
+          bestPatchStartLine = patchStart
+          bestPatchEndLine = patchEnd
+          withinPatch = intersectionLength === endLine - startLine + 1
+        }
+
+        if (withinPatch) break
+      }
+
+      if (!withinPatch && bestPatchStartLine !== -1) {
+        startLine = bestPatchStartLine
+        endLine = bestPatchEndLine
+      } else if (!withinPatch) {
+        info(`Skipping issue outside patch: lines ${startLine}-${endLine}`)
+        continue
+      }
+
+      // Build review from structured issue
+      const review: Review = {
+        startLine,
+        endLine,
+        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix }),
+        confidence: issue.confidence >= 0.8 ? 'high' : issue.confidence >= 0.5 ? 'medium' : 'low'
+      }
+
+      if (issue.fix) {
+        (review as Review & {remedy?: string}).remedy = issue.fix
+      }
+
+      reviews.push(review)
+      info(`Stored structured issue: ${issue.title} (${issue.severity})`)
+    }
+
+    const summary = `Parser: Extracted ${reviews.length} structured review(s)`
+    info(summary)
+    return reviews
+  }
+
+  // Fallback to legacy regex parsing if structured parsing fails
+  info('Parser: Structured parsing failed, falling back to legacy regex')
+  return parseReviewLegacy(response, patches, debug)
+}
+
+/**
+ * Legacy regex-based parsing as fallback
+ */
+function parseReviewLegacy(
+  response: string,
+  patches: Array<[number, number, string]>,
+  debug = false
+): Review[] {
+  const reviews: Review[] = []
   const lines = response.split('\n')
 
-  // TOLERANT REGEX: Allow content after line range
-  // Matches: "22-25:", "22-25: something", "Line 22-25: issue", "Lines 22-25 - issue"
-  const lineNumberRangeRegex =
-    /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
   const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
   const commentSeparator = '---'
 
   let currentStartLine: number | null = null
   let currentEndLine: number | null = null
   let currentComment = ''
-
-  // Track if we used strict or fallback parsing
   let usedStrictParsing = false
 
   function storeReview(confidence: Confidence = 'medium'): void {
@@ -2104,17 +2192,13 @@ function parseReview(
       for (const [startLine, endLine] of patches) {
         const intersectionStart = Math.max(review.startLine, startLine)
         const intersectionEnd = Math.min(review.endLine, endLine)
-        const intersectionLength = Math.max(
-          0,
-          intersectionEnd - intersectionStart + 1
-        )
+        const intersectionLength = Math.max(0, intersectionEnd - intersectionStart + 1)
 
         if (intersectionLength > maxIntersection) {
           maxIntersection = intersectionLength
           bestPatchStartLine = startLine
           bestPatchEndLine = endLine
-          withinPatch =
-            intersectionLength === review.endLine - review.startLine + 1
+          withinPatch = intersectionLength === review.endLine - review.startLine + 1
         }
 
         if (withinPatch) break
@@ -2126,101 +2210,24 @@ function parseReview(
           review.startLine = bestPatchStartLine
           review.endLine = bestPatchEndLine
         } else {
-          // Skip commenting outside patch if no overlap found
-          info(
-            `Skipping review outside patch: lines ${review.startLine}-${review.endLine}`
-          )
-          return // Skip this review, don't add to reviews array
+          info(`Skipping review outside patch: lines ${review.startLine}-${review.endLine}`)
+          return
         }
       }
 
       reviews.push(review)
-
-      info(
-        `Stored comment for line range ${currentStartLine}-${currentEndLine} (confidence: ${confidence}): ${currentComment.trim()}`
-      )
+      info(`Stored legacy comment for line range ${currentStartLine}-${currentEndLine}`)
     }
-  }
-
-  function sanitizeCodeBlock(comment: string, codeBlockLabel: string): string {
-    const codeBlockStart = `\`\`\`${codeBlockLabel}`
-    const codeBlockEnd = '```'
-    const lineNumberRegex = /^ *(\d+): /gm
-
-    let codeBlockStartIndex = comment.indexOf(codeBlockStart)
-
-    while (codeBlockStartIndex !== -1) {
-      const codeBlockEndIndex = comment.indexOf(
-        codeBlockEnd,
-        codeBlockStartIndex + codeBlockStart.length
-      )
-
-      if (codeBlockEndIndex === -1) break
-
-      const codeBlock = comment.substring(
-        codeBlockStartIndex + codeBlockStart.length,
-        codeBlockEndIndex
-      )
-      const sanitizedBlock = codeBlock.replace(lineNumberRegex, '')
-
-      comment =
-        comment.slice(0, codeBlockStartIndex + codeBlockStart.length) +
-        sanitizedBlock +
-        comment.slice(codeBlockEndIndex)
-
-      codeBlockStartIndex = comment.indexOf(
-        codeBlockStart,
-        codeBlockStartIndex +
-          codeBlockStart.length +
-          sanitizedBlock.length +
-          codeBlockEnd.length
-      )
-    }
-
-    return comment
-  }
-
-  function extractRemedy(comment: string): {
-    sanitizedComment: string
-    remedy: string | null
-  } {
-    const remedyStart = '```suggestion'
-    const remedyEnd = '```'
-    const startIndex = comment.indexOf(remedyStart)
-    if (startIndex === -1) return {sanitizedComment: comment, remedy: null}
-
-    const endIndex = comment.indexOf(remedyEnd, startIndex + remedyStart.length)
-    if (endIndex === -1) return {sanitizedComment: comment, remedy: null}
-
-    const remedy = comment
-      .substring(startIndex + remedyStart.length, endIndex)
-      .trim()
-
-    // For unified comments, we KEEP the suggestion in the comment body
-    // but we still return it separately so the autonomous PR flow can use it.
-    return {sanitizedComment: comment, remedy}
-  }
-
-  function sanitizeResponse(comment: string): string {
-    comment = sanitizeCodeBlock(comment, 'suggestion')
-    comment = sanitizeCodeBlock(comment, 'diff')
-    return comment
   }
 
   for (const line of lines) {
-    // Try line range first (e.g., "22-25:")
     let lineNumberRangeMatch = line.match(lineNumberRangeRegex)
 
-    // Fallback: try single line (e.g., "Line 22:")
     if (!lineNumberRangeMatch) {
       const singleLineMatch = line.match(singleLineRegex)
       if (singleLineMatch) {
         const lineNum = parseInt(singleLineMatch[1], 10)
-        lineNumberRangeMatch = [
-          line,
-          lineNum.toString(),
-          lineNum.toString()
-        ] as any
+        lineNumberRangeMatch = [line, lineNum.toString(), lineNum.toString()] as any
       }
     }
 
@@ -2229,12 +2236,8 @@ function parseReview(
       storeReview('high')
       currentStartLine = parseInt(lineNumberRangeMatch[1], 10)
       currentEndLine = parseInt(lineNumberRangeMatch[2], 10)
-      // Capture any text after the line range as part of the comment
       const lineContent = line.substring(lineNumberRangeMatch[0].length).trim()
       currentComment = lineContent ? lineContent + '\n' : ''
-      if (debug) {
-        info(`Found line number range: ${currentStartLine}-${currentEndLine}`)
-      }
       continue
     }
 
@@ -2253,49 +2256,27 @@ function parseReview(
 
   storeReview(usedStrictParsing ? 'high' : 'medium')
 
-  // Track metrics for strict parsing
   if (reviews.length > 0) {
-    recordParserMetric('strictParse', 'high')
+    recordParserMetric('fallbackParse', 'medium')
   }
 
-  // SAFER FALLBACK: Only create review if we have structured content
-  // Don't guess line numbers - attach to first patch if available
+  // Safe fallback for unparsed responses
   if (reviews.length === 0 && response.trim().length > 0) {
-    info('Parser: Strict parsing found no reviews, attempting safe fallback...')
-
-    // SAFER: Only use fallback if response looks like a review (has keywords)
-    const hasReviewIndicators =
-      /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(
-        response
-      )
-
+    const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(response)
+    
     if (hasReviewIndicators && patches.length > 0) {
-      // Attach to first patch - safer than guessing
       const [firstPatchStart, firstPatchEnd] = patches[0]
-
-      info(
-        `Parser: Safe fallback created review at patch lines ${firstPatchStart}-${firstPatchEnd}`
-      )
       reviews.push({
         startLine: firstPatchStart,
         endLine: firstPatchEnd,
         comment: response.trim(),
         confidence: 'medium'
       })
-      recordParserMetric('fallbackParse', 'medium')
+      recordParserMetric('rawFallback', 'low')
     }
   }
 
-  // Extract remedy from each review
-  for (const review of reviews) {
-    const {sanitizedComment, remedy} = extractRemedy(review.comment)
-    review.comment = sanitizedComment
-    if (remedy) {
-      ;(review as Review & {remedy?: string}).remedy = remedy
-    }
-  }
-
-  const summary = `Parser: Extracted ${reviews.length} review(s) - Stats: strict=${dailyStats.strictParse}, fallback=${dailyStats.fallbackParse}, raw=${dailyStats.rawFallback}, LGTM=${dailyStats.lgtm}, empty=${dailyStats.empty}`
+  const summary = `Parser: Legacy fallback extracted ${reviews.length} review(s)`
   info(summary)
   return reviews
 }
@@ -4113,4 +4094,13 @@ const getFileContext = (
   }
 
   return condensed
+}
+  if (lastLine < lines.length - 1 && tokenCount <= maxContextTokens) {
+    condensed += `\n... [lines ${lastLine + 2} to ${lines.length} hidden] ...\n`
+  }
+
+  return condensed
+}
+  return condensed
+}
 }

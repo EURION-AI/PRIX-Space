@@ -4,6 +4,10 @@ const warning = console.warn
 const getInput = (name: string) => process.env[name.toUpperCase()] || ''
 
 import {octokit} from './octokit'
+import {
+  normalizeReviewLanguage,
+  stripMarkdown
+} from './text-normalizer'
 
 import {als} from './context'
 
@@ -335,24 +339,10 @@ ${tag}`
     const functionName = this.extractFunctionName(description, remedy)
     const context = this.extractCodeContext(description, remedy, type)
 
-    // Clean up description
-    let cleanDescription = description
-      .replace(/```[\s\S]*?```/g, '')
-      .replace(/\*\*/g, '')
-      .replace(/confidence\s*:\s*(high|medium|low)/gi, '')
-      .replace(/may cause (unexpected )?issues?/gi, '')
-      .replace(/may cause (unexpected )?behavior/gi, '')
-      .replace(/may cause (unexpected )?problems?/gi, '')
-      .replace(/could lead to/gi, 'leads to')
-      .replace(/might lead to/gi, 'leads to')
-      .replace(/however,?\s*/gi, '')
-      .replace(/in this specific case,?\s*/gi, '')
-      .replace(/please note,?\s*/gi, '')
-      .replace(/it's recommended that\s*/gi, '')
-      .replace(/it is recommended that\s*/gi, '')
-      .replace(/consider\s+/gi, '')
-      .replace(/suggested to\s+/gi, '')
-      .trim()
+    // Clean up description using consolidated normalizer
+    let cleanDescription = normalizeReviewLanguage(description)
+    cleanDescription = stripMarkdown(cleanDescription)
+    cleanDescription = cleanDescription.replace(/confidence\s*:\s*(high|medium|low)/gi, '').trim()
 
     if (!cleanDescription) {
       cleanDescription = description.replace(/```[\s\S]*?```/g, '').trim()
@@ -575,17 +565,7 @@ ${COMMENT_TAG}`
     functionName: string
   ): string {
     // Clean up weak phrases
-    let cleaned = description
-      .replace(/inconsistent indentation/gi, 'incorrect indentation')
-      .replace(/seems to be/gi, 'is')
-      .replace(/appears to be/gi, 'is')
-      .replace(/might be/gi, 'is')
-      .replace(/could be/gi, 'is')
-      .replace(/however,?\s*/gi, '')
-      .replace(/in this specific case,?\s*/gi, '')
-      .replace(/please note,?\s*/gi, '')
-      .replace(/it's recommended that\s*/gi, '')
-      .trim()
+    let cleaned = normalizeReviewLanguage(description)
 
     // Make specific enhancements based on patterns
     const contextPrefix = functionName ? `In \`${functionName}\`, ` : ''
@@ -822,18 +802,7 @@ ${status.map(s => `- ${s}`).join('\n')}`
     context: {variableName?: string; pattern?: string}
   ): string {
     // Clean up weak phrases
-    let cleaned = description
-      .replace(/inconsistent indentation/gi, 'incorrect indentation')
-      .replace(/seems to be/gi, 'is')
-      .replace(/appears to be/gi, 'is')
-      .replace(/might be/gi, 'is')
-      .replace(/could be/gi, 'is')
-      .replace(/however,?\s*/gi, '')
-      .replace(/in this specific case,?\s*/gi, '')
-      .replace(/please note,?\s*/gi, '')
-      .replace(/it's recommended that\s*/gi, '')
-      .replace(/it is recommended that\s*/gi, '')
-      .trim()
+    let cleaned = normalizeReviewLanguage(description)
 
     const fileName = path.split('/').pop() || path
     const funcRef = functionName ? `\`${functionName}\`` : 'this code'
@@ -1148,17 +1117,8 @@ ${prompt}
       : 'this value'
     const fileName = path.split('/').pop() || path
 
-    // Clean weak language
-    const cleaned = description
-      .replace(/may\s+/gi, '')
-      .replace(/might\s+/gi, '')
-      .replace(/could\s+/gi, '')
-      .replace(/seems\s+/gi, '')
-      .replace(/appears\s+/gi, '')
-      .replace(/potentially\s+/gi, '')
-      .replace(/possibly\s+/gi, '')
-      .replace(/probably\s+/gi, '')
-      .trim()
+    // Clean weak language using consolidated normalizer
+    const cleaned = normalizeReviewLanguage(description)
 
     // Pattern-specific descriptions
     if (context.pattern === 'mutation' || /mutat/i.test(cleaned)) {

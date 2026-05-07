@@ -52,7 +52,7 @@ Levels: Critical, Major, Minor, Info
 Types: Security, Bug, Performance
 `
 
-  // New prompt for fix generation (triggered by !prix fix command)
+  // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT
   generateFixes = `Generate code fixes for the following issues.
 
 File: $filename
@@ -68,9 +68,22 @@ $file_content
 
 ## Instructions:
 - Generate fixes for the issues listed above
-- Format each fix as: \`\`\`suggestion [FIXED_CODE] \`\`\`
-- Only include the code block, no explanations
+- Respond with valid JSON only (no markdown, no extra text)
 - Be precise and match the existing code style
+
+## JSON Schema:
+\`\`\`json
+{
+  "fixes": [
+    {
+      "issueId": "issue title or identifier",
+      "code": "fixed code block",
+      "confidence": 0.95,
+      "explanation": "brief explanation"
+    }
+  ]
+}
+\`\`\`
 `
 
   comment = `Reply to this instruction in the context of the PR.
