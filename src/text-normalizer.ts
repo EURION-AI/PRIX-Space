@@ -13,24 +13,12 @@ export function normalizeReviewLanguage(text: string): string {
 
   let normalized = text
 
-  // Remove weak/hedging phrases
+  // Remove only the most problematic weak/hedging phrases
   const weakPhrases = [
     /\bmay cause (?:unexpected )?(?:issues?|problems?|behavior)\b/gi,
-    /\bcould lead to\b/gi,
-    /\bmight lead to\b/gi,
-    /\bhowever,?\s*/gi,
-    /\bin this specific case,?\s*/gi,
     /\bplease note,?\s*/gi,
     /\bit's recommended that\s*/gi,
-    /\bit is recommended that\s*/gi,
-    /\bconsider\s+/gi,
-    /\bsuggested to\s+/gi,
-    /\bappears to be\b/gi,
-    /\bseems to be\b/gi,
-    /\bmight be\b/gi,
-    /\bcould be\b/gi,
-    /\bpossibly\b/gi,
-    /\bperhaps\b/gi
+    /\bit is recommended that\s*/gi
   ]
 
   for (const phrase of weakPhrases) {
@@ -39,7 +27,6 @@ export function normalizeReviewLanguage(text: string): string {
 
   // Standardize terminology
   normalized = normalized.replace(/\binconsistent indentation\b/gi, 'incorrect indentation')
-  normalized = normalized.replace(/\bthis code\b/gi, 'code')
 
   // Remove excessive whitespace
   normalized = normalized.replace(/\s+/g, ' ').trim()
