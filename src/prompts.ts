@@ -48,6 +48,15 @@ $file_content
 - Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"
 - No issues: respond "LGTM"
 
+## CRITICAL QUALITY RULES:
+- ONLY report issues directly caused by the changed code
+- DO NOT mention hypothetical edge cases unless clearly relevant
+- DO NOT suggest speculative performance concerns
+- DO NOT mention integer overflow for Python integers
+- Ignore missing type validation unless the project already enforces strict typing
+- Prefer under-reporting over false positives
+- If unsure, return "LGTM"
+
 Levels: Critical, Major, Minor, Info
 Types: Security, Bug, Performance
 `

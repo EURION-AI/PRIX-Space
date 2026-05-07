@@ -623,12 +623,12 @@ const setCachedValidation = (
 /**
  * Clear all caches (call at start of new PR review)
  */
-const clearAllCaches = (): void => {
+const clearAllCaches = async (): Promise<void> => {
   failedFixCache.clear()
   // Don't clear response/validation caches - they're cross-PR beneficial
   processedDiffs.clear()
-  clearDedupCache() // Clear dedup cache for new PR
-  cleanupRateLimits() // Clean up expired rate limit records
+  await clearDedupCache() // Clear dedup cache for new PR
+  await cleanupRateLimits() // Clean up expired rate limit records
 }
 
 // =============================================================================
@@ -954,27 +954,39 @@ export const codeReview = async (
   // =============================================================================
   // SMART FILE CLASSIFICATION - PRE-LLM FILTERING
   // =============================================================================
-  // Apply intelligent file classification BEFORE any LLM processing to save tokens
-  const filenames = filteredFilesForProcessing.map((f: any) => f.filename)
-  const { classifications, metrics } = classifyFiles(filenames)
-  
-  // Log token savings metrics
-  logTokenSavings(metrics)
-  
-  // Generate lightweight recommendations for skipped files
-  const skippedClassifications = classifications.filter(c => c && c.skipLLM)
-  const recommendations = generateConsolidatedRecommendations(skippedClassifications)
-  
-  // Post recommendations as comments if any files were skipped
-  if (recommendations.length > 0) {
-    for (const recommendation of recommendations) {
-      await commenter.comment(
-        recommendation,
-        'OPTIMIZATION_RECOMMENDATION',
-        'create'
-      )
+  let classifications: any[] = []
+  let classificationsFailed = false
+
+  try {
+    // Apply intelligent file classification BEFORE any LLM processing to save tokens
+    const filenames = filteredFilesForProcessing.map((f: any) => f.filename)
+    const { classifications: cls, metrics } = classifyFiles(filenames)
+
+    classifications = cls
+
+    // Log token savings metrics
+    logTokenSavings(metrics)
+
+    // Generate lightweight recommendations for skipped files
+    const skippedClassifications = classifications.filter(c => c && c.skipLLM)
+    const recommendations = generateConsolidatedRecommendations(skippedClassifications)
+
+    // Post recommendations as comments if any files were skipped
+    if (recommendations.length > 0) {
+      for (const recommendation of recommendations) {
+        await commenter.comment(
+          recommendation,
+          'OPTIMIZATION_RECOMMENDATION',
+          'create'
+        )
+      }
+      info(`Posted ${recommendations.length} lightweight recommendation(s) for skipped files`)
     }
-    info(`Posted ${recommendations.length} lightweight recommendation(s) for skipped files`)
+  } catch (error) {
+    classificationsFailed = true
+    warning('File classification failed, falling back to basic review mode')
+    // Ensure classifications array exists with default values
+    classifications = filteredFilesForProcessing.map(() => ({ skipLLM: false, category: 'unknown' }))
   }
 
   // Now apply the existing path filter to the files that passed smart classification

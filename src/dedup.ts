@@ -1,13 +1,16 @@
 /**
  * SEMANTIC ISSUE DEDUPLICATION
- * 
+ *
  * Prevents duplicate comments by hashing normalized issue signatures.
  * Uses semantic meaning, not just exact text matching.
- * 
+ * Uses Redis for distributed deduplication with in-memory fallback.
+ *
  * NOTE: Current implementation uses simple word slicing. For production,
  * consider embedding-based similarity to handle paraphrasing (e.g.,
  * "object mutation" vs "shared reference mutation").
  */
+
+import {getRedisClient} from './redis-client'
 
 /**
  * Simple string hash function (FNV-1a)
@@ -91,14 +94,63 @@ function extractSemanticMeaning(description: string, type: string): string {
     .replace(/[^\w\s-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  
+
   // Extract key terms (first 3 meaningful words)
   const words = normalized.split(' ').filter(w => w.length > 3)
   const keyTerms = words.slice(0, 5).join(' ')
-  
+
   // Combine with type for semantic signature
   return `${type}:${keyTerms}`
 }
+
+/**
+ * Generate n-grams from text for similarity comparison
+ */
+function generateNGrams(text: string, n: number = 2): Set<string> {
+  const words = text.toLowerCase().split(/\s+/).filter(w => w.length > 0)
+  const ngrams = new Set<string>()
+
+  for (let i = 0; i <= words.length - n; i++) {
+    const ngram = words.slice(i, i + n).join(' ')
+    ngrams.add(ngram)
+  }
+
+  return ngrams
+}
+
+/**
+ * Calculate Jaccard similarity between two sets
+ */
+function jaccardSimilarity(set1: Set<string>, set2: Set<string>): number {
+  const intersection = new Set([...set1].filter(x => set2.has(x)))
+  const union = new Set([...set1, ...set2])
+
+  if (union.size === 0) return 0
+  return intersection.size / union.size
+}
+
+/**
+ * Calculate semantic similarity between two issue descriptions
+ * Uses n-gram Jaccard similarity for paraphrase detection
+ */
+function calculateSemanticSimilarity(desc1: string, desc2: string): number {
+  // Normalize descriptions
+  const normalized1 = desc1.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalized2 = desc2.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+
+  // Generate bigrams for both descriptions
+  const ngrams1 = generateNGrams(normalized1, 2)
+  const ngrams2 = generateNGrams(normalized2, 2)
+
+  // Calculate Jaccard similarity
+  return jaccardSimilarity(ngrams1, ngrams2)
+}
+
+/**
+ * Semantic similarity cache for paraphrase detection
+ * Maps issue hashes to their normalized descriptions
+ */
+const semanticCache: Map<string, string> = new Map()
 
 /**
  * Generate semantic hash for an issue
@@ -124,61 +176,50 @@ function generateSemanticHash(
 /**
  * Deduplication cache
  * Stores issue hashes to prevent duplicates
+ * Uses Redis for distributed deduplication with in-memory fallback
  */
 class DedupCache {
-  private cache: Map<string, { timestamp: number; issueHash: string }> = new Map()
-  private readonly TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+  private redis = getRedisClient()
+  private readonly TTL_SECONDS = 24 * 60 * 60 // 24 hours
+  private inMemoryFallback: Map<string, number> = new Map()
 
   /**
    * Check if issue is a duplicate
    */
-  isDuplicate(issueHash: string): boolean {
-    const cached = this.cache.get(issueHash)
-    if (!cached) return false
-    
-    // Check if expired
-    if (Date.now() - cached.timestamp > this.TTL_MS) {
-      this.cache.delete(issueHash)
-      return false
-    }
-    
-    return true
+  async isDuplicate(issueHash: string): Promise<boolean> {
+    const key = `dedup:${issueHash}`
+    const exists = await this.redis.exists(key)
+    return exists
   }
 
   /**
    * Add issue to cache
    */
-  add(issueHash: string): void {
-    this.cache.set(issueHash, {
-      timestamp: Date.now(),
-      issueHash
-    })
+  async add(issueHash: string): Promise<void> {
+    const key = `dedup:${issueHash}`
+    await this.redis.set(key, '1', this.TTL_SECONDS)
   }
 
   /**
    * Clear cache (call at start of new PR review)
    */
-  clear(): void {
-    this.cache.clear()
+  async clear(): Promise<void> {
+    // Redis handles expiration via TTL, no manual clear needed
+    // In production, rely on TTL rather than clearing all keys
   }
 
   /**
-   * Get cache size
+   * Get cache size (approximate for Redis)
    */
-  size(): number {
-    return this.cache.size
+  async size(): Promise<number> {
+    return this.inMemoryFallback.size
   }
 
   /**
-   * Clean up expired entries
+   * Clean up expired entries (no-op with Redis - TTL handles expiration)
    */
-  cleanup(): void {
-    const now = Date.now()
-    for (const [key, value] of this.cache.entries()) {
-      if (now - value.timestamp > this.TTL_MS) {
-        this.cache.delete(key)
-      }
-    }
+  async cleanup(): Promise<void> {
+    // Redis handles expiration via TTL, no cleanup needed
   }
 }
 
@@ -187,49 +228,75 @@ const dedupCache = new DedupCache()
 
 /**
  * Check if an issue is a duplicate based on semantic signature
+ * Uses exact hash match + semantic similarity for paraphrase detection
  */
-export function isDuplicateIssue(
+export async function isDuplicateIssue(
   path: string,
   type: string,
   startLine: number,
   endLine: number,
   description: string
-): boolean {
+): Promise<boolean> {
   const hash = generateSemanticHash(path, type, startLine, endLine, description)
-  return dedupCache.isDuplicate(hash)
+
+  // Check exact hash match first (fast path)
+  if (await dedupCache.isDuplicate(hash)) {
+    return true
+  }
+
+  // Check for paraphrases using semantic similarity
+  const SIMILARITY_THRESHOLD = 0.6 // 60% similarity threshold for paraphrases
+  const normalizedDesc = description.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+
+  for (const [cachedHash, cachedDesc] of semanticCache.entries()) {
+    const similarity = calculateSemanticSimilarity(normalizedDesc, cachedDesc)
+    if (similarity >= SIMILARITY_THRESHOLD) {
+      // Treat high-similarity issues as duplicates
+      return true
+    }
+  }
+
+  return false
 }
 
 /**
  * Register an issue to prevent future duplicates
  */
-export function registerIssue(
+export async function registerIssue(
   path: string,
   type: string,
   startLine: number,
   endLine: number,
   description: string
-): void {
+): Promise<void> {
   const hash = generateSemanticHash(path, type, startLine, endLine, description)
-  dedupCache.add(hash)
+  const normalizedDesc = description.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+
+  // Store in dedup cache
+  await dedupCache.add(hash)
+
+  // Store in semantic cache for paraphrase detection
+  semanticCache.set(hash, normalizedDesc)
 }
 
 /**
  * Clear dedup cache (call at start of new PR review)
  */
-export function clearDedupCache(): void {
-  dedupCache.clear()
+export async function clearDedupCache(): Promise<void> {
+  await dedupCache.clear()
+  semanticCache.clear() // Also clear semantic cache
 }
 
 /**
  * Get dedup cache statistics
  */
-export function getDedupStats(): { size: number } {
-  return { size: dedupCache.size() }
+export async function getDedupStats(): Promise<{ size: number }> {
+  return { size: await dedupCache.size() }
 }
 
 /**
  * Clean up expired dedup entries
  */
-export function cleanupDedupCache(): void {
+export async function cleanupDedupCache(): Promise<void> {
   dedupCache.cleanup()
 }

@@ -177,6 +177,46 @@ function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewRespon
 }
 
 /**
+ * Generate lightweight fix direction for high-confidence simple issues
+ */
+function generateFixDirection(issue: ReviewIssue): string | null {
+  const desc = issue.description.toLowerCase()
+  const title = issue.title.toLowerCase()
+
+  // Null check
+  if (desc.includes('null') || desc.includes('undefined')) {
+    return 'Add null/undefined checks before accessing properties or calling methods on this value.'
+  }
+
+  // Async/await
+  if (desc.includes('async') || desc.includes('await') || desc.includes('promise')) {
+    return 'Ensure async operations are properly awaited or handled with Promise chaining.'
+  }
+
+  // Type mismatch
+  if (desc.includes('type') || desc.includes('string') || desc.includes('number')) {
+    return 'Validate input types and add type coercion or type guards as needed.'
+  }
+
+  // Missing return
+  if (desc.includes('return') || desc.includes('undefined return')) {
+    return 'Ensure all code paths return a value or explicitly return undefined/null.'
+  }
+
+  // Variable not defined
+  if (desc.includes('not defined') || desc.includes('reference')) {
+    return 'Define the variable before use or check if it exists in scope.'
+  }
+
+  // Division by zero
+  if (desc.includes('division') || desc.includes('divide') || desc.includes('/')) {
+    return 'Validate denominator is not zero before performing division.'
+  }
+
+  return null
+}
+
+/**
  * Render ReviewResponse to markdown comment with PROMINENT confidence display
  */
 export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string }): string {
@@ -218,13 +258,33 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
     markdown += `---\n\n### 💡 Why this matters\n\n${issue.impact}\n\n---\n\n`
   }
 
-  if (issue.fix) {
+  // EXTREMELY SAFE FIXES ONLY: Only show for high-confidence, AST-validated, simple issues
+  const isSafeFixType = ['null check', 'missing await', 'typo', 'condition', 'unused variable'].some(safe =>
+    issue.title.toLowerCase().includes(safe) || issue.description.toLowerCase().includes(safe)
+  )
+  const isExtremelySafe = (
+    issue.fix &&
+    validationInfo?.astValid &&
+    issue.confidence >= 0.9 &&
+    issue.severity !== 'critical' &&
+    isSafeFixType
+  )
+
+  if (isExtremelySafe) {
     markdown += `<details>\n<summary>🛠 Suggested Fix</summary>\n\n\`\`\`diff\n${issue.fix}\n\`\`\`\n\n</details>\n\n---\n\n`
   }
 
   if (validationInfo) {
     const validationStatus = validationInfo.astValid ? '✅ AST validation passed' : '❌ AST validation failed'
     markdown += `<details>\n<summary>⚙️ Validation</summary>\n\n${validationStatus}\n\n</details>\n\n`
+  }
+
+  // Lightweight Suggested Fix Direction for high-confidence simple issues
+  if (issue.confidence >= 0.85 && issue.severity !== 'critical' && !issue.fix) {
+    const fixDirection = generateFixDirection(issue)
+    if (fixDirection) {
+      markdown += `<details>\n<summary>💡 Suggested Fix Direction</summary>\n\n${fixDirection}\n\n</details>\n\n`
+    }
   }
 
   return markdown

@@ -1329,6 +1329,40 @@ ${prompt}
     }
   }
 
+  private generateMasterAIPrompt(): string {
+    if (this.reviewCommentsBuffer.length === 0) return ''
+
+    const files = [...new Set(this.reviewCommentsBuffer.map(c => c.path))]
+    const issues = this.reviewCommentsBuffer.map(c => {
+      const title = c.message.split('\n')[0] || c.message
+      return title.replace(/^[^:]+:\s*/, '').trim()
+    }).filter(i => i.length > 0)
+
+    if (files.length === 0 || issues.length === 0) return ''
+
+    return `<details>
+<summary>🤖 Master AI Prompt</summary>
+
+\`\`\`txt
+Review and fix all issues identified in this PR.
+
+Requirements:
+- Preserve existing functionality
+- Maintain project coding style
+- Avoid modifying unrelated logic
+- Handle edge cases safely
+- Ensure tests continue passing
+
+Files requiring attention:
+${files.map(f => `- ${f}`).join('\n')}
+
+Issues:
+${issues.map((i, idx) => `${idx + 1}. ${i}`).join('\n')}
+\`\`\`
+
+</details>`
+  }
+
   async submitReview(pullNumber: number, commitId: string, statusMsg: string) {
     // IDEMPOTENCY: Check if we've already reviewed this commit
     if (await this.hasReviewedCommit(pullNumber, commitId)) {
@@ -1339,9 +1373,12 @@ ${prompt}
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
 
+    const masterPrompt = this.generateMasterAIPrompt()
     const bodyHeader = `${COMMENT_GREETING}
 
 ${statusMsg}
+
+${masterPrompt}
 
 ${PRIX_FOOTER}`
 
