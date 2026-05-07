@@ -1112,6 +1112,7 @@ export const generatePlan = async (
 
   let retryCount = 0
   const maxRetries = TOKEN_BUDGET.MAX_RETRIES
+  let structure: RepositoryStructure | null = null
 
   try {
     // Detect issue mode for specialized handling
@@ -1119,7 +1120,7 @@ export const generatePlan = async (
     console.log('[ISSUE MODE]', { mode: issueMode, title: options.issueTitle })
 
     // Stage 1: Repository Mapping
-    const structure = await mapRepositoryStructure(
+    structure = await mapRepositoryStructure(
       options.owner,
       options.repo,
       options.ref
