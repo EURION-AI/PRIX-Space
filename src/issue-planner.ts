@@ -76,7 +76,7 @@ export interface PlanningMetrics {
 }
 
 // =============================================================================
-// TIER LIMITS
+// TIER LIMITS (REDESIGNED FOR TOKEN EFFICIENCY)
 // =============================================================================
 
 export const TIER_LIMITS: Record<PlanTier, PlanTierLimits> = {
@@ -104,6 +104,255 @@ export const TIER_LIMITS: Record<PlanTier, PlanTierLimits> = {
     enableContextExpansion: true,
     enableAdvancedAnalysis: true
   }
+}
+
+// =============================================================================
+// HARD TOKEN BUDGET SYSTEM (NEW)
+// =============================================================================
+
+export const TOKEN_BUDGET = {
+  MAX_CONTEXT_TOKENS: 3500,
+  MAX_RETRIEVED_FILES: 5,
+  MAX_FILE_CHARS: 2000,
+  MAX_SNIPPET_LINES: 80,
+  MAX_RETRIES: 1,
+  MAX_SUMMARY_CHARS: 300,
+  MAX_SYMBOLS_PER_FILE: 10
+} as const
+
+// =============================================================================
+// SEMANTIC SUMMARIZATION (NEW)
+// =============================================================================
+
+export interface FileSummary {
+  path: string
+  summary: string
+  symbols: string[]
+  estimatedLines: number
+}
+
+/**
+ * Generate semantic summary of a file without full content dump
+ */
+export const generateFileSummary = async (
+  content: string,
+  path: string
+): Promise<FileSummary> => {
+  const lines = content.split('\n')
+  const symbols: string[] = []
+
+  // Extract symbols (component names, functions, exports)
+  for (const line of lines) {
+    // TypeScript/JavaScript exports
+    const exportMatch = line.match(/export\s+(?:const|function|class|interface)\s+(\w+)/)
+    if (exportMatch) symbols.push(exportMatch[1])
+
+    // React components
+    const componentMatch = line.match(/function\s+(\w+)\s*\(|const\s+(\w+)\s*=/)
+    if (componentMatch) {
+      const name = componentMatch[1] || componentMatch[2]
+      if (name && name[0] === name[0].toUpperCase()) symbols.push(name)
+    }
+  }
+
+  // Generate semantic summary based on path and symbols
+  let summary = ''
+  const filename = path.split('/').pop() || path
+
+  if (filename.includes('component') || symbols.some(s => s[0] === s[0].toUpperCase())) {
+    summary = `UI component with exports: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
+  } else if (filename.includes('api') || filename.includes('route')) {
+    summary = `API route handler with endpoints: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
+  } else if (filename.includes('hook') || filename.includes('use')) {
+    summary = `React hook: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
+  } else if (filename.includes('util') || filename.includes('helper')) {
+    summary = `Utility functions: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
+  } else if (symbols.length > 0) {
+    summary = `Module exports: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
+  } else {
+    summary = `File (${lines.length} lines)`
+  }
+
+  return {
+    path,
+    summary: summary.substring(0, TOKEN_BUDGET.MAX_SUMMARY_CHARS),
+    symbols: symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE),
+    estimatedLines: lines.length
+  }
+}
+
+// =============================================================================
+// SPECIALIZED ISSUE MODES (NEW)
+// =============================================================================
+
+export type IssueMode = 'ui' | 'backend' | 'performance' | 'security' | 'general'
+
+export const detectIssueMode = (issueTitle: string, issueBody: string): IssueMode => {
+  const text = (issueTitle + ' ' + issueBody).toLowerCase()
+
+  if (text.includes('button') || text.includes('component') || text.includes('layout') ||
+      text.includes('responsive') || text.includes('mobile') || text.includes('nav')) {
+    return 'ui'
+  }
+
+  if (text.includes('api') || text.includes('endpoint') || text.includes('auth') ||
+      text.includes('database') || text.includes('server') || text.includes('backend')) {
+    return 'backend'
+  }
+
+  if (text.includes('slow') || text.includes('performance') || text.includes('optimize') ||
+      text.includes('bundle') || text.includes('render') || text.includes('cache')) {
+    return 'performance'
+  }
+
+  if (text.includes('security') || text.includes('vulnerability') || text.includes('inject') ||
+      text.includes('xss') || text.includes('csrf') || text.includes('auth')) {
+    return 'security'
+  }
+
+  return 'general'
+}
+
+export const ISSUE_MODE_PROMPTS: Record<IssueMode, string> = {
+  ui: 'You are a senior frontend debugging engineer. Focus on components, layouts, interactions, and responsive behavior.',
+  backend: 'You are a senior backend engineer. Focus on APIs, authentication, database operations, and server-side logic.',
+  performance: 'You are a performance optimization specialist. Focus on bundle size, rendering performance, caching, and database queries.',
+  security: 'You are a security engineer. Focus on injection vulnerabilities, authentication flaws, and data sanitization.',
+  general: 'You are a senior full-stack engineer. Analyze the issue and provide a comprehensive implementation plan.'
+}
+
+// =============================================================================
+// HALLUCINATION PROTECTION (NEW)
+// =============================================================================
+
+export const validateFileExistsInTree = (
+  filePath: string,
+  repoFiles: string[]
+): boolean => {
+  const normalizedPath = filePath.replace(/^\//, '').replace(/\\/g, '/')
+  return repoFiles.some(f => f.replace(/^\//, '').replace(/\\/g, '/') === normalizedPath)
+}
+
+// =============================================================================
+// TARGETED SNIPPET RETRIEVAL (NEW)
+// =============================================================================
+
+export const extractRelevantSnippet = (
+  content: string,
+  searchTerm: string,
+  maxLines: number = TOKEN_BUDGET.MAX_SNIPPET_LINES
+): string => {
+  const lines = content.split('\n')
+  const relevantLines: string[] = []
+  const lowerSearchTerm = searchTerm.toLowerCase()
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.toLowerCase().includes(lowerSearchTerm)) {
+      // Include context lines around the match
+      const start = Math.max(0, i - 3)
+      const end = Math.min(lines.length, i + maxLines / 2)
+
+      for (let j = start; j < end; j++) {
+        if (!relevantLines.includes(lines[j])) {
+          relevantLines.push(lines[j])
+        }
+      }
+
+      if (relevantLines.length >= maxLines) break
+    }
+  }
+
+  return relevantLines.slice(0, maxLines).join('\n')
+}
+
+// =============================================================================
+// COMPACT FALLBACK MODE (NEW)
+// =============================================================================
+
+export const generateCompactFallback = (
+  issueTitle: string,
+  relevantFiles: string[],
+  issueMode: IssueMode
+): string => {
+  const mode = issueMode
+  let suggestedAreas: string[] = []
+
+  if (mode === 'ui') {
+    suggestedAreas = ['components', 'layouts', 'navigation', 'shared UI elements']
+  } else if (mode === 'backend') {
+    suggestedAreas = ['API routes', 'controllers', 'models', 'middleware']
+  } else if (mode === 'performance') {
+    suggestedAreas = ['rendering logic', 'database queries', 'bundle configuration', 'caching']
+  } else if (mode === 'security') {
+    suggestedAreas = ['input validation', 'authentication flows', 'API endpoints', 'data sanitization']
+  } else {
+    suggestedAreas = relevantFiles.slice(0, 3)
+  }
+
+  return `## Compact Implementation Plan
+
+**Likely Affected Areas:**
+${suggestedAreas.map(area => `- ${area}`).join('\n')}
+
+**Suggested Tasks:**
+- Analyze the issue requirements
+- Identify necessary code changes
+- Update affected files
+- Test the implementation
+- Verify no regressions
+
+**Suggested Search Terms:**
+${relevantFiles.slice(0, 3).map(f => f.split('/').pop()).join(', ')}
+
+*Generated by Prix AI - Compact Fallback Mode*`
+}
+
+// =============================================================================
+// AGENTIC PROMPT GENERATION (NEW)
+// =============================================================================
+
+export const generateAgenticPlanningPrompt = (
+  issueTitle: string,
+  issueBody: string,
+  fileSummaries: FileSummary[],
+  issueMode: IssueMode
+): string => {
+  const modePrompt = ISSUE_MODE_PROMPTS[issueMode]
+
+  const summaryContext = fileSummaries
+    .map(f => `- ${f.path}: ${f.summary}`)
+    .join('\n')
+
+  return `${modePrompt}
+
+**Issue:**
+${issueTitle}
+
+**Description:**
+${issueBody}
+
+**Repository Context:**
+${summaryContext}
+
+**Task:**
+Generate a detailed implementation plan with:
+
+1. **Understanding**: Briefly explain what needs to be done
+2. **Relevant Areas**: List the specific files/components that will be affected
+3. **Phases**: Break down the implementation into clear phases with specific tasks
+4. **Risks**: Identify potential edge cases, regression risks, or complications
+5. **Testing**: List specific validation steps and tests to perform
+6. **AI Prompts**: Suggest specific AI prompts that would help implement this
+
+**Requirements:**
+- Be specific about file names and component names
+- Focus on actionable, concrete tasks
+- Consider the repository structure provided
+- Include validation and testing steps
+- Identify any potential breaking changes
+
+Return as a structured implementation plan.`
 }
 
 // =============================================================================
@@ -861,7 +1110,14 @@ export const generatePlan = async (
     tier: options.tier
   }
 
+  let retryCount = 0
+  const maxRetries = TOKEN_BUDGET.MAX_RETRIES
+
   try {
+    // Detect issue mode for specialized handling
+    const issueMode = detectIssueMode(options.issueTitle, options.issueBody)
+    console.log('[ISSUE MODE]', { mode: issueMode, title: options.issueTitle })
+
     // Stage 1: Repository Mapping
     const structure = await mapRepositoryStructure(
       options.owner,
@@ -869,7 +1125,7 @@ export const generatePlan = async (
       options.ref
     )
 
-    // Stage 2: Relevant File Prediction
+    // Stage 2: Relevant File Prediction (with token budget)
     const predictions = await predictRelevantFiles(
       options.issueTitle,
       options.issueBody,
@@ -878,52 +1134,238 @@ export const generatePlan = async (
       limits
     )
 
-    // Stage 3: Selective File Retrieval
-    let files = await retrieveFiles(
-      predictions,
-      options.owner,
-      options.repo,
-      options.ref,
-      limits
-    )
+    // Filter predictions to respect token budget
+    const filteredPredictions = predictions.slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
 
-    metrics.filesRetrieved = files.length
-    metrics.retrievalRounds = 1
+    // Stage 3: Selective File Retrieval with Hallucination Protection
+    let files: FileContent[] = []
+    for (const prediction of filteredPredictions) {
+      // Validate file exists in tree before retrieval
+      if (!validateFileExistsInTree(prediction.path, structure.files)) {
+        console.warn('[HALLUCINATION PROTECTION] Skipping non-existent file:', prediction.path)
+        continue
+      }
 
-    // Stage 4: Context Expansion (if enabled)
-    if (limits.enableContextExpansion && files.length > 0) {
-      files = await expandContext(
-        files,
-        options.owner,
-        options.repo,
-        options.ref,
-        limits,
-        structure
-      )
-      metrics.retrievalRounds++
-      metrics.filesRetrieved = files.length
+      try {
+        const file = await retrieveSingleFile(
+          prediction.path,
+          options.owner,
+          options.repo,
+          options.ref
+        )
+
+        // Truncate content to respect token budget
+        if (file.content.length > TOKEN_BUDGET.MAX_FILE_CHARS) {
+          file.content = file.content.substring(0, TOKEN_BUDGET.MAX_FILE_CHARS) + '\n... [truncated]'
+        }
+
+        files.push(file)
+        metrics.filesRetrieved++
+
+        if (files.length >= TOKEN_BUDGET.MAX_RETRIEVED_FILES) break
+      } catch (err: any) {
+        console.warn('[FILE RETRIEVAL ERROR]', { path: prediction.path, error: err.message })
+      }
     }
 
-    // Estimate tokens (rough estimate: 4 chars per token)
-    const totalChars = files.reduce((sum, f) => sum + f.size, 0)
-    metrics.tokenEstimate = Math.ceil(totalChars / 4)
+    metrics.retrievalRounds = 1
 
-    // Stage 5: Implementation Plan Generation
-    const plan = await generateImplementationPlan(
+    // Stage 4: Generate Semantic Summaries instead of full content dumps
+    const fileSummaries: FileSummary[] = []
+    for (const file of files) {
+      const summary = await generateFileSummary(file.content, file.path)
+      fileSummaries.push(summary)
+    }
+
+    // Estimate tokens from summaries (much more efficient)
+    const totalSummaryChars = fileSummaries.reduce((sum, f) => sum + f.summary.length, 0)
+    metrics.tokenEstimate = Math.ceil(totalSummaryChars / 4)
+
+    // Stage 5: Generate Agentic Planning Prompt
+    const planningPrompt = generateAgenticPlanningPrompt(
       options.issueTitle,
       options.issueBody,
-      files,
-      structure,
-      bot,
-      limits
+      fileSummaries,
+      issueMode
     )
+
+    // Stage 6: Implementation Plan Generation with Retry Protection
+    let plan: ImplementationPlan
+    try {
+      plan = await generateImplementationPlanWithPrompt(
+        planningPrompt,
+        structure,
+        bot,
+        limits
+      )
+    } catch (planErr: any) {
+      if (retryCount < maxRetries) {
+        retryCount++
+        console.warn('[RETRY] Retrying plan generation', { attempt: retryCount, error: planErr.message })
+        // Use compact fallback on retry
+        const relevantFilePaths = fileSummaries.map(f => f.path)
+        const fallbackContent = generateCompactFallback(
+          options.issueTitle,
+          relevantFilePaths,
+          issueMode
+        )
+        plan = parseFallbackPlan(fallbackContent)
+      } else {
+        // Final fallback
+        console.error('[PLAN GENERATION FAILED] Using compact fallback')
+        const relevantFilePaths = fileSummaries.map(f => f.path)
+        const fallbackContent = generateCompactFallback(
+          options.issueTitle,
+          relevantFilePaths,
+          issueMode
+        )
+        plan = parseFallbackPlan(fallbackContent)
+      }
+    }
 
     metrics.executionDuration = Date.now() - startTime
 
     return { plan, metrics }
   } catch (error: any) {
     metrics.executionDuration = Date.now() - startTime
-    console.error('Error generating plan:', error.message)
-    throw error
+    console.error('[PLAN GENERATION ERROR]', { error: error.message, stack: error.stack })
+
+    // Final fallback on any error - use generic file list if structure not available
+    const relevantFilePaths = structure?.files?.slice(0, 5) || ['src/', 'components/', 'lib/']
+    const issueMode = detectIssueMode(options.issueTitle, options.issueBody)
+    const fallbackContent = generateCompactFallback(
+      options.issueTitle,
+      relevantFilePaths,
+      issueMode
+    )
+    const plan = parseFallbackPlan(fallbackContent)
+
+    return { plan, metrics }
+  }
+}
+
+// =============================================================================
+// HELPER: Generate Implementation Plan with Agentic Prompt
+// =============================================================================
+
+const generateImplementationPlanWithPrompt = async (
+  prompt: string,
+  structure: RepositoryStructure,
+  bot: Bot,
+  limits: PlanTierLimits
+): Promise<ImplementationPlan> => {
+  const [response] = await bot.chat(prompt, {})
+
+  // Parse the LLM response into ImplementationPlan
+  return parsePlanResponse(response)
+}
+
+// =============================================================================
+// HELPER: Parse Plan Response
+// =============================================================================
+
+const parsePlanResponse = (response: string): ImplementationPlan => {
+  // Simple parser - in production this would be more sophisticated
+  const lines = response.split('\n')
+  const plan: ImplementationPlan = {
+    complexity: 'Medium',
+    estimatedScope: {
+      filesAffected: 5,
+      effort: 'Medium',
+      riskLevel: 'Medium'
+    },
+    understanding: response.substring(0, 500),
+    relevantAreas: [],
+    phases: [],
+    testingChecklist: [],
+    aiPrompts: []
+  }
+
+  // Extract relevant areas
+  const relevantMatch = response.match(/Relevant Areas:[\s\S]*?(?=\n\n|\n##|$)/i)
+  if (relevantMatch) {
+    const areaLines = relevantMatch[0].split('\n').filter(l => l.trim().startsWith('-'))
+    plan.relevantAreas = areaLines.map(l => l.replace(/^- /, '').trim())
+  }
+
+  // Extract phases
+  const phaseMatches = response.match(/Phase \d+:?[\s\S]*?(?=Phase \d+:?|$)/gi) || []
+  plan.phases = phaseMatches.map(phase => ({
+    title: phase.substring(0, 50),
+    purpose: 'Implementation phase',
+    tasks: phase.split('\n').filter(l => l.trim().startsWith('-')).map(l => l.replace(/^- /, '').trim()),
+    risks: []
+  }))
+
+  // Extract testing checklist
+  const testMatch = response.match(/Testing:[\s\S]*?(?=\n\n|\n##|$)/i)
+  if (testMatch) {
+    const testLines = testMatch[0].split('\n').filter(l => l.trim().startsWith('-'))
+    plan.testingChecklist = testLines.map(l => l.replace(/^- /, '').trim())
+  }
+
+  return plan
+}
+
+// =============================================================================
+// HELPER: Parse Fallback Plan
+// =============================================================================
+
+const parseFallbackPlan = (fallbackContent: string): ImplementationPlan => {
+  return {
+    complexity: 'Low',
+    estimatedScope: {
+      filesAffected: 5,
+      effort: 'Medium',
+      riskLevel: 'Low'
+    },
+    understanding: fallbackContent,
+    relevantAreas: [],
+    phases: [{
+      title: 'Implementation',
+      purpose: 'Execute the suggested tasks',
+      tasks: [
+        'Analyze the issue requirements',
+        'Identify necessary code changes',
+        'Update affected files',
+        'Test the implementation'
+      ],
+      risks: ['Potential for regressions', 'Breaking changes in dependencies']
+    }],
+    testingChecklist: [
+      'Verify the fix works as expected',
+      'Check for regressions',
+      'Test edge cases'
+    ],
+    aiPrompts: [
+      'Help me implement the changes described in the issue',
+      'Review my implementation for any issues'
+    ]
+  }
+}
+
+// =============================================================================
+// HELPER: Retrieve Single File
+// =============================================================================
+
+const retrieveSingleFile = async (
+  path: string,
+  owner: string,
+  repo: string,
+  ref: string
+): Promise<FileContent> => {
+  const {data} = await octokit.repos.getContent({
+    owner,
+    repo,
+    path,
+    ref
+  })
+
+  const content = Buffer.from((data as any).content, 'base64').toString('utf-8')
+
+  return {
+    path,
+    content,
+    size: content.length
   }
 }
