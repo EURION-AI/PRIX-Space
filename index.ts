@@ -448,16 +448,18 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   })
 
   // 5. Unified Issue Comment Command Handler
-  app.on('issue_comment.created', async context => {
+  app.on('issue_comment', async context => {
     const {payload} = context
     const commentBody = payload.comment.body || ''
     const repo = context.repo()
     const issueNumber = payload.issue?.number
     const commenter = payload.comment.user?.login
     const repoFullName = `${repo.owner}/${repo.repo}`
+    const action = payload.action
 
     // DEBUG LOGGING: Log all issue comment events
     console.log('[ISSUE COMMENT EVENT RECEIVED]', {
+      action,
       repo: repoFullName,
       issueNumber,
       commenter,
@@ -465,6 +467,12 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       isPR: !!payload.issue?.pull_request,
       timestamp: new Date().toISOString()
     })
+
+    // Only process created comments
+    if (action !== 'created') {
+      console.log('[ISSUE COMMENT] Ignoring non-created action', { action })
+      return
+    }
 
     // SAFETY: Ignore bot comments to prevent loops
     if (isBotComment(commenter)) {
