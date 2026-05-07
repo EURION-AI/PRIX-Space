@@ -70,19 +70,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   if (getRouter) {
     const router = getRouter('/api')
 
-    // DEBUG: Log ALL incoming HTTP requests
-    app.router.use((req: any, res: any, next: any) => {
-      const eventHeader = req.headers['x-github-event']
-      console.log('[HTTP REQUEST]', {
-        method: req.method,
-        url: req.url,
-        'x-github-event': eventHeader,
-        'x-github-delivery': req.headers['x-github-delivery'],
-        timestamp: new Date().toISOString()
-      })
-      next()
-    })
-
     // Middleware for parsing JSON bodies
     router.use(json())
 
