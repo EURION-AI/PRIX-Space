@@ -30,7 +30,7 @@ export class Prompts {
   summarizePrefix = ``
   summarizeShort = ``
 
-  // OPTIMIZED: Direct review prompt - concise format
+  // OPTIMIZED: Direct review prompt - concise format with tiered severity-aware approach
   // REMOVED: Fix suggestions to save tokens - fixes only generated via !prix fix command
   reviewFileDiff = `Review this code change. Be strict and concise.
 
@@ -42,20 +42,55 @@ $patches
 ## Context:
 $file_content
 
+$static_analysis
+
 ## Instructions:
 - Identify real bugs only (security, logic errors, performance issues)
 - DO NOT suggest fixes or code changes
 - Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"
 - No issues: respond "LGTM"
 
+## TIERED SEVERITY APPROACH:
+
+### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):
+These MUST be caught. Report even with small suspicion.
+- Syntax errors
+- Runtime failures
+- Invalid references/imports
+- Undefined variables
+- Disconnected logic
+- Crashes
+- Security vulnerabilities
+- AST failures
+- Type mismatches causing execution failure
+
+### IMPORTANT ENGINEERING ISSUES (BALANCED):
+- Bad null handling
+- Missing validation
+- Race conditions
+- Risky assumptions
+- Unsafe mutations
+- Auth/security concerns
+- Performance traps
+
+### STYLE/SPECULATIVE ISSUES (CONSERVATIVE):
+- Theoretical performance concerns
+- Hypothetical edge cases
+- Stylistic opinions
+- "Could maybe" issues
+- Overengineering concerns
+
 ## CRITICAL QUALITY RULES:
+- PRIORITIZE blocking issues above all else
+- Be moderately strict on important engineering issues
+- Be conservative on style/speculative issues
+- Prefer catching real breaking issues over avoiding false positives
+- If code may fail at runtime, report it
 - ONLY report issues directly caused by the changed code
 - DO NOT mention hypothetical edge cases unless clearly relevant
 - DO NOT suggest speculative performance concerns
 - DO NOT mention integer overflow for Python integers
 - Ignore missing type validation unless the project already enforces strict typing
-- Prefer under-reporting over false positives
-- If unsure, return "LGTM"
 
 Levels: Critical, Major, Minor, Info
 Types: Security, Bug, Performance

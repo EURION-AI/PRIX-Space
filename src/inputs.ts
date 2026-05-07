@@ -1,36 +1,36 @@
 export class Inputs {
-  systemMessage: string
-  title: string
-  description: string
-  rawSummary: string
-  shortSummary: string
-  filename: string
-  fileContent: string
-  fileDiff: string
-  patches: string
-  diff: string
-  commentChain: string
-  comment: string
-  suggestion: string
-  error: string
-  issues: string
+  systemMessage?: string
+  title?: string
+  description?: string
+  rawSummary?: string
+  shortSummary?: string
+  filename?: string
+  fileContent?: string
+  fileDiff?: string
+  patches?: string
+  diff?: string
+  commentChain?: string
+  comment?: string
+  suggestion?: string
+  error?: string
+  staticAnalysis?: string
 
   constructor(
-    systemMessage = '',
-    title = 'no title provided',
-    description = 'no description provided',
-    rawSummary = '',
-    shortSummary = '',
-    filename = '',
-    fileContent = 'file contents cannot be provided',
-    fileDiff = 'file diff cannot be provided',
-    issues = '',
-    patches = '',
-    diff = 'no diff',
-    commentChain = 'no other comments on this patch',
-    comment = 'no comment provided',
-    suggestion = '',
-    error = ''
+    systemMessage?: string,
+    title?: string,
+    description?: string,
+    rawSummary?: string,
+    shortSummary?: string,
+    filename?: string,
+    fileContent?: string,
+    fileDiff?: string,
+    patches?: string,
+    diff?: string,
+    commentChain?: string,
+    comment?: string,
+    suggestion?: string,
+    error?: string,
+    staticAnalysis?: string
   ) {
     this.systemMessage = systemMessage
     this.title = title
@@ -40,13 +40,13 @@ export class Inputs {
     this.filename = filename
     this.fileContent = fileContent
     this.fileDiff = fileDiff
-    this.issues = issues
     this.patches = patches
     this.diff = diff
     this.commentChain = commentChain
     this.comment = comment
     this.suggestion = suggestion
     this.error = error
+    this.staticAnalysis = staticAnalysis
   }
 
   clone(): Inputs {
@@ -64,7 +64,8 @@ export class Inputs {
       this.commentChain,
       this.comment,
       this.suggestion,
-      this.error
+      this.error,
+      this.staticAnalysis
     )
   }
 
@@ -113,6 +114,9 @@ export class Inputs {
     }
     if (this.error) {
       content = content.replace('$error', this.error)
+    }
+    if (this.staticAnalysis) {
+      content = content.replace('$static_analysis', this.staticAnalysis)
     }
     return content
   }

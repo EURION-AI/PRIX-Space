@@ -51,6 +51,7 @@ import {
   clearDedupCache
 } from './dedup'
 import {Inputs} from './inputs'
+import {analyzeStatic, formatStaticAnalysisFindings} from './static-analyzer'
 import {type Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Prompts} from './prompts'
@@ -1212,6 +1213,10 @@ ${hunks.oldHunk}
       const ins: Inputs = inputs.clone()
       ins.filename = filename
 
+      // Run static analysis before LLM review
+      const staticAnalysisResult = await analyzeStatic(fileContent, filename)
+      ins.staticAnalysis = formatStaticAnalysisFindings(staticAnalysisResult.findings)
+
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
         ins.description += `\n\n### Architectural Rules\n${archRules}`
@@ -1242,9 +1247,14 @@ ${hunks.oldHunk}
       const contextWindow = getContextWindow(totalDiffLines)
 
       if (isTrivial) {
-        // Fast path: send ONLY diff, no context
-        info(`Fast path for ${filename}: trivial diff, no context needed`)
-        ins.fileContent = '' // No context for trivial diffs
+        // Fast path: send ONLY diff, minimal context for template rendering
+        info(`Fast path for ${filename}: trivial diff, minimal context`)
+        // Provide minimal context for template rendering (avoid literal $file_content)
+        const {context: minimalContext} = buildMinimalContext(
+          fileContent,
+          patches
+        )
+        ins.fileContent = trimContext(minimalContext, 1000) // Small context for trivial diffs
       } else {
         // Standard path: minimal context with dynamic window
         const {context: minimalContext} = buildMinimalContext(
@@ -1913,6 +1923,35 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       error('Cannot determine PR number for review submission')
+      return
+    }
+
+    // Handle empty review case - post professional "No issues" message
+    if (reviewCount === 0) {
+      const reviewedFiles = filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')
+      const skippedGenerated = reviewsSkipped.length > 0
+        ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
+        : ''
+
+      const noIssuesMsg = `## 🤖 PRIX AI Review
+
+✅ No significant issues detected in reviewed source files.
+
+Reviewed:
+${reviewedFiles}${skippedGenerated}
+
+The current changes appear safe and production-ready based on static analysis.
+
+---
+
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz`
+
+      await commenter.submitReview(
+        prNumber,
+        commits[commits.length - 1].sha,
+        noIssuesMsg
+      )
       return
     }
 
