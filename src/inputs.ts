@@ -13,6 +13,7 @@ export class Inputs {
   comment: string
   suggestion: string
   error: string
+  issues: string
 
   constructor(
     systemMessage = '',
@@ -23,6 +24,7 @@ export class Inputs {
     filename = '',
     fileContent = 'file contents cannot be provided',
     fileDiff = 'file diff cannot be provided',
+    issues = '',
     patches = '',
     diff = 'no diff',
     commentChain = 'no other comments on this patch',
@@ -38,6 +40,7 @@ export class Inputs {
     this.filename = filename
     this.fileContent = fileContent
     this.fileDiff = fileDiff
+    this.issues = issues
     this.patches = patches
     this.diff = diff
     this.commentChain = commentChain

@@ -31,6 +31,7 @@ export class Prompts {
   summarizeShort = ``
 
   // OPTIMIZED: Direct review prompt - concise format
+  // REMOVED: Fix suggestions to save tokens - fixes only generated via !prix fix command
   reviewFileDiff = `Review this code change. Be strict and concise.
 
 File: $filename
@@ -43,13 +44,33 @@ $file_content
 
 ## Instructions:
 - Identify real bugs only (security, logic errors, performance issues)
-- Suggest fixes only if confident (>80% certainty)
+- DO NOT suggest fixes or code changes
 - Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"
-- Optional: \`\`\`suggestion [FIXED_CODE] \`\`\` for confident fixes
 - No issues: respond "LGTM"
 
 Levels: Critical, Major, Minor, Info
 Types: Security, Bug, Performance
+`
+
+  // New prompt for fix generation (triggered by !prix fix command)
+  generateFixes = `Generate code fixes for the following issues.
+
+File: $filename
+
+## Issues:
+$issues
+
+## Diff:
+$patches
+
+## Context:
+$file_content
+
+## Instructions:
+- Generate fixes for the issues listed above
+- Format each fix as: \`\`\`suggestion [FIXED_CODE] \`\`\`
+- Only include the code block, no explanations
+- Be precise and match the existing code style
 `
 
   comment = `Reply to this instruction in the context of the PR.
@@ -143,5 +164,11 @@ Correct the suggestion block. Respond ONLY with the fixed block.
     ins.suggestion = suggestion
     ins.error = error
     return ins.render(this.fixSuggestion)
+  }
+
+  renderGenerateFixes(inputs: Inputs, issues: string): string {
+    const ins = inputs.clone()
+    ins.issues = issues
+    return ins.render(this.generateFixes)
   }
 }

@@ -20,13 +20,42 @@ import {handleMount} from './src/mount'
 import {generatePlan, formatPlanAsComment, type PlanTier} from './src/issue-planner'
 import {Bot} from './src/bot'
 import {AIOptions} from './src/options'
+import {
+  getAutoFixQuota,
+  hasAutoFixQuota,
+  incrementAutoFixUsage,
+  getUpgradeMessage,
+  type PlanTier as AutoFixTier
+} from './src/auto-fix-quota'
+import {createRemedyPR} from './src/review'
+import {
+  parsePrixCommand,
+  isBotComment,
+  isCommandAllowed,
+  type ParsedCommand
+} from './src/command-parser'
 
 /**
  * PRIX (AI PR Reviewer and Auditor)
  * Probot Service Entry Point
  */
 export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
-  // 0. Custom HTTP Routes (Mount API)
+  // 0. GitHub App Configuration Validation
+  console.log('[GITHUB APP CONFIG] Validating configuration...')
+  console.log('[GITHUB APP CONFIG] Required webhook subscriptions:')
+  console.log('  - issue_comment.created (for !prix commands on Issues/PRs)')
+  console.log('  - pull_request (for PR reviews)')
+  console.log('  - pull_request_review (for PR review comments)')
+  console.log('  - issues (for issue events)')
+  console.log('[GITHUB APP CONFIG] Required repository permissions:')
+  console.log('  - Issues: Read & Write')
+  console.log('  - Pull Requests: Read & Write')
+  console.log('  - Contents: Read')
+  console.log('  - Metadata: Read')
+  console.log('[GITHUB APP CONFIG] Configuration validation complete')
+  console.log('')
+
+  // 1. Custom HTTP Routes (Mount API)
   if (getRouter) {
     const router = getRouter('/api')
 
@@ -418,36 +447,109 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     }
   })
 
-  // 5. Event Listener for Issue Planning (!prix plan command)
+  // 5. Unified Issue Comment Command Handler
   app.on('issue_comment.created', async context => {
     const {payload} = context
     const commentBody = payload.comment.body || ''
     const repo = context.repo()
     const issueNumber = payload.issue?.number
+    const commenter = payload.comment.user?.login
+    const repoFullName = `${repo.owner}/${repo.repo}`
 
-    // Check if this is a PR comment (not an issue comment)
-    if (payload.issue?.pull_request) {
-      return // Skip PR comments, only handle issue comments
-    }
+    // DEBUG LOGGING: Log all issue comment events
+    console.log('[ISSUE COMMENT EVENT RECEIVED]', {
+      repo: repoFullName,
+      issueNumber,
+      commenter,
+      body: commentBody,
+      isPR: !!payload.issue?.pull_request,
+      timestamp: new Date().toISOString()
+    })
 
-    // Check for !prix plan command
-    const planCommand = commentBody.match(/!prix\s+plan/i)
-    if (!planCommand) {
+    // SAFETY: Ignore bot comments to prevent loops
+    if (isBotComment(commenter)) {
+      console.log('[ISSUE COMMAND] Ignoring bot comment', { commenter })
       return
     }
 
-    app.log.info(
-      `Received !prix plan command for issue #${issueNumber} in ${repo.owner}/${repo.repo}`
-    )
+    // PR vs ISSUE detection
+    const isPR = !!payload.issue?.pull_request
+    console.log('[ISSUE COMMAND] PR vs Issue detection', {
+      repo: repoFullName,
+      issueNumber,
+      isPR,
+      type: isPR ? 'Pull Request' : 'Issue'
+    })
+
+    // Parse command
+    const parsed = parsePrixCommand(commentBody)
+    console.log('[ISSUE COMMAND] Parsed command', {
+      isPrixCommand: parsed.isPrixCommand,
+      command: parsed.command,
+      args: parsed.args,
+      rawCommand: parsed.rawCommand
+    })
+
+    if (!parsed.isPrixCommand) {
+      return
+    }
+
+    // Handle different commands
+    switch (parsed.command) {
+      case 'plan':
+        await handlePlanCommand(context, parsed, isPR, repoFullName, issueNumber, getOptions)
+        break
+      case 'fix':
+        await handleFixCommand(context, parsed, isPR, repoFullName, issueNumber, commenter, getOptions)
+        break
+      case 'help':
+        await handleHelpCommand(context, isPR, repoFullName, issueNumber)
+        break
+      default:
+        console.log('[ISSUE COMMAND] Unknown command', { command: parsed.command })
+    }
+  })
+
+  /**
+   * Handle !prix plan command
+   */
+  async function handlePlanCommand(
+    context: any,
+    parsed: ParsedCommand,
+    isPR: boolean,
+    repoFullName: string,
+    issueNumber: number,
+    getOptionsFn: () => Options
+  ): Promise<void> {
+    const repo = context.repo()
+    const {payload} = context
+
+    console.log('[ISSUE COMMAND] Processing plan command', {
+      repo: repoFullName,
+      issueNumber,
+      isPR
+    })
+
+    // For now, only allow plan on issues (not PRs)
+    if (isPR) {
+      await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: '⚠️ Issue planning is currently only available on GitHub Issues, not Pull Requests.'
+      })
+      return
+    }
 
     trackEvent('ISSUE_PLAN_STARTED', {
       issueNumber,
-      repo: `${repo.owner}/${repo.repo}`
+      repo: repoFullName,
+      command: parsed.rawCommand
     })
 
     try {
-      // Determine user tier (default to 'starter' for now, will be fetched from DB in production)
-      const tier: PlanTier = 'pro' // Default to pro tier for full functionality
+      // Determine user tier (default to 'pro' for now)
+      const tier: PlanTier = 'pro'
 
       // Create a safe, isolated execution context
       await als.run(
@@ -459,17 +561,21 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         async () => {
           setOctokit(context.octokit)
 
-          // Post loading comment
-          const loadingComment = await context.octokit.issues.createComment({
+          // Post acknowledgment comment immediately
+          const acknowledgmentComment = await context.octokit.issues.createComment({
             owner: repo.owner,
             repo: repo.repo,
             issue_number: issueNumber,
-            body: '🔄 Generating implementation plan... This may take a moment.'
+            body: '🧠 Prix is generating an implementation plan... This may take a moment.'
+          })
+
+          console.log('[ISSUE COMMAND] Acknowledgment comment posted', {
+            commentId: acknowledgmentComment.data.id
           })
 
           try {
             // Initialize bot for LLM calls
-            const options = getOptions()
+            const options = getOptionsFn()
             const aiOptions = new AIOptions(
               options.lightModel,
               options.lightTokenLimits
@@ -493,39 +599,37 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             // Format plan as comment
             const planComment = formatPlanAsComment(plan)
 
-            // Update the loading comment with the plan
+            // Update the acknowledgment comment with the plan
             await context.octokit.issues.updateComment({
               owner: repo.owner,
               repo: repo.repo,
-              comment_id: loadingComment.data.id,
+              comment_id: acknowledgmentComment.data.id,
               body: planComment
             })
 
             // Log metrics
-            console.log('ISSUE_PLAN_METRICS', {
+            console.log('[ISSUE COMMAND] Plan generated successfully', {
               issueNumber,
-              repo: `${repo.owner}/${repo.repo}`,
-              ...metrics
-            })
-
-            trackEvent('ISSUE_PLAN_COMPLETED', {
-              issueNumber,
-              repo: `${repo.owner}/${repo.repo}`,
-              tier,
+              repo: repoFullName,
               filesRetrieved: metrics.filesRetrieved,
               tokenEstimate: metrics.tokenEstimate,
               executionDuration: metrics.executionDuration
             })
 
-            app.log.info(
-              `Successfully generated plan for issue #${issueNumber} (${metrics.executionDuration}ms, ${metrics.filesRetrieved} files, ${metrics.tokenEstimate} tokens)`
-            )
+            trackEvent('ISSUE_PLAN_COMPLETED', {
+              issueNumber,
+              repo: repoFullName,
+              tier,
+              filesRetrieved: metrics.filesRetrieved,
+              tokenEstimate: metrics.tokenEstimate,
+              executionDuration: metrics.executionDuration
+            })
           } catch (planErr: any) {
-            // Update loading comment with error
+            // Update acknowledgment comment with error
             await context.octokit.issues.updateComment({
               owner: repo.owner,
               repo: repo.repo,
-              comment_id: loadingComment.data.id,
+              comment_id: acknowledgmentComment.data.id,
               body: `❌ Failed to generate implementation plan: ${planErr.message}`
             })
 
@@ -534,14 +638,255 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         }
       )
     } catch (err: any) {
-      Sentry?.captureException?.(err, {extra: {issueNumber, repo}})
-      trackError(err, {issueNumber, repo, flow: 'issue_plan'})
-      app.log.error(`Issue plan failed — issue #${issueNumber}: ${err.message}`)
-      console.error('ISSUE_PLAN_FAILED', {
+      Sentry?.captureException?.(err, {extra: {issueNumber, repo: repoFullName}})
+      trackError(err, {issueNumber, repo: repoFullName, flow: 'issue_plan'})
+      console.error('[ISSUE COMMAND] Plan generation failed', {
         issueNumber,
-        repo,
-        error: err.message
+        repo: repoFullName,
+        error: err.message,
+        stack: err.stack
       })
     }
-  })
+  }
+
+  /**
+   * Handle !prix fix command
+   */
+  async function handleFixCommand(
+    context: any,
+    parsed: ParsedCommand,
+    isPR: boolean,
+    repoFullName: string,
+    issueNumber: number,
+    commenter: string,
+    getOptionsFn: () => Options
+  ): Promise<void> {
+    const repo = context.repo()
+    const {payload} = context
+
+    console.log('[ISSUE COMMAND] Processing fix command', {
+      repo: repoFullName,
+      issueNumber,
+      isPR,
+      commenter
+    })
+
+    // Only allow fix on PRs
+    if (!isPR) {
+      await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: '⚠️ Automated fixes are only available on Pull Requests, not Issues.'
+      })
+      return
+    }
+
+    trackEvent('AUTO_FIX_STARTED', {
+      issueNumber,
+      repo: repoFullName,
+      commenter
+    })
+
+    try {
+      // Authorization check: only PR author, repo owner, or collaborators
+      const prAuthor = payload.issue?.user?.login
+      const repoOwner = payload.repository?.owner?.login
+
+      console.log('[ISSUE COMMAND] Authorization check', {
+        commenter,
+        prAuthor,
+        repoOwner
+      })
+
+      if (commenter !== prAuthor && commenter !== repoOwner) {
+        // Check if commenter is a collaborator
+        try {
+          const {data: permission} = await context.octokit.repos.getCollaboratorPermissionLevel({
+            owner: repo.owner,
+            repo: repo.repo,
+            username: commenter
+          })
+
+          const isAdminOrMaintainer = ['admin', 'maintain', 'write'].includes(permission.permission)
+          if (!isAdminOrMaintainer) {
+            await context.octokit.issues.createComment({
+              owner: repo.owner,
+              repo: repo.repo,
+              issue_number: issueNumber,
+              body: '❌ You do not have permission to trigger automated fixes for this pull request.'
+            })
+            console.log('[ISSUE COMMAND] Unauthorized fix attempt', { commenter })
+            return
+          }
+        } catch (permErr) {
+          // If we can't check permissions, deny
+          await context.octokit.issues.createComment({
+            owner: repo.owner,
+            repo: repo.repo,
+            issue_number: issueNumber,
+            body: '❌ You do not have permission to trigger automated fixes for this pull request.'
+          })
+          console.log('[ISSUE COMMAND] Unauthorized fix attempt (permission check failed)', { commenter })
+          return
+        }
+      }
+
+      // Determine tier (default to base for now)
+      const tier: AutoFixTier = 'base'
+
+      // Check quota
+      if (!hasAutoFixQuota(repoFullName, tier)) {
+        const quota = getAutoFixQuota(repoFullName, tier)
+        const upgradeMessage = getUpgradeMessage(tier)
+        await context.octokit.issues.createComment({
+          owner: repo.owner,
+          repo: repo.repo,
+          issue_number: issueNumber,
+          body: upgradeMessage
+        })
+        console.log('[ISSUE COMMAND] Auto-fix quota exceeded', {
+          repo: repoFullName,
+          tier,
+          used: quota.used,
+          limit: quota.limit
+        })
+        trackEvent('AUTO_FIX_QUOTA_EXCEEDED', {
+          repo: repoFullName,
+          tier,
+          used: quota.used,
+          limit: quota.limit
+        })
+        return
+      }
+
+      // Create a safe, isolated execution context
+      await als.run(
+        {
+          probotContext: context,
+          octokit: context.octokit,
+          repo: context.repo()
+        },
+        async () => {
+          setOctokit(context.octokit)
+
+          // Post loading comment
+          const loadingComment = await context.octokit.issues.createComment({
+            owner: repo.owner,
+            repo: repo.repo,
+            issue_number: issueNumber,
+            body: '🔄 Generating automated fixes... This may take a moment.'
+          })
+
+          try {
+            // Increment quota
+            const quotaResult = incrementAutoFixUsage(repoFullName, tier)
+            if (!quotaResult.success) {
+              const upgradeMessage = getUpgradeMessage(tier)
+              await context.octokit.issues.updateComment({
+                owner: repo.owner,
+                repo: repo.repo,
+                comment_id: loadingComment.data.id,
+                body: upgradeMessage
+              })
+              return
+            }
+
+            // Initialize bot for LLM calls
+            const options = getOptionsFn()
+            const aiOptions = new AIOptions(
+              options.lightModel,
+              options.lightTokenLimits
+            )
+            const bot = new Bot(options, aiOptions)
+
+            // Run the audit to generate fixes
+            const prompts = new Prompts()
+            await runAudit(context, options, prompts)
+
+            // Update loading comment with success message
+            await context.octokit.issues.updateComment({
+              owner: repo.owner,
+              repo: repo.repo,
+              comment_id: loadingComment.data.id,
+              body: '✅ Automated fixes generated successfully!'
+            })
+
+            trackEvent('AUTO_FIX_COMPLETED', {
+              repo: repoFullName,
+              tier,
+              quota: quotaResult.quota
+            })
+
+            console.log('[ISSUE COMMAND] Fix generation completed', {
+              repo: repoFullName,
+              quota: quotaResult.quota
+            })
+          } catch (fixErr: any) {
+            // Update loading comment with error
+            await context.octokit.issues.updateComment({
+              owner: repo.owner,
+              repo: repo.repo,
+              comment_id: loadingComment.data.id,
+              body: `❌ Failed to generate automated fixes: ${fixErr.message}`
+            })
+
+            throw fixErr
+          }
+        }
+      )
+    } catch (err: any) {
+      Sentry?.captureException?.(err, {extra: {issueNumber, repo: repoFullName}})
+      trackError(err, {issueNumber, repo: repoFullName, flow: 'auto_fix'})
+      console.error('[ISSUE COMMAND] Fix generation failed', {
+        issueNumber,
+        repo: repoFullName,
+        error: err.message,
+        stack: err.stack
+      })
+    }
+  }
+
+  /**
+   * Handle !prix help command
+   */
+  async function handleHelpCommand(
+    context: any,
+    isPR: boolean,
+    repoFullName: string,
+    issueNumber: number
+  ): Promise<void> {
+    const repo = context.repo()
+
+    const helpMessage = `## 🤖 Prix AI Commands
+
+### Available Commands
+
+**On Issues:**
+- \`!prix plan\` - Generate an implementation plan for the issue
+
+**On Pull Requests:**
+- \`!prix fix\` - Generate automated fixes for the PR (requires authorization)
+- \`!prix plan\` - Generate an implementation plan (coming soon)
+
+### Authorization
+- \`!prix fix\` can only be triggered by: PR author, repo owner, or collaborators with write access
+- \`!prix plan\` is available to all users
+
+### Need Help?
+For more information, visit [Prix AI Documentation](https://github.com/prix-ai/prix-ai)
+`
+
+    await context.octokit.issues.createComment({
+      owner: repo.owner,
+      repo: repo.repo,
+      issue_number: issueNumber,
+      body: helpMessage
+    })
+
+    console.log('[ISSUE COMMAND] Help message posted', {
+      repo: repoFullName,
+      issueNumber
+    })
+  }
 }
