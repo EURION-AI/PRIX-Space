@@ -310,7 +310,9 @@ ${tag}`
     astValid?: boolean,
     remedy?: string,
     validationConfidence?: 'strong' | 'partial' | 'failed',
-    originalCode?: string
+    originalCode?: string,
+    normalizedSeverity?: string,
+    normalizedType?: string
   ) {
     // QUALITY FILTER: Skip low-confidence comments
     if (validationConfidence === 'failed' && !remedy) {
@@ -328,30 +330,37 @@ ${tag}`
     let severityEmoji = '⚠️'
     let severityLabel = 'Minor'
 
+    // Use normalized severity/type if provided (deterministic from raw AI response)
+    if (normalizedSeverity) {
+      level = normalizedSeverity
+    }
+    if (normalizedType) {
+      type = normalizedType
+    }
+
     if (match != null) {
-      level = match[1].toLowerCase()
-      type = match[2]
+      // Only override if normalized data not provided
+      if (!normalizedSeverity) {
+        level = match[1].toLowerCase()
+      }
+      if (!normalizedType) {
+        type = match[2]
+      }
       description = match[3].trim()
+    }
 
-      // FIX: Force critical level for runtime-blocking issues
-      const descLower = description.toLowerCase()
-      if (/undefined|syntax error|runtime error|invalid token|import error|cannot find|nameerror|typeerror|referenceerror/i.test(descLower)) {
-        level = 'critical'
-      }
-
-      if (level === 'critical') {
-        severityEmoji = '🔴'
-        severityLabel = 'Critical Runtime Issue'
-      } else if (level === 'major') {
-        severityEmoji = '🟠'
-        severityLabel = 'Major'
-      } else if (level === 'minor') {
-        severityEmoji = '🟡'
-        severityLabel = 'Minor'
-      } else if (level === 'info') {
-        severityEmoji = '🔵'
-        severityLabel = 'Info'
-      }
+    if (level === 'critical') {
+      severityEmoji = '🔴'
+      severityLabel = 'Critical Runtime Issue'
+    } else if (level === 'major') {
+      severityEmoji = '🟠'
+      severityLabel = 'Major'
+    } else if (level === 'minor') {
+      severityEmoji = '🟡'
+      severityLabel = 'Minor'
+    } else if (level === 'info') {
+      severityEmoji = '🔵'
+      severityLabel = 'Info'
     }
 
     // Extract function name and variable names for context

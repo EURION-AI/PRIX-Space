@@ -67,6 +67,134 @@ import {
 } from './auto-fix-quota'
 
 /**
+ * Normalized issue structure extracted from raw AI response
+ */
+interface NormalizedIssue {
+  severity: string
+  type: string
+  rootCause: string
+  symbols: string[]
+  runtimeRisk: boolean
+}
+
+/**
+ * Extract structured data from raw AI response before formatting
+ * This ensures severity/type are deterministic, not regex-based cleanup
+ */
+function normalizeIssueFromRaw(rawResponse: string): NormalizedIssue {
+  const normalized: NormalizedIssue = {
+    severity: 'minor',
+    type: 'bug',
+    rootCause: '',
+    symbols: [],
+    runtimeRisk: false
+  }
+
+  const lower = rawResponse.toLowerCase()
+
+  // Extract severity from raw response format: "Critical | Bug - ..."
+  const severityMatch = rawResponse.match(/^(\d+[-:]\d+):\s*(critical|major|minor|info)\s*\|/i)
+  if (severityMatch) {
+    normalized.severity = severityMatch[2].toLowerCase()
+  }
+
+  // Extract type from raw response format: "Critical | Bug - ..."
+  const typeMatch = rawResponse.match(/^(\d+[-:]\d+):\s*\w+\s*\|\s*(bug|security|performance|syntax)/i)
+  if (typeMatch) {
+    normalized.type = typeMatch[2].toLowerCase()
+  }
+
+  // Extract symbols (variable/function names) from backticks or quotes
+  const symbolMatches = rawResponse.match(/[`'"](\w+)['"`]/g)
+  if (symbolMatches) {
+    normalized.symbols = [...new Set(symbolMatches.map(m => m.replace(/[`'"]/g, '')))]
+  }
+
+  // Determine root cause by analyzing the description
+  if (/undefined|not defined|cannot find|nameerror/i.test(rawResponse)) {
+    normalized.rootCause = 'undefined_reference'
+    normalized.runtimeRisk = true
+  } else if (/syntax error|invalid token|parse error/i.test(rawResponse)) {
+    normalized.rootCause = 'syntax_error'
+    normalized.runtimeRisk = true
+  } else if (/mutat|modif[iy]|shared state/i.test(rawResponse)) {
+    normalized.rootCause = 'unsafe_mutation'
+  } else if (/null|undefined/i.test(rawResponse)) {
+    normalized.rootCause = 'null_safety'
+    normalized.runtimeRisk = true
+  } else if (/async|await|race condition/i.test(rawResponse)) {
+    normalized.rootCause = 'async_handling'
+  } else if (/security|vulnerab|injection/i.test(rawResponse)) {
+    normalized.rootCause = 'security'
+    normalized.runtimeRisk = true
+  } else if (/performance|slow|ineffici/i.test(rawResponse)) {
+    normalized.rootCause = 'performance'
+  } else {
+    normalized.rootCause = 'general_bug'
+  }
+
+  // Force critical for runtime-blocking issues
+  if (normalized.runtimeRisk && normalized.severity !== 'critical') {
+    normalized.severity = 'critical'
+  }
+
+  return normalized
+}
+
+/**
+ * Compute semantic hash for issue deduplication
+ * Groups issues by: symbols, line range, root cause
+ */
+function computeSemanticHash(issue: {
+  startLine: number
+  endLine: number
+  normalized: NormalizedIssue
+}): string {
+  const symbols = issue.normalized.symbols.sort().join(',')
+  return `${issue.startLine}-${issue.endLine}:${issue.normalized.rootCause}:${symbols}`
+}
+
+/**
+ * Collapse duplicate issues by semantic similarity
+ * Groups issues with same symbol, line range, and root cause
+ */
+function collapseDuplicateIssues(reviews: Review[]): Review[] {
+  const normalizedReviews = reviews.map(r => {
+    const normalized = normalizeIssueFromRaw(r.comment)
+    return {
+      ...r,
+      normalizedSeverity: normalized.severity,
+      normalizedType: normalized.type,
+      normalized
+    }
+  })
+
+  const seen = new Set<string>()
+  const collapsed: Review[] = []
+
+  for (const review of normalizedReviews) {
+    const hash = computeSemanticHash(review)
+
+    if (seen.has(hash)) {
+      // Skip duplicate
+      continue
+    }
+
+    seen.add(hash)
+    // Remove internal normalized field before returning
+    const {normalized, ...cleanReview} = review
+    collapsed.push(cleanReview)
+  }
+
+  const dedupCount = reviews.length - collapsed.length
+  if (dedupCount > 0) {
+    info(`Semantic deduplication: collapsed ${dedupCount} duplicate issue(s)`)
+  }
+
+  return collapsed
+}
+
+/**
  * Helper to safely extract PR number from both pull_request and issue_comment events
  */
 function getSafePRNumber(context: any): number | null {
@@ -1385,6 +1513,9 @@ ${hunks.oldHunk}
                     `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`,
                     undefined,
                     undefined,
+                    undefined,
+                    undefined,
+                    undefined,
                     undefined
                   )
                   reviewCount += 1
@@ -1752,7 +1883,9 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode
+                  originalCode,
+                  review.normalizedSeverity,
+                  review.normalizedType
                 )
               } else {
                 await commenter.bufferReviewComment(
@@ -1763,7 +1896,9 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode
+                  originalCode,
+                  review.normalizedSeverity,
+                  review.normalizedType
                 )
               }
             } catch (e: any) {
@@ -2084,6 +2219,8 @@ interface Review {
   label?: string
   autoPREligible?: boolean
   reason?: string
+  normalizedSeverity?: string
+  normalizedType?: string
 }
 
 // =============================================================================
@@ -2142,13 +2279,13 @@ function parseReview(
 
   // Try structured JSON parsing first
   const structuredResult = parseStructuredResponse(response)
-  
+
   if (structuredResult.success && structuredResult.data) {
     info('Parser: Structured JSON parsing successful')
     recordParserMetric('strictParse', structuredResult.data.confidence >= 0.8 ? 'high' : 'medium')
-    
+
     const reviews: Review[] = []
-    
+
     for (const issue of structuredResult.data.issues) {
       // Map line numbers to patches
       let startLine = issue.startLine
@@ -2199,12 +2336,19 @@ function parseReview(
 
     const summary = `Parser: Extracted ${reviews.length} structured review(s)`
     info(summary)
-    return reviews
+
+    // Apply semantic deduplication to structured reviews
+    const collapsed = collapseDuplicateIssues(reviews)
+    return collapsed
   }
 
   // Fallback to legacy regex parsing if structured parsing fails
   info('Parser: Structured parsing failed, falling back to legacy regex')
-  return parseReviewLegacy(response, patches, debug)
+  const legacyReviews = parseReviewLegacy(response, patches, debug)
+
+  // Apply semantic deduplication to legacy reviews
+  const collapsedLegacy = collapseDuplicateIssues(legacyReviews)
+  return collapsedLegacy
 }
 
 /**
