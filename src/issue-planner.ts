@@ -126,8 +126,69 @@ export const TOKEN_BUDGET = {
   MAX_SNIPPET_LINES: 80,
   MAX_RETRIES: 1,
   MAX_SUMMARY_CHARS: 300,
-  MAX_SYMBOLS_PER_FILE: 10
+  MAX_SYMBOLS_PER_FILE: 10,
+  MAX_EXPANDED_TOKENS: 5000,
+  MAX_EXPANSION_DEPTH: 1,
+  CACHE_TTL_MS: 60 * 60 * 1000, // 1 hour TTL
+  MAX_OUTPUT_TOKENS: 1800 // Hard limit on AI output to prevent rambling
 } as const
+
+// =============================================================================
+// SMART TRUNCATION (NEW)
+// =============================================================================
+
+/**
+ * Smart truncation that cuts at nearest function boundary, export, class, or JSX block
+ * instead of blindly truncating at character limit which can cut syntax midway
+ */
+export const smartTruncate = (content: string, maxLength: number): string => {
+  if (content.length <= maxLength) {
+    return content
+  }
+
+  const truncated = content.substring(0, maxLength)
+  
+  // Look for the nearest safe boundary before the truncation point
+  const boundaries = [
+    /\nexport\s+(?:const|function|class|interface)\s+\w+/g,  // Export statements
+    /\nfunction\s+\w+\s*\(/g,                               // Function declarations
+    /\nconst\s+\w+\s*=\s*(?:async\s+)?\(?/g,               // Const function assignments
+    /\nclass\s+\w+/g,                                        // Class declarations
+    /\ninterface\s+\w+/g,                                    // Interface declarations
+    /\n\/\*\*[\s\S]*?\*\//g,                               // JSDoc comments
+    /\n\/\/.*$/gm,                                          // Single-line comments
+    /\n\s*\n/g,                                             // Blank lines
+  ]
+
+  let bestMatchIndex = -1
+  let bestMatch = ''
+
+  // Search for the last occurrence of any boundary before the truncation point
+  for (const boundary of boundaries) {
+    let match
+    const regex = new RegExp(boundary.source, boundary.flags)
+    while ((match = regex.exec(truncated)) !== null) {
+      if (match.index > bestMatchIndex && match.index < maxLength - 100) {
+        bestMatchIndex = match.index
+        bestMatch = match[0]
+      }
+    }
+  }
+
+  // If we found a good boundary, truncate there
+  if (bestMatchIndex > 0) {
+    return content.substring(0, bestMatchIndex) + '\n... [truncated at boundary]'
+  }
+
+  // Fallback: try to truncate at the last newline
+  const lastNewline = truncated.lastIndexOf('\n')
+  if (lastNewline > maxLength - 200) {
+    return content.substring(0, lastNewline) + '\n... [truncated]'
+  }
+
+  // Final fallback: blind truncation
+  return truncated + '\n... [truncated]'
+}
 
 // =============================================================================
 // SEMANTIC SUMMARIZATION (NEW)
@@ -138,10 +199,15 @@ export interface FileSummary {
   summary: string
   symbols: string[]
   estimatedLines: number
+  semanticRole?: string
+  dependencies?: string[]
+  uiElements?: string[]
+  dataFlow?: string[]
 }
 
 /**
- * Generate semantic summary of a file without full content dump
+ * Generate semantic summary of a file using AST analysis with ts-morph
+ * Extracts JSX tags, React hooks, exports, fetch calls, route handlers, state usage, props, API calls, context usage
  */
 export const generateFileSummary = async (
   content: string,
@@ -149,44 +215,216 @@ export const generateFileSummary = async (
 ): Promise<FileSummary> => {
   const lines = content.split('\n')
   const symbols: string[] = []
+  const dependencies: string[] = []
+  const uiElements: string[] = []
+  const dataFlow: string[] = []
+  const reactHooks: string[] = []
+  const apiCalls: string[] = []
+  const contextUsage: string[] = []
 
-  // Extract symbols (component names, functions, exports)
-  for (const line of lines) {
-    // TypeScript/JavaScript exports
-    const exportMatch = line.match(/export\s+(?:const|function|class|interface)\s+(\w+)/)
-    if (exportMatch) symbols.push(exportMatch[1])
+  try {
+    // Try to use ts-morph for TypeScript/JavaScript files
+    if (path.endsWith('.ts') || path.endsWith('.tsx') || path.endsWith('.js') || path.endsWith('.jsx')) {
+      const tsMorph = await import('ts-morph')
+      const { Project, SyntaxKind } = tsMorph
+      
+      const project = new Project({
+        useInMemoryFileSystem: true,
+      })
 
-    // React components
-    const componentMatch = line.match(/function\s+(\w+)\s*\(|const\s+(\w+)\s*=/)
-    if (componentMatch) {
-      const name = componentMatch[1] || componentMatch[2]
-      if (name && name[0] === name[0].toUpperCase()) symbols.push(name)
+      // Create a temporary source file
+      const sourceFile = project.createSourceFile(path, content)
+
+      // Extract exports
+      const exportDeclarations = sourceFile.getExportDeclarations()
+      for (const exportDecl of exportDeclarations) {
+        const moduleSpecifier = exportDecl.getModuleSpecifierValue()
+        if (moduleSpecifier) dependencies.push(moduleSpecifier)
+      }
+
+      // Extract functions and classes
+      const functions = sourceFile.getFunctions()
+      const classes = sourceFile.getClasses()
+      const interfaces = sourceFile.getInterfaces()
+
+      functions.forEach((fn: any) => {
+        const name = fn.getName()
+        if (name) symbols.push(name)
+        
+        // Check for async functions (potential API calls)
+        if (fn.isAsync()) {
+          dataFlow.push(`async function: ${name}`)
+        }
+
+        // Check for fetch calls inside functions
+        fn.getDescendantsOfKind(SyntaxKind.CallExpression).forEach((callExpr: any) => {
+          const expr = callExpr.getExpression().getText()
+          if (expr === 'fetch' || expr.includes('axios') || expr.includes('request')) {
+            apiCalls.push(`${name} calls ${expr}`)
+          }
+        })
+      })
+
+      classes.forEach((cls: any) => {
+        const name = cls.getName()
+        if (name) symbols.push(name)
+        
+        // Check for React components (extends Component or has JSX)
+        const isReactComponent = cls.getExtends()?.getText().includes('Component') || 
+                                sourceFile.getDescendantsOfKind(SyntaxKind.JsxElement).length > 0
+        
+        if (isReactComponent) {
+          dataFlow.push(`React component: ${name}`)
+        }
+      })
+
+      interfaces.forEach((iface: any) => {
+        const name = iface.getName()
+        if (name) symbols.push(name)
+      })
+
+      // Extract React hooks
+      sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression).forEach((callExpr: any) => {
+        const expr = callExpr.getExpression().getText()
+        if (expr.startsWith('use') && expr.length > 3 && expr[3] === expr[3].toUpperCase()) {
+          reactHooks.push(expr)
+        }
+      })
+
+      // Extract JSX tags (for React components)
+      if (path.endsWith('.tsx') || path.endsWith('.jsx')) {
+        const jsxElements = sourceFile.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)
+        const jsxOpeningElements = sourceFile.getDescendantsOfKind(SyntaxKind.JsxOpeningElement)
+        
+        const allJsxElements = [...jsxElements, ...jsxOpeningElements]
+        const uniqueTags = new Set<string>()
+        
+        allJsxElements.forEach((jsx: any) => {
+          const tagName = jsx.getTagNameNode().getText()
+          // Only include custom components (capitalized) or common UI elements
+          if (tagName[0] === tagName[0].toUpperCase() || 
+              ['Button', 'Input', 'Form', 'Modal', 'Card', 'Nav', 'Header', 'Footer', 'Sidebar'].includes(tagName)) {
+            uniqueTags.add(tagName)
+          }
+        })
+        
+        uiElements.push(...Array.from(uniqueTags))
+      }
+
+      // Extract context usage
+      sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression).forEach((callExpr: any) => {
+        const expr = callExpr.getExpression().getText()
+        if (expr.includes('Context') || expr.includes('createContext') || expr.includes('useContext')) {
+          contextUsage.push(expr)
+        }
+      })
+
+      // Extract variable declarations for state management
+      sourceFile.getVariableStatements().forEach((varStmt: any) => {
+        varStmt.getDeclarations().forEach((decl: any) => {
+          const name = decl.getName()
+          const type = decl.getTypeNode()?.getText()
+          if (type?.includes('useState') || type?.includes('useReducer')) {
+            dataFlow.push(`state: ${name}`)
+          }
+        })
+      })
+    }
+  } catch (error) {
+    // Fallback to regex-based extraction if ts-morph fails
+    console.log('[SUMMARY] ts-morph failed, using fallback for:', path, error)
+    
+    // Extract symbols (component names, functions, exports)
+    for (const line of lines) {
+      const exportMatch = line.match(/export\s+(?:const|function|class|interface)\s+(\w+)/)
+      if (exportMatch) symbols.push(exportMatch[1])
+
+      const componentMatch = line.match(/function\s+(\w+)\s*\(|const\s+(\w+)\s*=/)
+      if (componentMatch) {
+        const name = componentMatch[1] || componentMatch[2]
+        if (name && name[0] === name[0].toUpperCase()) symbols.push(name)
+      }
+
+      // Extract React hooks
+      const hookMatch = line.match(/(use\w+)\(/)
+      if (hookMatch) reactHooks.push(hookMatch[1])
+
+      // Extract fetch calls
+      if (line.includes('fetch(') || line.includes('axios.') || line.includes('request(')) {
+        apiCalls.push('API call detected')
+      }
     }
   }
 
-  // Generate semantic summary based on path and symbols
-  let summary = ''
+  // Determine semantic role
+  let semanticRole = 'module'
   const filename = path.split('/').pop() || path
+  const lowerPath = path.toLowerCase()
 
-  if (filename.includes('component') || symbols.some(s => s[0] === s[0].toUpperCase())) {
-    summary = `UI component with exports: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
+  if (lowerPath.includes('/components/') || lowerPath.includes('/component/')) {
+    semanticRole = 'ui-component'
+  } else if (lowerPath.includes('/pages/') || lowerPath.includes('/page/')) {
+    semanticRole = 'page'
+  } else if (lowerPath.includes('/hooks/') || filename.includes('use')) {
+    semanticRole = 'react-hook'
+  } else if (lowerPath.includes('/api/') || lowerPath.includes('/routes/')) {
+    semanticRole = 'api-handler'
+  } else if (lowerPath.includes('/utils/') || lowerPath.includes('/helpers/')) {
+    semanticRole = 'utility'
+  } else if (lowerPath.includes('/services/') || lowerPath.includes('/lib/')) {
+    semanticRole = 'service'
   } else if (filename.includes('api') || filename.includes('route')) {
-    summary = `API route handler with endpoints: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
-  } else if (filename.includes('hook') || filename.includes('use')) {
-    summary = `React hook: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
-  } else if (filename.includes('util') || filename.includes('helper')) {
-    summary = `Utility functions: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
-  } else if (symbols.length > 0) {
-    summary = `Module exports: ${symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE).join(', ')}`
-  } else {
-    summary = `File (${lines.length} lines)`
+    semanticRole = 'api-handler'
+  } else if (reactHooks.length > 0) {
+    semanticRole = 'react-hook'
+  } else if (uiElements.length > 0) {
+    semanticRole = 'ui-component'
   }
+
+  // Build comprehensive summary
+  const summaryParts: string[] = []
+
+  if (semanticRole !== 'module') {
+    summaryParts.push(`${semanticRole.replace('-', ' ')}`)
+  }
+
+  if (symbols.length > 0) {
+    summaryParts.push(`exports: ${symbols.slice(0, 5).join(', ')}`)
+  }
+
+  if (reactHooks.length > 0) {
+    summaryParts.push(`hooks: ${reactHooks.slice(0, 3).join(', ')}`)
+  }
+
+  if (uiElements.length > 0) {
+    summaryParts.push(`UI: ${uiElements.slice(0, 3).join(', ')}`)
+  }
+
+  if (apiCalls.length > 0) {
+    summaryParts.push(`API calls`)
+  }
+
+  if (contextUsage.length > 0) {
+    summaryParts.push(`context usage`)
+  }
+
+  if (dataFlow.length > 0) {
+    summaryParts.push(`manages state/data`)
+  }
+
+  const summary = summaryParts.length > 0 
+    ? summaryParts.join(' | ')
+    : `File (${lines.length} lines)`
 
   return {
     path,
     summary: summary.substring(0, TOKEN_BUDGET.MAX_SUMMARY_CHARS),
     symbols: symbols.slice(0, TOKEN_BUDGET.MAX_SYMBOLS_PER_FILE),
-    estimatedLines: lines.length
+    estimatedLines: lines.length,
+    semanticRole,
+    dependencies: dependencies.slice(0, 10),
+    uiElements: uiElements.slice(0, 10),
+    dataFlow: dataFlow.slice(0, 5)
   }
 }
 
@@ -234,6 +472,12 @@ export const ISSUE_MODE_PROMPTS: Record<IssueMode, string> = {
 // HEURISTIC FILE RETRIEVAL (NEW - TOKEN OPTIMIZATION)
 // =============================================================================
 
+interface FileScore {
+  path: string
+  score: number
+  reasons: string[]
+}
+
 export const heuristicFileSelection = (
   issueTitle: string,
   issueBody: string,
@@ -241,44 +485,116 @@ export const heuristicFileSelection = (
   issueMode: IssueMode
 ): string[] => {
   const text = (issueTitle + ' ' + issueBody).toLowerCase()
-  const selected: string[] = []
-
-  // UI issues - search components, pages, layouts
-  if (issueMode === 'ui') {
-    const uiPaths = repoFiles.filter(f =>
-      f.includes('component') ||
-      f.includes('page') ||
-      f.includes('layout') ||
-      f.includes('nav') ||
-      f.includes('button') ||
-      f.includes('footer') ||
-      f.includes('header')
-    )
-    selected.push(...uiPaths.slice(0, 5))
-  }
-
-  // Backend issues - search api, auth, db
-  if (issueMode === 'backend') {
-    const backendPaths = repoFiles.filter(f =>
-      f.includes('api') ||
-      f.includes('auth') ||
-      f.includes('db') ||
-      f.includes('model') ||
-      f.includes('controller') ||
-      f.includes('service')
-    )
-    selected.push(...backendPaths.slice(0, 5))
-  }
-
-  // Default: select files matching keywords
   const keywords = text.split(/\s+/).filter(w => w.length > 3).slice(0, 5)
-  for (const keyword of keywords) {
-    const matches = repoFiles.filter(f => f.toLowerCase().includes(keyword))
-    selected.push(...matches.slice(0, 2))
-    if (selected.length >= 5) break
-  }
 
-  return [...new Set(selected)].slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
+  const scoredFiles: FileScore[] = repoFiles.map(filePath => {
+    const lowerPath = filePath.toLowerCase()
+    let score = 0
+    const reasons: string[] = []
+
+    // Score 1: Keyword match in filename/path
+    for (const keyword of keywords) {
+      if (lowerPath.includes(keyword)) {
+        score += 10
+        reasons.push(`keyword match: ${keyword}`)
+      }
+    }
+
+    // Score 2: Folder relevance based on issue mode
+    if (issueMode === 'ui') {
+      if (lowerPath.includes('/components/') || lowerPath.includes('/component/')) {
+        score += 15
+        reasons.push('ui component folder')
+      }
+      if (lowerPath.includes('/pages/') || lowerPath.includes('/page/')) {
+        score += 12
+        reasons.push('ui page folder')
+      }
+      if (lowerPath.includes('/layouts/') || lowerPath.includes('/layout/')) {
+        score += 10
+        reasons.push('layout folder')
+      }
+      if (lowerPath.includes('button') || lowerPath.includes('nav') || lowerPath.includes('header')) {
+        score += 8
+        reasons.push('ui-related keyword')
+      }
+    } else if (issueMode === 'backend') {
+      if (lowerPath.includes('api')) {
+        score += 15
+        reasons.push('api folder')
+      }
+      if (lowerPath.includes('auth')) {
+        score += 12
+        reasons.push('auth folder')
+      }
+      if (lowerPath.includes('db') || lowerPath.includes('model')) {
+        score += 10
+        reasons.push('database folder')
+      }
+      if (lowerPath.includes('controller') || lowerPath.includes('service')) {
+        score += 8
+        reasons.push('backend folder')
+      }
+    } else if (issueMode === 'performance') {
+      if (lowerPath.includes('config') || lowerPath.includes('webpack') || lowerPath.includes('vite')) {
+        score += 15
+        reasons.push('config folder')
+      }
+      if (lowerPath.includes('cache')) {
+        score += 12
+        reasons.push('cache folder')
+      }
+    } else if (issueMode === 'security') {
+      if (lowerPath.includes('auth') || lowerPath.includes('middleware')) {
+        score += 15
+        reasons.push('security-critical folder')
+      }
+      if (lowerPath.includes('validation')) {
+        score += 12
+        reasons.push('validation folder')
+      }
+    }
+
+    // Score 3: Filename patterns (root files, index files)
+    const filename = filePath.split('/').pop() || ''
+    if (filename === 'index.ts' || filename === 'index.js' || filename === 'index.tsx') {
+      score += 5
+      reasons.push('index file')
+    }
+    if (!filePath.includes('/')) {
+      score += 3
+      reasons.push('root file')
+    }
+
+    // Score 4: File extension relevance
+    if (issueMode === 'ui' && (filePath.endsWith('.tsx') || filePath.endsWith('.jsx'))) {
+      score += 5
+      reasons.push('react component extension')
+    }
+    if (issueMode === 'backend' && (filePath.endsWith('.ts') || filePath.endsWith('.js'))) {
+      score += 3
+      reasons.push('backend extension')
+    }
+
+    return { path: filePath, score, reasons }
+  })
+
+  // Sort by score (highest first) and return top files
+  scoredFiles.sort((a, b) => b.score - a.score)
+
+  const topFiles = scoredFiles
+    .filter(f => f.score > 0) // Only return files with positive scores
+    .slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
+    .map(f => f.path)
+
+  console.log('[HEURISTIC SELECTION] Top files:', topFiles.map((path, i) => ({
+    rank: i + 1,
+    path,
+    score: scoredFiles.find(f => f.path === path)?.score,
+    reasons: scoredFiles.find(f => f.path === path)?.reasons
+  })))
+
+  return topFiles
 }
 
 // =============================================================================
@@ -474,14 +790,49 @@ export const IGNORED_PATTERNS = [
 // STAGE 1: LIGHTWEIGHT REPOSITORY MAPPING
 // =============================================================================
 
+// Simple in-memory cache for repository structures
+interface CacheEntry {
+  structure: RepositoryStructure
+  timestamp: number
+}
+
+const repoStructureCache = new Map<string, CacheEntry>()
+
+/**
+ * Generate cache key from owner, repo, and ref
+ */
+const getCacheKey = (owner: string, repo: string, ref: string): string => {
+  return `${owner}/${repo}/${ref}`
+}
+
+/**
+ * Check if cache entry is valid (not expired)
+ */
+const isCacheValid = (entry: CacheEntry): boolean => {
+  const now = Date.now()
+  return (now - entry.timestamp) < TOKEN_BUDGET.CACHE_TTL_MS
+}
+
 /**
  * Collect lightweight repository structure without loading file contents
+ * Uses caching to avoid expensive GitHub API calls
  */
 export const mapRepositoryStructure = async (
   owner: string,
   repo: string,
   ref: string = 'HEAD'
 ): Promise<RepositoryStructure> => {
+  const cacheKey = getCacheKey(owner, repo, ref)
+
+  // Check cache first
+  const cachedEntry = repoStructureCache.get(cacheKey)
+  if (cachedEntry && isCacheValid(cachedEntry)) {
+    console.log('[REPO CACHE] Using cached structure for', cacheKey)
+    return cachedEntry.structure
+  }
+
+  console.log('[REPO CACHE] Cache miss or expired for', cacheKey, '- fetching from GitHub')
+
   const structure: RepositoryStructure = {
     folders: [],
     files: [],
@@ -554,11 +905,38 @@ export const mapRepositoryStructure = async (
     structure.extensions = Array.from(extensions)
     structure.folders = Array.from(folders).slice(0, 100) // Limit folders
 
+    // Cache the result
+    repoStructureCache.set(cacheKey, {
+      structure,
+      timestamp: Date.now()
+    })
+
+    console.log('[REPO CACHE] Cached structure for', cacheKey, 'with', structure.files.length, 'files')
+
   } catch (error: any) {
     console.error('Error mapping repository structure:', error.message)
   }
 
   return structure
+}
+
+/**
+ * Clear repository structure cache (call on push events to invalidate)
+ */
+export const clearRepoCache = (owner?: string, repo?: string): void => {
+  if (owner && repo) {
+    // Clear specific repo cache
+    for (const key of repoStructureCache.keys()) {
+      if (key.startsWith(`${owner}/${repo}/`)) {
+        repoStructureCache.delete(key)
+        console.log('[REPO CACHE] Cleared cache for', key)
+      }
+    }
+  } else {
+    // Clear all cache
+    repoStructureCache.clear()
+    console.log('[REPO CACHE] Cleared all cache')
+  }
 }
 
 /**
@@ -664,7 +1042,7 @@ Limit to ${limits.maxFiles} files maximum.
 
 Return ONLY valid JSON array, no markdown formatting.`
 
-    const [response] = await bot.chat(prompt, {})
+    const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
 
     // Parse response
     const predictions = parseLLMPredictions(response)
@@ -830,8 +1208,9 @@ export const expandContext = async (
 
   const expandedFiles = [...files]
   const importedPaths = new Set<string>()
+  let totalExpandedChars = 0
 
-  // Extract imports from retrieved files
+  // Extract imports from retrieved files (depth 1 only - don't recursively expand)
   for (const file of files) {
     const imports = extractImports(file.content, file.path)
     for (const imp of imports) {
@@ -839,9 +1218,15 @@ export const expandContext = async (
     }
   }
 
-  // Try to resolve and retrieve imported files
+  // Try to resolve and retrieve imported files with safety limits
   for (const importPath of Array.from(importedPaths).slice(0, 5)) {
     if (expandedFiles.length >= limits.maxFiles) break
+
+    // Check if adding more files would exceed expanded token budget
+    if (totalExpandedChars >= TOKEN_BUDGET.MAX_EXPANDED_TOKENS) {
+      console.log('[CONTEXT EXPANSION] Reached MAX_EXPANDED_TOKENS limit')
+      break
+    }
 
     const resolvedPath = resolveImportPath(importPath, structure)
     if (!resolvedPath) continue
@@ -856,16 +1241,34 @@ export const expandContext = async (
 
       if (!Array.isArray(file) && file.type === 'file' && file.content) {
         const content = Buffer.from(file.content, 'base64').toString()
+        const fileSize = content.length
+
+        // Check if this file would exceed the token budget
+        if (totalExpandedChars + fileSize > TOKEN_BUDGET.MAX_EXPANDED_TOKENS) {
+          console.log('[CONTEXT EXPANSION] File would exceed token budget, skipping:', resolvedPath)
+          continue
+        }
+
         expandedFiles.push({
           path: resolvedPath,
           content,
-          size: content.length
+          size: fileSize
         })
+
+        totalExpandedChars += fileSize
+        console.log('[CONTEXT EXPANSION] Added file:', resolvedPath, 'size:', fileSize, 'total:', totalExpandedChars)
       }
     } catch (error) {
       // File not found or inaccessible, skip
     }
   }
+
+  console.log('[CONTEXT EXPANSION] Summary', {
+    originalFiles: files.length,
+    expandedFiles: expandedFiles.length,
+    totalExpandedChars,
+    maxExpandedTokens: TOKEN_BUDGET.MAX_EXPANDED_TOKENS
+  })
 
   return expandedFiles
 }
@@ -919,176 +1322,6 @@ const resolveImportPath = (importPath: string, structure: RepositoryStructure): 
   )
 
   return candidates[0] || null
-}
-
-// =============================================================================
-// STAGE 5: IMPLEMENTATION PLAN GENERATION
-// =============================================================================
-
-/**
- * Generate implementation plan using LLM
- */
-export const generateImplementationPlan = async (
-  issueTitle: string,
-  issueBody: string,
-  files: FileContent[],
-  structure: RepositoryStructure,
-  bot: Bot,
-  limits: PlanTierLimits
-): Promise<ImplementationPlan> => {
-  try {
-    // Build context
-    const filesContext = buildFilesContext(files)
-    const structureSummary = buildStructureSummary(structure)
-
-    const prompt = `You are a senior software engineer. Generate an implementation plan for the following issue.
-
-ISSUE:
-Title: ${issueTitle}
-Body: ${issueBody}
-
-REPOSITORY CONTEXT:
-Frameworks: ${structure.frameworkHints.join(', ') || 'Unknown'}
-${structureSummary}
-
-RELEVANT FILES:
-${filesContext}
-
-TASK:
-Generate a structured implementation plan. Return a JSON object with:
-- complexity: "Low" | "Medium" | "High"
-- estimatedScope: { filesAffected: number, effort: string (e.g., "2-4 hours"), riskLevel: string (e.g., "Low/Medium/High") }
-- understanding: short explanation of the issue and affected systems
-- relevantAreas: array of relevant systems/files/modules
-- phases: array of { title, purpose, tasks: [], risks: [] } (max ${limits.maxPhases} phases)
-- testingChecklist: array of test items
-- aiPrompts: array of SHORT practical coding prompts (1-2 sentences each)
-
-Guidelines:
-- Be specific and actionable
-- Focus on practical implementation steps
-- Include edge cases and risks
-- Keep AI prompts concise and practical
-- For small issues, use compact plans
-- For large issues, split into phases
-- Avoid generic filler or fake certainty
-
-Return ONLY valid JSON, no markdown formatting.`
-
-    // CRITICAL: Log final prompt size before sending to AI
-    console.log('FINAL_PROMPT_SIZE', {
-      chars: prompt.length,
-      kb: prompt.length / 1024,
-      tokens: prompt.length / 4, // Rough estimate
-      fileCount: files.length
-    })
-
-    const [response] = await bot.chat(prompt, {})
-    const plan = parseImplementationPlan(response, files)
-
-    return plan
-  } catch (error: any) {
-    console.error('Error generating implementation plan:', error.message)
-    return getFallbackPlan(issueTitle, issueBody)
-  }
-}
-
-/**
- * Build context from retrieved files
- */
-const buildFilesContext = (files: FileContent[]): string => {
-  const contexts: string[] = []
-  let totalChars = 0
-
-  for (const file of files) {
-    const preview = file.content.length > 500
-      ? file.content.substring(0, 500) + '\n... (truncated)'
-      : file.content
-
-    contexts.push(`### ${file.path}\n\`\`\`\n${preview}\n\`\`\``)
-    totalChars += preview.length
-  }
-
-  // CRITICAL: Log the total context size to detect hidden bloat
-  console.log('BUILT_FILES_CONTEXT', {
-    fileCount: files.length,
-    totalChars,
-    totalKB: totalChars / 1024,
-    avgCharsPerFile: Math.round(totalChars / files.length)
-  })
-
-  return contexts.join('\n\n')
-}
-
-/**
- * Parse implementation plan from LLM response
- * Light cleanup only - preserve raw markdown structure
- */
-const parseImplementationPlan = (response: string, files: FileContent[]): ImplementationPlan => {
-  // Light cleanup: trim whitespace and normalize line endings
-  const cleanedMarkdown = response
-    .trim()
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .replace(/\n{3,}/g, '\n\n') // Remove excessive blank lines
-
-  console.log('PARSED_PLAN', {
-    rawLength: response.length,
-    cleanedLength: cleanedMarkdown.length,
-    preview: cleanedMarkdown.substring(0, 200)
-  })
-
-  // Return simple object with raw markdown - no parsing needed
-  return {
-    complexity: 'Medium', // AI doesn't specify, use default
-    estimatedScope: {
-      filesAffected: files.length,
-      effort: 'Unknown',
-      riskLevel: 'Medium'
-    },
-    understanding: cleanedMarkdown, // Store entire markdown here
-    relevantAreas: [],
-    phases: [], // Not parsing phases anymore
-    testingChecklist: [],
-    aiPrompts: [],
-    rawMarkdown: cleanedMarkdown // Store raw markdown for formatter
-  }
-}
-
-/**
- * Fallback plan when LLM fails
- */
-const getFallbackPlan = (issueTitle: string, issueBody: string): ImplementationPlan => {
-  return {
-    complexity: 'Medium',
-    estimatedScope: {
-      filesAffected: 0,
-      effort: 'Unknown',
-      riskLevel: 'Medium'
-    },
-    understanding: `Issue: ${issueTitle}. Manual analysis required.`,
-    relevantAreas: [],
-    phases: [{
-      title: 'Implementation',
-      purpose: 'Implement the requested changes',
-      tasks: [
-        'Review the issue requirements',
-        'Implement the solution',
-        'Test the changes'
-      ],
-      risks: [
-        'Unknown complexity',
-        'Potential edge cases'
-      ]
-    }],
-    testingChecklist: [
-      'Manual testing required',
-      'Verify issue is resolved'
-    ],
-    aiPrompts: [
-      'Review the issue and implement the solution following best practices.'
-    ]
-  }
 }
 
 // PLAN FORMATTING
@@ -1266,14 +1499,14 @@ export interface PlanOptions {
   issueTitle: string
   issueBody: string
 }
-// CRITICAL: Reset filter metrics at start of new plan generation
-  resetFilterMetrics()
 
-  
 export const generatePlan = async (
   options: PlanOptions,
   bot: Bot
 ): Promise<{plan: ImplementationPlan; metrics: PlanningMetrics}> => {
+  // CRITICAL: Reset filter metrics at start of new plan generation
+  resetFilterMetrics()
+
   const startTime = Date.now()
   const limits = TIER_LIMITS[options.tier]
 
@@ -1337,37 +1570,48 @@ export const generatePlan = async (
       filteredPredictions = predictions.slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
     }
 
-    // Stage 3: Selective File Retrieval with Hallucination Protection
-    let files: FileContent[] = []
-    for (const prediction of filteredPredictions) {
-      // Validate file exists in tree before retrieval
-      if (!validateFileExistsInTree(prediction.path, structure.files)) {
-        console.warn('[HALLUCINATION PROTECTION] Skipping non-existent file:', prediction.path)
-        continue
-      }
+    // Stage 3: Selective File Retrieval with Hallucination Protection (PARALLEL)
+    const validPredictions = filteredPredictions.filter(prediction =>
+      structure && validateFileExistsInTree(prediction.path, structure.files)
+    )
 
-      try {
-        const file = await retrieveSingleFile(
-          prediction.path,
-          options.owner,
-          options.repo,
-          options.ref
-        )
+    // Limit to max files before parallel retrieval
+    const predictionsToRetrieve = validPredictions.slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
 
-        // Truncate content to respect token budget
+    console.log('[PARALLEL RETRIEVAL] Fetching', predictionsToRetrieve.length, 'files in parallel')
+
+    // Parallel file retrieval using Promise.allSettled
+    const retrievalPromises = predictionsToRetrieve.map(prediction =>
+      retrieveSingleFile(
+        prediction.path,
+        options.owner,
+        options.repo,
+        options.ref
+      ).catch(err => {
+        console.warn('[FILE RETRIEVAL ERROR]', { path: prediction.path, error: err.message })
+        return null
+      })
+    )
+
+    const results = await Promise.allSettled(retrievalPromises)
+
+    // Process results
+    const files: FileContent[] = []
+    for (const result of results) {
+      if (result.status === 'fulfilled' && result.value) {
+        const file = result.value
+
+        // Smart truncate content to respect token budget (cuts at function boundaries)
         if (file.content.length > TOKEN_BUDGET.MAX_FILE_CHARS) {
-          file.content = file.content.substring(0, TOKEN_BUDGET.MAX_FILE_CHARS) + '\n... [truncated]'
+          file.content = smartTruncate(file.content, TOKEN_BUDGET.MAX_FILE_CHARS)
         }
 
         files.push(file)
         metrics.filesRetrieved++
-
-        if (files.length >= TOKEN_BUDGET.MAX_RETRIEVED_FILES) break
-      } catch (err: any) {
-        console.warn('[FILE RETRIEVAL ERROR]', { path: prediction.path, error: err.message })
       }
     }
 
+    console.log('[PARALLEL RETRIEVAL] Successfully retrieved', files.length, 'files')
     metrics.retrievalRounds = 1
 
     // Stage 4: Generate Semantic Summaries instead of full content dumps
@@ -1377,10 +1621,6 @@ export const generatePlan = async (
       fileSummaries.push(summary)
     }
 
-    // Estimate tokens from summaries (much more efficient)
-    const totalSummaryChars = fileSummaries.reduce((sum, f) => sum + f.summary.length, 0)
-    metrics.tokenEstimate = Math.ceil(totalSummaryChars / 4)
-
     // Stage 5: Generate Agentic Planning Prompt
     const planningPrompt = generateAgenticPlanningPrompt(
       options.issueTitle,
@@ -1388,6 +1628,9 @@ export const generatePlan = async (
       fileSummaries,
       issueMode
     )
+
+    // Estimate tokens from actual prompt length (more accurate than summaries)
+    metrics.tokenEstimate = Math.ceil(planningPrompt.length / 3.5)
 
     // Stage 6: Implementation Plan Generation with Retry Protection
     let plan: ImplementationPlan
@@ -1455,7 +1698,7 @@ const generateImplementationPlanWithPrompt = async (
   bot: Bot,
   limits: PlanTierLimits
 ): Promise<ImplementationPlan> => {
-  const [response] = await bot.chat(prompt, {})
+  const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
 
   // CRITICAL: Log raw AI response before any processing
   console.log('RAW_AI_RESPONSE', { length: response.length, preview: response.substring(0, 500) })
