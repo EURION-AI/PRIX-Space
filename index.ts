@@ -70,6 +70,19 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   if (getRouter) {
     const router = getRouter('/api')
 
+    // DEBUG: Log ALL incoming HTTP requests
+    app.router.use((req: any, res: any, next: any) => {
+      const eventHeader = req.headers['x-github-event']
+      console.log('[HTTP REQUEST]', {
+        method: req.method,
+        url: req.url,
+        'x-github-event': eventHeader,
+        'x-github-delivery': req.headers['x-github-delivery'],
+        timestamp: new Date().toISOString()
+      })
+      next()
+    })
+
     // Middleware for parsing JSON bodies
     router.use(json())
 
@@ -400,14 +413,60 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     }
   })
 
-  // 4. Event Listener for "Chat with Bot" (Reply to comments)
+  // 4. Event Listener for "Chat with Bot" (Reply to comments) and Fix commands
   app.on('pull_request_review_comment.created', async context => {
     const {payload} = context
     const commentId = payload.comment.id
     const prNumber = payload.pull_request?.number
     const repo = context.repo()
+    const commentBody = payload.comment.body || ''
+    const commenter = payload.comment.user?.login
+    const repoFullName = `${repo.owner}/${repo.repo}`
 
-    // Safety check: ensure it's not the bot replying to itself is handled inside runChat/handleReviewComment
+    // DEBUG: Log all review comment events
+    console.log('[PR REVIEW COMMENT RECEIVED]', {
+      repo: repoFullName,
+      prNumber,
+      commentId,
+      commenter,
+      body: commentBody,
+      timestamp: new Date().toISOString()
+    })
+
+    // SAFETY: Ignore bot comments
+    if (isBotComment(commenter)) {
+      console.log('[PR REVIEW COMMAND] Ignoring bot comment', { commenter })
+      return
+    }
+
+    // Parse command
+    const parsed = parsePrixCommand(commentBody)
+    console.log('[PR REVIEW COMMAND] Parsed command', {
+      isPrixCommand: parsed.isPrixCommand,
+      command: parsed.command,
+      args: parsed.args
+    })
+
+    // Handle !prix fix command
+    if (parsed.isPrixCommand && parsed.command === 'fix') {
+      console.log('[PR REVIEW COMMAND] Processing fix command')
+      
+      // Post acknowledgment
+      await context.octokit.rest.pulls.createReplyForReviewComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        pull_number: prNumber,
+        comment_id: commentId,
+        body: '🤖 **Prix AI Fix**\n\nGenerating fix for this issue...'
+      })
+
+      // TODO: Implement actual fix generation for review comments
+      console.log('[PR REVIEW FIX] Fix generation would run here')
+      
+      return
+    }
+
+    // Original chat reply logic for non-command comments
     app.log.info(
       `Received ${context.name}.${payload.action} for comment ${commentId}`
     )
@@ -415,7 +474,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     trackEvent('CHAT_REPLY_STARTED', {
       commentId,
       prNumber,
-      repo: `${repo.owner}/${repo.repo}`
+      repo: repoFullName
     })
 
     try {
@@ -439,7 +498,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           trackEvent('CHAT_REPLY_COMPLETED', {
             commentId,
             prNumber,
-            repo: `${repo.owner}/${repo.repo}`
+            repo: repoFullName
           })
         }
       )
