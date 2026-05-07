@@ -55,6 +55,16 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   console.log('[GITHUB APP CONFIG] Configuration validation complete')
   console.log('')
 
+  // DEBUG: Log ALL incoming webhooks
+  app.onAny(async context => {
+    console.log('[WEBHOOK RECEIVED]', {
+      event: context.name,
+      action: context.payload.action,
+      repo: context.payload.repository?.full_name,
+      timestamp: new Date().toISOString()
+    })
+  })
+
   // 1. Custom HTTP Routes (Mount API)
   if (getRouter) {
     const router = getRouter('/api')
