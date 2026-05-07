@@ -8,6 +8,14 @@ import {
   logTokenSavings,
   type FileClassification
 } from './file-filter'
+import {
+  isGeneratedFile,
+  generateIgnoredFileNotice,
+  logIgnoredFile,
+  resetFilterMetrics,
+  isDiffTooLarge,
+  DIFF_LIMITS
+} from './generated-filter'
 
 // Escape special regex characters in a string for safe interpolation into regex/shell
 const escapeRegex = (s: string): string =>
@@ -742,6 +750,9 @@ export const codeReview = async (
   const commenter: Commenter = new Commenter()
   const project = new Project()
 
+  // CRITICAL: Reset filter metrics at start of new PR review
+  resetFilterMetrics()
+
   // Evict expired cache entries and clear for new PR review
   evictExpiredCache()
   clearAllCaches() // Includes failedFixCache, processedDiffs, etc.
@@ -893,8 +904,29 @@ export const codeReview = async (
     )
   )
 
-  if (files.length === 0) {
-    warning('Skipped: files is null')
+  // CRITICAL: Filter out generated files before any processing
+  const nonGeneratedFiles = files.filter((f: any) => {
+    if (isGeneratedFile(f.filename)) {
+      logIgnoredFile(f.filename, 0)
+      return false
+    }
+    return true
+  })
+
+  // Generate deterministic notices for generated files
+  const generatedFiles = files.filter((f: any) => isGeneratedFile(f.filename))
+  if (generatedFiles.length > 0) {
+    const notices = generatedFiles.map((f: any) => generateIgnoredFileNotice(f.filename))
+    for (const notice of notices) {
+      await commenter.comment(notice, 'GENERATED_FILE_NOTICE', 'create')
+    }
+  }
+
+  // Use filtered files for further processing
+  const filteredFilesForProcessing = nonGeneratedFiles
+
+  if (filteredFilesForProcessing.length === 0) {
+    warning('Skipped: all files are generated or filtered out')
     return
   }
 
@@ -902,7 +934,7 @@ export const codeReview = async (
   // SMART FILE CLASSIFICATION - PRE-LLM FILTERING
   // =============================================================================
   // Apply intelligent file classification BEFORE any LLM processing to save tokens
-  const filenames = files.map((f: any) => f.filename)
+  const filenames = filteredFilesForProcessing.map((f: any) => f.filename)
   const { classifications, metrics } = classifyFiles(filenames)
   
   // Log token savings metrics
@@ -1046,7 +1078,7 @@ ${hunks.oldHunk}
   )
 
   // Filter out any null results
-  const filesAndChanges = filteredFiles.filter(file => file !== null) as Array<
+  const filesAndChanges = filesWithChanges.filter(file => file !== null) as Array<
     [string, string, string, Array<[number, number, string]>]
   >
 
@@ -3456,6 +3488,29 @@ export const createRemedyPR = async ({
 }: CreateRemedyPROptions): Promise<void> => {
   // REMOVED: ENABLE_AUTO_PR check - now command-triggered via !prix fix
 
+  // CRITICAL: Filter out suggestions for generated files
+  const nonGeneratedSuggestions = suggestions.filter(s => !isGeneratedFile(s.filename))
+
+  // Log auto-fix safety
+  if (suggestions.length !== nonGeneratedSuggestions.length) {
+    const skippedCount = suggestions.length - nonGeneratedSuggestions.length
+    console.log(`AUTO_FIX_SAFETY: Skipped ${skippedCount} suggestions for generated files`)
+    for (const suggestion of suggestions) {
+      if (isGeneratedFile(suggestion.filename)) {
+        logIgnoredFile(suggestion.filename, 0)
+      }
+    }
+  }
+
+  // If only generated files were changed, skip auto-fix entirely
+  if (nonGeneratedSuggestions.length === 0) {
+    warning('AUTO_FIX_SKIPPED: All suggestions target generated files')
+    return
+  }
+
+  // Use filtered suggestions for auto-fix
+  const filteredSuggestions = nonGeneratedSuggestions
+
   // Git operations setup
   if (context.payload.pull_request == null) {
     warning('No pull request found in context, cannot create remedy PR.')
@@ -3502,7 +3557,7 @@ export const createRemedyPR = async ({
   const workingDir = store?.workingDir || process.cwd()
 
   // Filter suggestions by AST validation confidence
-  const validSuggestions = suggestions.filter(s => {
+  const validSuggestions = filteredSuggestions.filter(s => {
     // Skip only if explicitly failed
     if (s.astValid === false && s.validationConfidence === 'failed') {
       info(`⏭️ Skipping failed fix for ${s.filename}:${s.startLine}`)
@@ -4038,6 +4093,27 @@ const getFileContext = (
 
   for (const lineIndex of sortedLines) {
     const lineText = `${lineIndex + 1}: ${lines[lineIndex]}\n`
+    const lineTokens = getTokenCount(lineText)
+
+    if (tokenCount + lineTokens > maxContextTokens) {
+      condensed += `\n... [context truncated at ${maxContextTokens} token budget] ...\n`
+      break
+    }
+
+    if (lastLine !== -1 && lineIndex > lastLine + 1) {
+      condensed += `\n... [lines ${lastLine + 2} to ${lineIndex} hidden] ...\n`
+    }
+    condensed += lineText
+    tokenCount += lineTokens
+    lastLine = lineIndex
+  }
+
+  if (lastLine < lines.length - 1 && tokenCount <= maxContextTokens) {
+    condensed += `\n... [lines ${lastLine + 2} to ${lines.length} hidden] ...\n`
+  }
+
+  return condensed
+}
     const lineTokens = getTokenCount(lineText)
 
     if (tokenCount + lineTokens > maxContextTokens) {

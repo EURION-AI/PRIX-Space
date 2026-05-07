@@ -563,6 +563,11 @@ const detectFrameworkHints = (packageJson: any): string[] => {
  * Check if a path should be ignored
  */
 const shouldIgnorePath = (path: string): boolean => {
+  // CRITICAL: Use global generated file filter first
+  if (isGeneratedFile(path)) {
+    return true
+  }
+
   // Security check
   for (const pattern of SENSITIVE_FILE_PATTERNS) {
     if (pattern.test(path)) {
@@ -698,6 +703,12 @@ export const retrieveFiles = async (
   })
 
   for (const prediction of sorted) {
+    // CRITICAL: Skip generated files before even fetching
+    if (isGeneratedFile(prediction.path)) {
+      logIgnoredFile(prediction.path, 0)
+      continue
+    }
+
     // Check limits
     if (retrievedFiles.length >= limits.maxFiles) {
       console.log(`Reached max files limit: ${limits.maxFiles}`)
@@ -723,6 +734,13 @@ export const retrieveFiles = async (
 
       const content = Buffer.from(file.content, 'base64').toString()
       const size = content.length
+
+      // CRITICAL: Check diff size before adding
+      if (isDiffTooLarge(content)) {
+        console.log(`Diff too large for ${prediction.path}, skipping (${size} chars)`)
+        logIgnoredFile(prediction.path, size)
+        continue
+      }
 
       // Check if adding this file would exceed char limit
       if (totalChars + size > limits.maxChars) {
@@ -750,6 +768,9 @@ export const retrieveFiles = async (
       console.error(`Error retrieving file ${prediction.path}:`, error.message)
     }
   }
+
+  // CRITICAL: Log token savings
+  logTokenSavings()
 
   return retrievedFiles
 }
@@ -920,6 +941,14 @@ Guidelines:
 
 Return ONLY valid JSON, no markdown formatting.`
 
+    // CRITICAL: Log final prompt size before sending to AI
+    console.log('FINAL_PROMPT_SIZE', {
+      chars: prompt.length,
+      kb: prompt.length / 1024,
+      tokens: prompt.length / 4, // Rough estimate
+      fileCount: files.length
+    })
+
     const [response] = await bot.chat(prompt, {})
     const plan = parseImplementationPlan(response, files)
 
@@ -940,14 +969,24 @@ Return ONLY valid JSON, no markdown formatting.`
  */
 const buildFilesContext = (files: FileContent[]): string => {
   const contexts: string[] = []
+  let totalChars = 0
 
   for (const file of files) {
-    const preview = file.content.length > 500 
+    const preview = file.content.length > 500
       ? file.content.substring(0, 500) + '\n... (truncated)'
       : file.content
-    
+
     contexts.push(`### ${file.path}\n\`\`\`\n${preview}\n\`\`\``)
+    totalChars += preview.length
   }
+
+  // CRITICAL: Log the total context size to detect hidden bloat
+  console.log('BUILT_FILES_CONTEXT', {
+    fileCount: files.length,
+    totalChars,
+    totalKB: totalChars / 1024,
+    avgCharsPerFile: Math.round(totalChars / files.length)
+  })
 
   return contexts.join('\n\n')
 }
@@ -1135,7 +1174,10 @@ export interface PlanOptions {
   issueTitle: string
   issueBody: string
 }
+// CRITICAL: Reset filter metrics at start of new plan generation
+  resetFilterMetrics()
 
+  
 export const generatePlan = async (
   options: PlanOptions,
   bot: Bot
