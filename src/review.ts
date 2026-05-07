@@ -4095,12 +4095,3 @@ const getFileContext = (
 
   return condensed
 }
-  if (lastLine < lines.length - 1 && tokenCount <= maxContextTokens) {
-    condensed += `\n... [lines ${lastLine + 2} to ${lines.length} hidden] ...\n`
-  }
-
-  return condensed
-}
-  return condensed
-}
-}
