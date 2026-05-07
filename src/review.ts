@@ -962,7 +962,7 @@ export const codeReview = async (
   logTokenSavings(metrics)
   
   // Generate lightweight recommendations for skipped files
-  const skippedClassifications = classifications.filter(c => c.skipLLM)
+  const skippedClassifications = classifications.filter(c => c && c.skipLLM)
   const recommendations = generateConsolidatedRecommendations(skippedClassifications)
   
   // Post recommendations as comments if any files were skipped
@@ -982,8 +982,8 @@ export const codeReview = async (
   const filterIgnoredFiles = []
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
-    const classification = classifications[i]
-    
+    const classification = classifications[i] || { skipLLM: false, category: 'unknown' }
+
     // Skip if smart classification marked it for LLM skip
     if (classification.skipLLM) {
       info(`Smart filter skipped: ${file.filename} (${classification.category})`)
