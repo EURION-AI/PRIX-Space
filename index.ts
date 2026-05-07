@@ -56,11 +56,12 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   console.log('')
 
   // DEBUG: Log ALL incoming webhooks
-  app.onAny(async context => {
+  app.onAny(async (context: any) => {
+    const payload = context.payload as any
     console.log('[WEBHOOK RECEIVED]', {
       event: context.name,
-      action: context.payload.action,
-      repo: context.payload.repository?.full_name,
+      action: payload?.action,
+      repo: payload?.repository?.full_name,
       timestamp: new Date().toISOString()
     })
   })
