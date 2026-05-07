@@ -16,6 +16,7 @@ import {
   isDiffTooLarge,
   DIFF_LIMITS
 } from './generated-filter'
+import {cleanupRateLimits} from './rate-limiter'
 
 // Escape special regex characters in a string for safe interpolation into regex/shell
 const escapeRegex = (s: string): string =>
