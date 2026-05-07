@@ -39,6 +39,62 @@ import {
 const activeIssuePlans = new Map<string, Set<string>>()
 
 /**
+ * Centralized helper to extract PR context from both pull_request and issue_comment events
+ */
+interface PRContext {
+  owner: string
+  repo: string
+  prNumber: number | null
+  issueNumber: number | null
+  isValid: boolean
+  eventType: string
+  hasPullRequestObject: boolean
+}
+
+function getPRContext(context: any): PRContext {
+  const payload = context.payload || {}
+  const repo = context.repo()
+  const eventType = context.name || 'unknown'
+
+  // Try to extract from pull_request event
+  if (payload.pull_request?.number) {
+    return {
+      owner: repo.owner,
+      repo: repo.repo,
+      prNumber: payload.pull_request.number,
+      issueNumber: payload.pull_request.number,
+      isValid: true,
+      eventType,
+      hasPullRequestObject: true
+    }
+  }
+
+  // Try to extract from issue_comment event (comment on PR)
+  if (payload.issue?.pull_request && payload.issue.number) {
+    return {
+      owner: repo.owner,
+      repo: repo.repo,
+      prNumber: payload.issue.number,
+      issueNumber: payload.issue.number,
+      isValid: true,
+      eventType,
+      hasPullRequestObject: true
+    }
+  }
+
+  // No PR context found
+  return {
+    owner: repo.owner,
+    repo: repo.repo,
+    prNumber: null,
+    issueNumber: payload.issue?.number || null,
+    isValid: false,
+    eventType,
+    hasPullRequestObject: !!payload.issue?.pull_request
+  }
+}
+
+/**
  * PRIX (AI PR Reviewer and Auditor)
  * Probot Service Entry Point
  */
@@ -876,6 +932,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
   /**
    * Handle !prix fix command
+   * FIXED: Uses PR context helper to support both pull_request and issue_comment events
    */
   async function handleFixCommand(
     context: any,
@@ -889,12 +946,40 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     const repo = context.repo()
     const {payload} = context
 
+    // Use PR context helper for safe access
+    const prContext = getPRContext(context)
+
+    // Debug logging for fix pipeline context
+    console.log('FIX_PIPELINE_CONTEXT', {
+      event: prContext.eventType,
+      issueNumber: prContext.issueNumber,
+      prNumber: prContext.prNumber,
+      hasPullRequestObject: prContext.hasPullRequestObject,
+      isValid: prContext.isValid
+    })
+
     console.log('[ISSUE COMMAND] Processing fix command', {
       repo: repoFullName,
       issueNumber,
       isPR,
       commenter
     })
+
+    // Validate PR context
+    if (!prContext.isValid || prContext.prNumber === null) {
+      await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: '❌ Unable to determine pull request context for automated fixes.'
+      })
+      console.error('[ISSUE COMMAND] Invalid PR context for fix command', {
+        repo: repoFullName,
+        issueNumber,
+        prContext
+      })
+      return
+    }
 
     // Only allow fix on PRs
     if (!isPR) {
@@ -908,14 +993,14 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     }
 
     trackEvent('AUTO_FIX_STARTED', {
-      issueNumber,
+      issueNumber: prContext.issueNumber,
       repo: repoFullName,
       commenter
     })
 
     try {
       // Authorization check: only PR author, repo owner, or collaborators
-      const prAuthor = payload.issue?.user?.login
+      const prAuthor = payload.issue?.user?.login || payload.pull_request?.user?.login
       const repoOwner = payload.repository?.owner?.login
 
       console.log('[ISSUE COMMAND] Authorization check', {

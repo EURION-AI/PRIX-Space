@@ -46,6 +46,26 @@ import {
   type PlanTier as AutoFixTier
 } from './auto-fix-quota'
 
+/**
+ * Helper to safely extract PR number from both pull_request and issue_comment events
+ */
+function getSafePRNumber(context: any): number | null {
+  const payload = context.payload || {}
+
+  // Try to extract from pull_request event
+  if (payload.pull_request?.number) {
+    return payload.pull_request.number
+  }
+
+  // Try to extract from issue_comment event (comment on PR)
+  if (payload.issue?.pull_request && payload.issue.number) {
+    return payload.issue.number
+  }
+
+  // No PR number found
+  return null
+}
+
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
     return (als.getStore()?.probotContext as any)[prop]
@@ -797,9 +817,15 @@ export const codeReview = async (
   inputs.systemMessage = options.systemMessage
 
   // get SUMMARIZE_TAG message
+  const prNumber = getSafePRNumber(context)
+  if (prNumber === null) {
+    error('Cannot determine PR number from context')
+    return
+  }
+
   const existingSummarizeCmt = await commenter.findCommentWithTag(
     SUMMARIZE_TAG,
-    context.payload.pull_request.number
+    prNumber
   )
   let existingCommitIdsBlock = ''
   let existingSummarizeCmtBody = ''
@@ -1204,9 +1230,15 @@ ${hunks.oldHunk}
           if (context.payload.pull_request == null) continue
 
           let commentChain = ''
+          const prNumber = getSafePRNumber(context)
+          if (prNumber === null) {
+            warning('Cannot determine PR number for comment chain, skipping')
+            continue
+          }
+
           try {
             commentChain = await commenter.getCommentChainsWithinRange(
-              context.payload.pull_request.number,
+              prNumber,
               filename,
               startLine,
               endLine,
@@ -1813,8 +1845,14 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
       statusMsg += `\n\n---\n\n⚡ Auto fix limit reached. Upgrade your plan to continue using automated PR fixes.`
     }
 
+    const prNumber = getSafePRNumber(context)
+    if (prNumber === null) {
+      error('Cannot determine PR number for review submission')
+      return
+    }
+
     await commenter.submitReview(
-      context.payload.pull_request.number,
+      prNumber,
       commits[commits.length - 1].sha,
       statusMsg
     )
@@ -3424,7 +3462,12 @@ export const createRemedyPR = async ({
     return
   }
 
-  const prNumber = context.payload.pull_request.number
+  const prNumber = getSafePRNumber(context)
+  if (prNumber === null) {
+    warning('Cannot determine PR number for remedy PR creation')
+    return
+  }
+
   const baseBranch = context.payload.pull_request.base.ref
   const commitSHA = context.payload.pull_request?.head?.sha
 
@@ -3892,14 +3935,20 @@ export const run = async (
   const lightBot = new Bot(options, lightAIOptions)
   const heavyBot = new Bot(options, heavyAIOptions)
 
+  const prNumber = getSafePRNumber(probotContext)
+  if (prNumber === null) {
+    probotContext.log.error('Cannot determine PR number for audit')
+    return
+  }
+
   probotContext.log.info(
-    `PRIX Audit starting for PR #${probotContext.payload.pull_request.number}`
+    `PRIX Audit starting for PR #${prNumber}`
   )
 
   try {
     await codeReview(lightBot, heavyBot, options, prompts)
     probotContext.log.info(
-      `PRIX Audit completed for PR #${probotContext.payload.pull_request.number}`
+      `PRIX Audit completed for PR #${prNumber}`
     )
   } catch (err: any) {
     probotContext.log.error(`PRIX Audit failed: ${err.message}`)
