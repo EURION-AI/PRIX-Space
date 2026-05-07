@@ -4114,24 +4114,3 @@ const getFileContext = (
 
   return condensed
 }
-    const lineTokens = getTokenCount(lineText)
-
-    if (tokenCount + lineTokens > maxContextTokens) {
-      condensed += `\n... [context truncated at ${maxContextTokens} token budget] ...\n`
-      break
-    }
-
-    if (lastLine !== -1 && lineIndex > lastLine + 1) {
-      condensed += `\n... [lines ${lastLine + 2} to ${lineIndex} hidden] ...\n`
-    }
-    condensed += lineText
-    tokenCount += lineTokens
-    lastLine = lineIndex
-  }
-
-  if (lastLine < lines.length - 1 && tokenCount <= maxContextTokens) {
-    condensed += `\n... [lines ${lastLine + 2} to ${lines.length} hidden] ...\n`
-  }
-
-  return condensed
-}
