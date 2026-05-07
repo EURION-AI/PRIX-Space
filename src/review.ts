@@ -1078,7 +1078,7 @@ ${hunks.oldHunk}
   )
 
   // Filter out any null results
-  const filesAndChanges = filesWithChanges.filter(file => file !== null) as Array<
+  const filesAndChanges = filteredFiles.filter((file): file is [string, string, string, Array<[number, number, string]>] => file !== null) as Array<
     [string, string, string, Array<[number, number, string]>]
   >
 

@@ -9,6 +9,14 @@ import {octokit} from './octokit'
 import {Bot, Ids} from './bot'
 import {Options} from './options'
 import {trackEvent, trackError} from './analytics/events'
+import {
+  isGeneratedFile,
+  generateIgnoredFileNotice,
+  logIgnoredFile,
+  logTokenSavings,
+  resetFilterMetrics,
+  isDiffTooLarge
+} from './generated-filter'
 
 // =============================================================================
 // TYPES AND INTERFACES
