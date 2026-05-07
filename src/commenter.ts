@@ -278,6 +278,12 @@ ${tag}`
     path: string
     startLine: number
     endLine: number
+    rawDescription: string
+    cleanTitle: string
+    shortDescription: string
+    severity: string
+    type: string
+    confidence: string
     message: string
     priority?: number // 1=critical, 2=major, 3=minor, 4=info
   }> = []
@@ -448,6 +454,17 @@ ${this.generateMinimalDiff(originalCode, remedy)}
 ---
 `
     : ''
+}
+${
+  this.generateEliteAIPrompt(path, functionName, context, type, remedy, description)
+    ? `
+### 🤖 AI Assistant
+
+${this.generateEliteAIPrompt(path, functionName, context, type, remedy, description)}
+
+---
+`
+    : ''
 }${
       validationSection
         ? `<details>
@@ -475,6 +492,12 @@ ${COMMENT_TAG}`
       path,
       startLine,
       endLine,
+      rawDescription: description,
+      cleanTitle: issueTitle,
+      shortDescription: shortDesc,
+      severity: level,
+      type,
+      confidence,
       message: formattedMessage,
       priority: priorityMap[level] || 3
     })
@@ -1469,10 +1492,11 @@ ${prompt}
     if (this.reviewCommentsBuffer.length === 0) return ''
 
     const files = [...new Set(this.reviewCommentsBuffer.map(c => c.path))]
-    const issues = this.reviewCommentsBuffer.map(c => {
-      const title = c.message.split('\n')[0] || c.message
-      return title.replace(/^[^:]+:\s*/, '').trim()
-    }).filter(i => i.length > 0)
+    const issues = this.reviewCommentsBuffer.map(c => ({
+      title: c.cleanTitle,
+      severity: c.severity,
+      file: c.path
+    }))
 
     if (files.length === 0 || issues.length === 0) return ''
 
@@ -1493,7 +1517,7 @@ Files requiring attention:
 ${files.map(f => `- ${f}`).join('\n')}
 
 Issues:
-${issues.map((i, idx) => `${idx + 1}. ${i}`).join('\n')}
+${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.severity.slice(1)}] ${i.title} (${i.file.split('/').pop()})`).join('\n')}
 \`\`\`
 
 </details>`
