@@ -35,6 +35,9 @@ import {
   type ParsedCommand
 } from './src/command-parser'
 
+// Process locking to prevent duplicate plan generation
+const activeIssuePlans = new Map<string, Set<string>>()
+
 /**
  * PRIX (AI PR Reviewer and Auditor)
  * Probot Service Entry Point
@@ -577,6 +580,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
   /**
    * Handle !prix plan command
+   * FIXED: Webhook responds immediately, plan generation runs async
    */
   async function handlePlanCommand(
     context: any,
@@ -606,17 +610,101 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       return
     }
 
+    // Process locking: Check if plan is already being generated for this issue
+    const lockKey = `${repoFullName}#${issueNumber}`
+    if (!activeIssuePlans.has(repoFullName)) {
+      activeIssuePlans.set(repoFullName, new Set())
+    }
+    const repoLocks = activeIssuePlans.get(repoFullName)!
+    if (repoLocks.has(lockKey)) {
+      console.log('[ISSUE COMMAND] Plan already being generated, skipping duplicate', {
+        repo: repoFullName,
+        issueNumber
+      })
+      return
+    }
+    repoLocks.add(lockKey)
+
     trackEvent('ISSUE_PLAN_STARTED', {
       issueNumber,
       repo: repoFullName,
       command: parsed.rawCommand
     })
 
+    // Create placeholder comment immediately
+    let placeholderCommentId: number | null = null
     try {
-      // Determine user tier (default to 'pro' for now)
-      const tier: PlanTier = 'pro'
+      const placeholderComment = await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: '🧠 Prix is generating an implementation plan... This may take a moment.'
+      })
+      placeholderCommentId = placeholderComment.data.id
+      console.log('[ISSUE COMMAND] Placeholder comment created', {
+        commentId: placeholderCommentId
+      })
+    } catch (err: any) {
+      console.error('[ISSUE COMMAND] Failed to create placeholder comment', {
+        repo: repoFullName,
+        issueNumber,
+        error: err.message
+      })
+      repoLocks.delete(lockKey)
+      return
+    }
 
-      // Create a safe, isolated execution context
+    // CRITICAL: Respond to webhook immediately, run plan generation async
+    setTimeout(async () => {
+      try {
+        await processPlanGeneration(
+          context,
+          repo,
+          repoFullName,
+          issueNumber,
+          payload,
+          placeholderCommentId,
+          getOptionsFn
+        )
+      } catch (err: any) {
+        console.error('[ISSUE COMMAND] Async plan generation failed', {
+          repo: repoFullName,
+          issueNumber,
+          error: err.message,
+          stack: err.stack
+        })
+        Sentry?.captureException?.(err, {extra: {issueNumber, repo: repoFullName}})
+        trackError(err, {issueNumber, repo: repoFullName, flow: 'issue_plan_async'})
+      } finally {
+        // Release lock
+        repoLocks.delete(lockKey)
+      }
+    }, 0)
+
+    // Webhook responds immediately
+    console.log('[ISSUE COMMAND] Webhook acknowledged, plan generation running async')
+  }
+
+  /**
+   * Process plan generation asynchronously
+   */
+  async function processPlanGeneration(
+    context: any,
+    repo: any,
+    repoFullName: string,
+    issueNumber: number,
+    payload: any,
+    placeholderCommentId: number | null,
+    getOptionsFn: () => Options
+  ): Promise<void> {
+    const tier: PlanTier = 'pro'
+
+    console.log('[ISSUE PLAN] Starting async plan generation', {
+      repo: repoFullName,
+      issueNumber
+    })
+
+    try {
       await als.run(
         {
           probotContext: context,
@@ -626,91 +714,163 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         async () => {
           setOctokit(context.octokit)
 
-          // Post acknowledgment comment immediately
-          const acknowledgmentComment = await context.octokit.issues.createComment({
-            owner: repo.owner,
-            repo: repo.repo,
-            issue_number: issueNumber,
-            body: '🧠 Prix is generating an implementation plan... This may take a moment.'
-          })
+          // Initialize bot for LLM calls
+          const options = getOptionsFn()
+          const aiOptions = new AIOptions(
+            options.lightModel,
+            options.lightTokenLimits
+          )
+          const bot = new Bot(options, aiOptions)
 
-          console.log('[ISSUE COMMAND] Acknowledgment comment posted', {
-            commentId: acknowledgmentComment.data.id
-          })
+          // Generate plan
+          const {plan, metrics} = await generatePlan(
+            {
+              tier,
+              owner: repo.owner,
+              repo: repo.repo,
+              ref: context.payload.repository.default_branch,
+              issueNumber,
+              issueTitle: payload.issue.title,
+              issueBody: payload.issue.body || ''
+            },
+            bot
+          )
 
-          try {
-            // Initialize bot for LLM calls
-            const options = getOptionsFn()
-            const aiOptions = new AIOptions(
-              options.lightModel,
-              options.lightTokenLimits
-            )
-            const bot = new Bot(options, aiOptions)
+          // Format plan as comment
+          let planComment = formatPlanAsComment(plan)
 
-            // Generate plan
-            const {plan, metrics} = await generatePlan(
-              {
-                tier,
+          // Comment length protection
+          if (planComment.length > 60000) {
+            console.warn('[ISSUE PLAN] Plan too long, truncating', {
+              originalLength: planComment.length
+            })
+            planComment = planComment.substring(0, 59000) + '\n\n... (truncated for length)'
+          }
+
+          // Update placeholder comment with final plan
+          if (placeholderCommentId) {
+            try {
+              // Verify comment exists before editing
+              try {
+                await context.octokit.issues.getComment({
+                  owner: repo.owner,
+                  repo: repo.repo,
+                  comment_id: placeholderCommentId
+                })
+              } catch {
+                console.warn('[ISSUE PLAN] Placeholder comment not found, creating new comment')
+                throw new Error('Placeholder comment not found')
+              }
+
+              await context.octokit.issues.updateComment({
                 owner: repo.owner,
                 repo: repo.repo,
-                ref: context.payload.repository.default_branch,
+                comment_id: placeholderCommentId,
+                body: planComment
+              })
+
+              console.log('[ISSUE PLAN] Placeholder comment updated with final plan', {
+                commentId: placeholderCommentId,
+                planLength: planComment.length
+              })
+
+              trackEvent('ISSUE_PLAN_DELIVERED', {
                 issueNumber,
-                issueTitle: payload.issue.title,
-                issueBody: payload.issue.body || ''
-              },
-              bot
-            )
+                repo: repoFullName,
+                tier,
+                commentId: placeholderCommentId,
+                planLength: planComment.length
+              })
 
-            // Format plan as comment
-            const planComment = formatPlanAsComment(plan)
+              // Final delivery logging
+              console.log('PLAN_COMMENT_DELIVERED', {
+                repo: repoFullName,
+                issueNumber,
+                commentId: placeholderCommentId
+              })
+            } catch (editErr: any) {
+              console.error('[ISSUE PLAN] Failed to update placeholder comment', {
+                commentId: placeholderCommentId,
+                error: editErr.message
+              })
 
-            // Update the acknowledgment comment with the plan
-            await context.octokit.issues.updateComment({
-              owner: repo.owner,
-              repo: repo.repo,
-              comment_id: acknowledgmentComment.data.id,
-              body: planComment
-            })
+              // Fallback: Create new comment
+              try {
+                const newComment = await context.octokit.issues.createComment({
+                  owner: repo.owner,
+                  repo: repo.repo,
+                  issue_number: issueNumber,
+                  body: planComment
+                })
 
-            // Log metrics
-            console.log('[ISSUE COMMAND] Plan generated successfully', {
-              issueNumber,
-              repo: repoFullName,
-              filesRetrieved: metrics.filesRetrieved,
-              tokenEstimate: metrics.tokenEstimate,
-              executionDuration: metrics.executionDuration
-            })
+                console.log('[ISSUE PLAN] Fallback: Created new comment', {
+                  commentId: newComment.data.id
+                })
 
-            trackEvent('ISSUE_PLAN_COMPLETED', {
-              issueNumber,
-              repo: repoFullName,
-              tier,
-              filesRetrieved: metrics.filesRetrieved,
-              tokenEstimate: metrics.tokenEstimate,
-              executionDuration: metrics.executionDuration
-            })
-          } catch (planErr: any) {
-            // Update acknowledgment comment with error
-            await context.octokit.issues.updateComment({
-              owner: repo.owner,
-              repo: repo.repo,
-              comment_id: acknowledgmentComment.data.id,
-              body: `❌ Failed to generate implementation plan: ${planErr.message}`
-            })
+                trackEvent('ISSUE_PLAN_DELIVERED_FALLBACK', {
+                  issueNumber,
+                  repo: repoFullName,
+                  commentId: newComment.data.id
+                })
 
-            throw planErr
+                console.log('PLAN_COMMENT_DELIVERED', {
+                  repo: repoFullName,
+                  issueNumber,
+                  commentId: newComment.data.id,
+                  fallback: true
+                })
+              } catch (fallbackErr: any) {
+                console.error('[ISSUE PLAN] Fallback comment creation also failed', {
+                  error: fallbackErr.message
+                })
+                throw fallbackErr
+              }
+            }
           }
+
+          // Log metrics
+          console.log('[ISSUE PLAN] Plan generated successfully', {
+            issueNumber,
+            repo: repoFullName,
+            filesRetrieved: metrics.filesRetrieved,
+            tokenEstimate: metrics.tokenEstimate,
+            executionDuration: metrics.executionDuration
+          })
+
+          trackEvent('ISSUE_PLAN_COMPLETED', {
+            issueNumber,
+            repo: repoFullName,
+            tier,
+            filesRetrieved: metrics.filesRetrieved,
+            tokenEstimate: metrics.tokenEstimate,
+            executionDuration: metrics.executionDuration
+          })
         }
       )
     } catch (err: any) {
-      Sentry?.captureException?.(err, {extra: {issueNumber, repo: repoFullName}})
-      trackError(err, {issueNumber, repo: repoFullName, flow: 'issue_plan'})
-      console.error('[ISSUE COMMAND] Plan generation failed', {
-        issueNumber,
+      // Update placeholder with error
+      if (placeholderCommentId) {
+        try {
+          await context.octokit.issues.updateComment({
+            owner: repo.owner,
+            repo: repo.repo,
+            comment_id: placeholderCommentId,
+            body: `❌ Failed to generate implementation plan: ${err.message}`
+          })
+        } catch (updateErr: any) {
+          console.error('[ISSUE PLAN] Failed to update placeholder with error', {
+            error: updateErr.message
+          })
+        }
+      }
+
+      console.error('[ISSUE PLAN] Plan generation failed', {
         repo: repoFullName,
+        issueNumber,
         error: err.message,
         stack: err.stack
       })
+      throw err
     }
   }
 
