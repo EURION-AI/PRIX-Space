@@ -126,68 +126,7 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
       return { success: false, error: validation.error }
     }
   } catch (e) {
-    // If JSON parsing fails, try to parse legacy format as fallback
-    return parseLegacyFormat(raw)
-  }
-}
-
-/**
- * Legacy format parser as fallback
- * Parses "[startLine-endLine]: [LEVEL] | [TYPE] - [description]" format
- */
-function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
-  try {
-    const lines = raw.split('\n').filter(l => l.trim())
-    const issues: ReviewIssue[] = []
-    
-    // Regex for legacy format: "[start-end]: LEVEL | TYPE - description. IMPACT: impact"
-    // Stricter version that:
-    // 1. Requires - before description (prevents eating first chars)
-    // 2. Uses word-boundary-like matching for level/type (no partial words)
-    // 3. Only matches valid severity/type words
-    // 4. Optionally captures IMPACT
-    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*([a-zA-Z]+)\s*\|\s*([a-zA-Z]+)\s*-\s*(.+?)(?:\.\s*IMPACT:\s*(.+))?$/i
-
-    for (const line of lines) {
-      const match = line.match(legacyRegex)
-      if (match) {
-        const [, start, end, p1, p2, desc, impact] = match
-        const validLevels = ['critical', 'major', 'minor', 'info']
-
-        let level = p1.toLowerCase()
-        let type = p2.toLowerCase()
-
-        if (validLevels.includes(p2.toLowerCase()) && !validLevels.includes(p1.toLowerCase())) {
-          level = p2.toLowerCase()
-          type = p1.toLowerCase()
-        }
-
-        issues.push({
-          severity: level as any,
-          type: type as any,
-          title: desc.trim(),
-          description: desc.trim(),
-          impact: impact ? impact.trim() : 'Potential issue detected',
-          confidence: 0.7, // Default confidence for legacy format
-          startLine: parseInt(start, 10),
-          endLine: parseInt(end, 10)
-        })
-      }
-    }
-    
-    if (issues.length > 0) {
-      return { 
-        success: true, 
-        data: { 
-          issues, 
-          confidence: 0.7 
-        } 
-      }
-    }
-    
-    return { success: false, error: 'Could not parse legacy format' }
-  } catch (e) {
-    return { success: false, error: `Legacy parse error: ${e}` }
+    return { success: false, error: `JSON parse error: ${e}` }
   }
 }
 

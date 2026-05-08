@@ -70,9 +70,6 @@ $static_analysis
 }
 \`\`\`
 
-## Fallback Format (if JSON is not possible):
-"[startLine-endLine]: [LEVEL] | [TYPE] - [issue title]. IMPACT: [why it matters]"
-
 ## TIERED SEVERITY APPROACH:
 
 ### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):

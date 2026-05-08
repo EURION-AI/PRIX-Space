@@ -311,7 +311,8 @@ ${tag}`
     remedy?: string,
     validationConfidence?: 'strong' | 'partial' | 'failed',
     originalCode?: string,
-    aiImpact?: string
+    aiImpact?: string,
+    parsedIssue?: { severity: string; type: string; title: string; description: string }
   ) {
     // QUALITY FILTER: Skip low-confidence comments
     if (validationConfidence === 'failed' && !remedy) {
@@ -319,47 +320,56 @@ ${tag}`
       return
     }
 
-    // PART 0: Robust Parsing of Level/Type
-    // Strip common prefixes that break parsing:
-    // 1. Confidence badges: **Confidence: HIGH** | ...
-    // 2. Related to nearby change: > 💡 Related to nearby change (original lines X–Y)\n\n...
-    const cleanMessage = message
-      .replace(/^\*\*Confidence:.*?\*\* \| /i, '')
-      .replace(/^>\s*💡\s*Related to nearby change.*?\n\n/i, '')
-      .trim()
+    let level = parsedIssue?.severity || 'minor'
+    let type = parsedIssue?.type || 'issue'
+    let description = parsedIssue?.description || ''
+    let issueTitle = parsedIssue?.title || ''
 
-    // Strict regex for "LEVEL | TYPE - description" or "TYPE | LEVEL - description" format
-    // Key fixes:
-    // 1. Use greedy match + for type/level (they're bounded by | and -)
-    // 2. Require - as separator before description (prevents eating first chars)
-    // 3. Use \b word boundaries where appropriate to prevent character eating
-    const robustRegex = /^(?:[^a-zA-Z0-9\s]+)?\s*(\w+)\s*\|\s*([^\n-]+?)\s*-\s*(.+)$/i
-    const match = cleanMessage.match(robustRegex)
+    // ONLY fallback to regex if we don't have parsed fields from JSON
+    if (!parsedIssue) {
+      // PART 0: Robust Parsing of Level/Type
+      // Strip common prefixes that break parsing:
+      // 1. Confidence badges: **Confidence: HIGH** | ...
+      // 2. Related to nearby change: > 💡 Related to nearby change (original lines X–Y)\n\n...
+      const cleanMessage = message
+        .replace(/^\*\*Confidence:.*?\*\* \| /i, '')
+        .replace(/^>\s*💡\s*Related to nearby change.*?\n\n/i, '')
+        .trim()
 
-    let level = 'minor'
-    let type = 'issue'
-    let description = cleanMessage
+      // Fail fast if this looks like JSON but we're in the regex fallback (data leakage prevention)
+      if (cleanMessage.startsWith('{') || cleanMessage.startsWith('```json')) {
+        info('Prevented JSON leakage in regex fallback')
+        return
+      }
+
+      // Strict regex for "LEVEL | TYPE - description" or "TYPE | LEVEL - description" format
+      const robustRegex = /^(?:[^a-zA-Z0-9\s]+)?\s*(\w+)\s*\|\s*([^\n-]+?)\s*-\s*(.+)$/i
+      const match = cleanMessage.match(robustRegex)
+
+      description = cleanMessage
+
+      if (match != null) {
+        const p1 = match[1].toLowerCase()
+        const p2 = match[2].toLowerCase()
+        const validLevels = ['critical', 'major', 'minor', 'info']
+
+        if (validLevels.includes(p1)) {
+          level = p1
+          type = match[2].trim()
+        } else if (validLevels.includes(p2)) {
+          level = p2
+          type = match[1]
+        } else {
+          // Fallback: first is level, second is type
+          level = p1
+          type = match[2].trim()
+        }
+        description = match[3].trim()
+      }
+    }
+
     let severityEmoji = '⚠️'
     let severityLabel = 'Minor'
-
-    if (match != null) {
-      const p1 = match[1].toLowerCase()
-      const p2 = match[2].toLowerCase()
-      const validLevels = ['critical', 'major', 'minor', 'info']
-
-      if (validLevels.includes(p1)) {
-        level = p1
-        type = match[2].trim()
-      } else if (validLevels.includes(p2)) {
-        level = p2
-        type = match[1]
-      } else {
-        // Fallback: first is level, second is type
-        level = p1
-        type = match[2].trim()
-      }
-      description = match[3].trim()
-    }
 
     // FIX: Force critical level for runtime-blocking issues
     const descLower = description.toLowerCase()
@@ -390,30 +400,47 @@ ${tag}`
     const context = this.extractCodeContext(description, remedy, type)
 
     // Clean up description using consolidated normalizer
-    let cleanDescription = normalizeReviewLanguage(description)
-    cleanDescription = stripMarkdown(cleanDescription)
-    cleanDescription = cleanDescription.replace(/confidence\s*:\s*(high|medium|low)/gi, '').trim()
+    // ONLY normalize if it's not already from a structured JSON field
+    let cleanDescription = description
+    if (!parsedIssue) {
+      cleanDescription = normalizeReviewLanguage(description)
+      cleanDescription = stripMarkdown(cleanDescription)
+      cleanDescription = cleanDescription.replace(/confidence\s*:\s*(high|medium|low)/gi, '').trim()
 
-    if (!cleanDescription) {
-      cleanDescription = description.replace(/```[\s\S]*?```/g, '').trim()
+      if (!cleanDescription) {
+        cleanDescription = description.replace(/```[\s\S]*?```/g, '').trim()
+      }
     }
 
-    // Generate issue title (italic, specific) - FIX 1: Clean header
-    const issueTitle = this.generateIssueTitle(
-      cleanDescription,
-      type,
-      functionName,
-      path
-    )
+    // Generate issue title - PREFER AI TITLE if available, capitalize it
+    if (issueTitle) {
+      issueTitle = issueTitle.trim()
+      issueTitle = issueTitle.charAt(0).toUpperCase() + issueTitle.slice(1)
+    } else {
+      issueTitle = this.generateIssueTitle(
+        cleanDescription,
+        type,
+        functionName,
+        path
+      )
+    }
 
-    // Generate short description (1-2 lines, no may/might)
-    const shortDesc = this.generateShortDescriptionV2(
-      cleanDescription,
-      type,
-      path,
-      functionName,
-      context
-    )
+    // Generate short description - PREFER AI DESCRIPTION if available
+    let shortDesc = description
+    if (!parsedIssue) {
+      shortDesc = this.generateShortDescriptionV2(
+        cleanDescription,
+        type,
+        path,
+        functionName,
+        context
+      )
+    } else {
+      // Just basic cleanup for AI description
+      shortDesc = shortDesc.trim()
+      shortDesc = shortDesc.charAt(0).toUpperCase() + shortDesc.slice(1)
+      if (!shortDesc.endsWith('.')) shortDesc += '.'
+    }
 
     // Format confidence (High/Medium/Low)
     const confidence = this.mapConfidence(level, astValid, validationConfidence)
