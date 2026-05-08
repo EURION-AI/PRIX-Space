@@ -72,6 +72,13 @@ export const handleReviewComment = async (
     )
   }
 
+  // Fix 1: HARD EARLY RETURN for bot comments to prevent duplicate summaries
+  // This prevents the bot's own summary comment from re-triggering the entire pipeline
+  if (comment.user.login && comment.user.login.includes('bot')) {
+    info(`Early return: Ignoring bot comment from ${comment.user.login}`)
+    return
+  }
+
   // check if the comment was created and not edited or deleted
   if (context.payload.action !== 'created') {
     warning(`Skipped: ${context.name} event is not created`)

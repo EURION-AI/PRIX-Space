@@ -25,6 +25,7 @@ export const setCommenterContext = (_newContext: any) => {
 /**
  * PART 1: UTF-8 sanitize function - Remove invalid characters
  * Prevents character from appearing in UI
+ * For DISPLAY TEXT only (not code payloads)
  */
 export const sanitizeText = (str: string): string => {
   if (!str) return ''
@@ -34,13 +35,23 @@ export const sanitizeText = (str: string): string => {
     .replace(/\uFFFD/g, '⚠️')
 }
 
+/**
+ * Sanitize code payloads - only remove control chars, preserve \uFFFD
+ * This prevents breaking actual source code in diffs
+ */
+export const sanitizeCode = (str: string): string => {
+  if (!str) return ''
+  // Only remove control chars except tab/newline, preserve unknown chars
+  return str.replace(/[\x00-\x08\x0B-\x0C\x0E-\x1F\x7F-\x9F]/g, '')
+}
+
 // Hardcoded emoji for consistent rendering
 export const ISSUE_ICON = '⚠️'
 
 export const COMMENT_GREETING = `## 🤖 PRIX AI Review`
 
 export const COMMENT_TAG =
-  '<!-- This is an auto-generated comment by PRIX AI -->'
+  '<!-- This is an auto-generated comment by PRIX AI -->\n<!-- PRIX_ID: prix-ai-review-2024 -->'
 
 // Review timing tracking
 let reviewStartTime: number | null = null
@@ -94,6 +105,69 @@ export const SHORT_SUMMARY_END_TAG = `-->
 
 export const COMMIT_ID_START_TAG = '<!-- commit_ids_reviewed_start -->'
 export const COMMIT_ID_END_TAG = '<!-- commit_ids_reviewed_end -->'
+
+/**
+ * Generate elite AI prompt for inline comments
+ * Includes exact issue, expected behavior, constraints, safe implementation strategy
+ */
+function generateInlinePrompt(params: {
+  title: string
+  description: string
+  path: string
+  functionName?: string
+  severity: string
+  type: string
+}): string {
+  const {title, description, path, functionName, severity, type} = params
+
+  // Extract filename from path
+  const filename = path.split('/').pop() || path
+
+  // Build elite prompt with constraints and strategy
+  let prompt = `In ${filename}, fix the following issue:\n\n`
+  prompt += `**Issue:** ${title}\n`
+  prompt += `**Details:** ${description}\n\n`
+
+  // Add severity context
+  if (severity === 'critical') {
+    prompt += `**Priority:** CRITICAL - This must be fixed immediately as it will cause runtime failures.\n\n`
+  } else if (severity === 'major') {
+    prompt += `**Priority:** HIGH - This should be fixed to prevent potential issues.\n\n`
+  }
+
+  // Add type-specific constraints
+  if (type === 'mutation') {
+    prompt += `**Constraints:**\n`
+    prompt += `- Preserve existing functionality\n`
+    prompt += `- Do not modify unrelated code\n`
+    prompt += `- Ensure no side effects on other functions\n`
+    prompt += `- Test the specific mutation path\n\n`
+  } else if (type === 'syntax') {
+    prompt += `**Constraints:**\n`
+    prompt += `- Fix the syntax error only\n`
+    prompt += `- Do not change logic or functionality\n`
+    prompt += `- Ensure the code compiles/runs after fix\n\n`
+  } else if (type === 'security') {
+    prompt += `**Constraints:**\n`
+    prompt += `- Fix the security vulnerability\n`
+    prompt += `- Do not introduce new vulnerabilities\n`
+    prompt += `- Follow security best practices for the language\n`
+    prompt += `- Validate the fix with security testing\n\n`
+  }
+
+  // Add function-specific guidance
+  if (functionName) {
+    prompt += `**Target:** Focus on function \`${functionName}\` and its immediate context.\n\n`
+  }
+
+  prompt += `**Implementation Strategy:**\n`
+  prompt += `1. Understand the current implementation\n`
+  prompt += `2. Make minimal changes to fix the issue\n`
+  prompt += `3. Preserve all existing behavior\n`
+  prompt += `4. Test the fix thoroughly\n`
+
+  return prompt
+}
 
 export class Commenter {
   // Track commits we've reviewed to prevent duplicate comments
@@ -292,6 +366,11 @@ ${tag}`
     endLine: number
     message: string
     priority?: number // 1=critical, 2=major, 3=minor, 4=info
+    // Structured fields for master prompt (not rendered markdown)
+    structuredTitle?: string
+    structuredDesc?: string
+    structuredSeverity?: string
+    structuredType?: string
   }> = []
 
   // Track user action signals for analytics
@@ -321,8 +400,7 @@ ${tag}`
   ) {
     // QUALITY FILTER: Skip low-confidence comments ONLY if not critical
     // Many valid reviews (logic bugs, architecture issues) don't have remedies or AST validation
-    const severityFromMsg = message.match(/(critical|major|minor|info)/i)?.[1]?.toLowerCase()
-    const isCritical = severityFromMsg === 'critical' || canonical?.severity === 'critical'
+    const isCritical = canonical?.severity === 'critical'
 
     if (validationConfidence === 'failed' && !remedy && !isCritical) {
       info(`Skipping low-confidence non-critical comment for ${path}:${startLine}`)
@@ -341,35 +419,24 @@ ${tag}`
     let description: string = message
     let confidence: number = 0.5
 
-    if (canonical) {
-      // STRICT: Only use canonical if it has valid severity
+    // STRICT: Only use canonical.severity - no fallback to message extraction
+    if (canonical && canonical.severity) {
       const validSeverities = ['critical', 'major', 'minor', 'info']
-      const canonicalSeverity = canonical.severity?.toLowerCase()?.trim()
+      const canonicalSeverity = canonical.severity.toLowerCase()?.trim()
       if (canonicalSeverity && validSeverities.includes(canonicalSeverity)) {
         severity = canonicalSeverity
       }
-      // Also try to extract from message if canonical severity is missing
-      else if (message) {
-        const msgSeverityMatch = message.match(/(critical|major|minor|info)/i)
-        if (msgSeverityMatch) {
-          severity = msgSeverityMatch[1].toLowerCase()
-          info(`[DEBUG] Extracted severity from message: ${severity}`)
-        }
-      }
-
       type = canonical.type || 'issue'
       title = canonical.title || ''
       description = canonical.description || message
       confidence = canonical.confidence || 0.5
     } else {
-      // No canonical: try to extract from message
-      if (message) {
-        const msgSeverityMatch = message.match(/(critical|major|minor|info)/i)
-        if (msgSeverityMatch) {
-          severity = msgSeverityMatch[1].toLowerCase()
-          info(`[DEBUG] No canonical, extracted severity from message: ${severity}`)
-        }
-      }
+      // No canonical: default to minor
+      severity = 'minor'
+      type = 'issue'
+      title = ''
+      description = message
+      confidence = 0.5
     }
 
     info(`[DEBUG] Final severity: ${severity}`)
@@ -403,19 +470,38 @@ ${tag}`
     // GitHub inline review comments hate giant markdown payloads
     const sanitizedTitle = sanitizeText(issueTitle).slice(0, 200)
     const sanitizedDesc = sanitizeText(shortDesc).slice(0, 400)
-    const sanitizedFixDiff = fixDiff ? sanitizeText(fixDiff).slice(0, 1000) : ''
+    const sanitizedFixDiff = fixDiff ? sanitizeCode(fixDiff).slice(0, 1000) : ''
 
     // Compact format for inline comments - no giant markdown blocks
     let formattedMessage = `${severityEmoji} **${severityLabel}** | ${typeLabel}
 
-${sanitizedTitle}
+${sanitizedTitle}`
 
-${sanitizedDesc}`
+    // Fix 2: Avoid duplicate title/description when they're the same
+    if (sanitizedTitle !== sanitizedDesc) {
+      formattedMessage += `\n\n${sanitizedDesc}`
+    }
 
     // Only add fix if it exists and is short
     if (sanitizedFixDiff && sanitizedFixDiff.length < 500) {
       formattedMessage += `\n\n**Fix:**\n\`\`\`diff\n${sanitizedFixDiff}\n\`\`\``
     }
+
+    // Add impact section if available
+    if (canonical?.impact) {
+      formattedMessage += `\n\n💥 **Impact:**\n${sanitizeText(canonical.impact).slice(0, 200)}`
+    }
+
+    // Add elite AI prompt section for actionable guidance
+    const aiPrompt = generateInlinePrompt({
+      title: issueTitle,
+      description: shortDesc,
+      path,
+      functionName: canonical?.functionName,
+      severity,
+      type
+    })
+    formattedMessage += `\n\n### 🤖 AI Fix Prompt\n\`\`\`\n${aiPrompt.slice(0, 350)}\n\`\`\``
 
     // Add minimal tag for identification
     formattedMessage += `\n\n<sub>🤖 PRIX AI</sub>`
@@ -433,8 +519,47 @@ ${sanitizedDesc}`
       startLine,
       endLine,
       message: formattedMessage,
-      priority: priorityMap[severity] || 3
+      priority: priorityMap[severity] || 3,
+      // Structured fields for master prompt (clean, no markdown)
+      structuredTitle: sanitizeText(issueTitle).slice(0, 200),
+      structuredDesc: sanitizeText(shortDesc).slice(0, 400),
+      structuredSeverity: severity,
+      structuredType: type
     })
+  }
+
+  /**
+   * Generate master AI prompt from all buffered review issues
+   */
+  generateMasterPrompt(): string {
+    if (this.reviewCommentsBuffer.length === 0) {
+      return ''
+    }
+
+    const sortedIssues = [...this.reviewCommentsBuffer]
+      .sort((a, b) => (a.priority || 3) - (b.priority || 3))
+
+    let prompt = `## 🤖 Master AI Prompt - All Issues\n\n`
+    prompt += `I need you to review and fix the following ${sortedIssues.length} issue${sortedIssues.length === 1 ? '' : 's'} in the codebase:\n\n`
+
+    sortedIssues.forEach((issue, index) => {
+      prompt += `### Issue ${index + 1}\n`
+      prompt += `**File:** \`${issue.path}\`\n`
+      prompt += `**Lines:** ${issue.startLine}-${issue.endLine}\n`
+      prompt += `**Severity:** ${issue.structuredSeverity || 'unknown'}\n`
+      prompt += `**Type:** ${issue.structuredType || 'issue'}\n`
+      prompt += `**Title:** ${issue.structuredTitle || 'No title'}\n`
+      prompt += `**Description:** ${issue.structuredDesc || 'No description'}\n\n`
+      prompt += `---\n\n`
+    })
+
+    prompt += `**Requirements:**\n`
+    prompt += `- Review each issue carefully\n`
+    prompt += `- Fix critical issues first\n`
+    prompt += `- Preserve all existing functionality\n`
+    prompt += `- Test thoroughly after changes\n`
+
+    return prompt
   }
 
   /**
@@ -448,7 +573,7 @@ ${sanitizedDesc}`
     }
 
     // Sort by priority (critical first) and take max 20 comments
-    const sortedComments = this.reviewCommentsBuffer
+    const sortedComments = [...this.reviewCommentsBuffer]
       .sort((a, b) => (a.priority || 3) - (b.priority || 3))
       .slice(0, 20)
 
@@ -458,7 +583,7 @@ ${sanitizedDesc}`
     const githubComments = sortedComments.map(comment => {
       const payload: any = {
         path: comment.path,
-        body: comment.message.slice(0, 4000) // GitHub has 65535 char limit but be safe
+        body: comment.message.slice(0, 2000) // Reduced from 4000 to avoid GitHub API limits
       }
 
       // Handle multiline comments properly

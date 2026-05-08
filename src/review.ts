@@ -607,9 +607,11 @@ const getFixCacheKey = (
   filename: string,
   startLine: number,
   endLine: number,
-  remedy: string
+  remedy: string,
+  fileContentHash?: string
 ): string => {
-  return `${filename}:${startLine}-${endLine}:${hashString(remedy)}`
+  const baseKey = `${filename}:${startLine}-${endLine}:${hashString(remedy)}`
+  return fileContentHash ? `${baseKey}:${fileContentHash}` : baseKey
 }
 
 // Simple string hash for cache key generation
@@ -620,7 +622,12 @@ const hashString = (str: string): string => {
     hash = (hash << 5) - hash + char
     hash = hash & hash // Convert to 32bit integer
   }
-  return Math.abs(hash).toString(36)
+  return hash.toString(36)
+}
+
+// Simple file content hash for validation cache
+const hashFileContent = (content: string): string => {
+  return hashString(content.slice(0, 1000)) // Hash first 1000 chars for performance
 }
 
 // Evict expired cache entries
@@ -1204,7 +1211,8 @@ ${hunks.oldHunk}
                 filename,
                 review.startLine,
                 review.endLine,
-                currentRemedy
+                currentRemedy,
+                hashFileContent(fileContent)
               )
 
               // Skip if this fix has already failed before (check TTL)
@@ -1237,7 +1245,8 @@ ${hunks.oldHunk}
                   filename,
                   review.startLine,
                   review.endLine,
-                  currentRemedy
+                  currentRemedy,
+                  hashFileContent(fileContent)
                 )
                 const cachedValidation = getCachedValidation(validationCacheKey)
 
@@ -1610,6 +1619,9 @@ ${hunks.oldHunk}
 
     await Promise.all(reviewPromises)
 
+    // Fix 3: Generate master prompt BEFORE submission (buffer cleared after submit)
+    const masterPrompt = commenter.generateMasterPrompt()
+
     // CRITICAL: Submit all buffered review comments to GitHub
     // This was missing - comments were buffered but never sent!
     try {
@@ -1723,6 +1735,11 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
 
 ---
 `
+
+    // Add master AI prompt from all buffered issues (generated before submission)
+    if (masterPrompt) {
+      statusMsg += `\n\n${masterPrompt}\n\n---\n\n`
+    }
 
     // Post the review summary as a comment
     await octokit.issues.createComment({
@@ -1958,6 +1975,12 @@ function parseReview(
 
     const reviews: Review[] = []
     for (const issue of structuredResult.data.issues) {
+      // Fix 6: Downgrade mutation severity from major to minor if confidence < 0.98
+      if (issue.type === 'mutation' && issue.severity === 'major' && issue.confidence < 0.98) {
+        issue.severity = 'minor'
+        info(`Parser: Downgraded mutation from major to minor (confidence: ${issue.confidence})`)
+      }
+
       const review: Review = {
         startLine: issue.startLine,
         endLine: issue.endLine,
