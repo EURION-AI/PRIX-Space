@@ -154,7 +154,19 @@ export async function runReview(context: ReviewContext): Promise<void> {
 
     // Checkout repo for context
     const tempDir = process.env.TEMP_DIR || '/tmp/prix'
-    const repoPath = await checkoutRepo(tempDir)
+    
+    // Create installation token
+    const tokenResp = await context.octokit.apps.createInstallationAccessToken({
+      installation_id: context.installationId
+    })
+    const token = tokenResp.data.token
+    const cloneUrl = `https://x-access-token:${token}@github.com/${context.owner}/${context.repo}.git`
+    
+    const repoPath = await checkoutRepo({
+      cloneUrl,
+      workDir: tempDir,
+      headSha: context.headSha
+    })
 
     // Review each batch
     const allIssues: ReviewIssue[] = []
