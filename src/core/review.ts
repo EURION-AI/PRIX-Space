@@ -133,7 +133,12 @@ export async function runReview(context: ReviewContext): Promise<void> {
     const prompts = new Prompts()
 
     // Get PR files
-    const files = await getPRFiles()
+    const files = await getPRFiles({
+      owner: context.owner,
+      repo: context.repo,
+      pullNumber: context.pullNumber,
+      octokit: context.octokit
+    })
     
     // Filter out generated files
     const filteredFiles = files.filter(f => !isGeneratedFile(f.filename))

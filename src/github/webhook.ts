@@ -38,10 +38,16 @@ export function setupWebhook(app: Probot): void {
       pullNumber: pr.number,
       installationId: context.payload.installation?.id || 0,
       headSha: pr.head.sha,
-      baseSha: pr.base.sha
+      baseSha: pr.base.sha,
+      octokit: context.octokit
     }
 
     // Run review with explicit context
-    await runReview(reviewContext)
+    try {
+      await runReview(reviewContext)
+    } catch (error) {
+      console.error('Review failed:', error)
+      // Don't rethrow - webhook should succeed to prevent GitHub retries
+    }
   })
 }

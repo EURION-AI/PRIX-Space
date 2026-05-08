@@ -12,6 +12,7 @@ export interface ReviewContext {
   installationId: number
   headSha: string
   baseSha?: string
+  octokit: any
 }
 
 export interface PRFile {

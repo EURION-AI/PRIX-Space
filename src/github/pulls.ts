@@ -4,6 +4,7 @@
  * Fetches PR data, diffs, and changed files.
  */
 
+import { Buffer } from 'buffer';
 import {octokit} from '../octokit'
 import {repo, context} from '../context'
 
@@ -16,16 +17,11 @@ export interface PRFile {
   patch?: string
 }
 
-export async function getPRFiles(): Promise<PRFile[]> {
-  const prNumber = context.payload.pull_request?.number
-  if (!prNumber) {
-    throw new Error('PR number not found in context')
-  }
-
-  const files = await octokit.pulls.listFiles({
-    owner: repo.owner,
-    repo: repo.repo,
-    pull_number: prNumber
+export async function getPRFiles(context: {owner: string, repo: string, pullNumber: number, octokit: any}): Promise<PRFile[]> {
+  const files = await context.octokit.pulls.listFiles({
+    owner: context.owner,
+    repo: context.repo,
+    pull_number: context.pullNumber
   })
 
   return files.data.map(file => ({
