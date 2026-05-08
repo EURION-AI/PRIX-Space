@@ -490,20 +490,18 @@ ${sanitizedDesc}`
       warning(`Failed to submit review comments: ${error.message}`)
       warning(`Error details: ${JSON.stringify(error.response?.data || error)}`)
 
-      // Fallback: try submitting one by one using createReviewComment (NOT createReview)
-      // createReviewComment adds to existing review, createReview creates NEW review each time
+      // Fallback: try submitting one by one using createReview (single comment per review)
+      // createReviewComment requires commit_id which we don't have, use createReview instead
       if (githubComments.length > 1) {
         info('Attempting fallback: submitting comments individually...')
         for (const comment of githubComments) {
           try {
-            await octokit.pulls.createReviewComment({
+            await octokit.pulls.createReview({
               owner: repo.owner,
               repo: repo.repo,
               pull_number: pullNumber,
-              path: comment.path,
-              line: comment.line,
-              ...(comment.start_line !== undefined && { start_line: comment.start_line }),
-              body: comment.body
+              event: 'COMMENT',
+              comments: [comment]
             })
             info(`✅ Submitted comment for ${comment.path}:${comment.line}`)
           } catch (e: any) {
