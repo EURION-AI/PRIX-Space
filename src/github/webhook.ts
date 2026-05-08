@@ -6,6 +6,7 @@
 
 import {Probot} from 'probot'
 import {runReview} from '../core/review'
+import {als} from '../context'
 
 export function setupWebhook(app: Probot): void {
   app.on('pull_request', async (context) => {
@@ -30,7 +31,17 @@ export function setupWebhook(app: Probot): void {
       return
     }
 
-    // Run review
-    await runReview(context)
+    // Set up ALS context and run review
+    const repo = context.repo()
+    await als.run(
+      {
+        probotContext: context,
+        octokit: context.octokit,
+        repo: {owner: repo.owner, repo: repo.repo}
+      },
+      async () => {
+        await runReview(context)
+      }
+    )
   })
 }
