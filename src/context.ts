@@ -10,45 +10,46 @@ export interface PRIXContext {
   workingDir?: string
 }
 
-// Global context storage for current execution thread
 export const als = new AsyncLocalStorage<PRIXContext>()
 
-/**
- * Access the current execution context safely from anywhere in the codebase.
- */
 export const getCurrentContext = (): PRIXContext | undefined => {
   return als.getStore()
 }
 
-/**
- * Helper to get octokit from current context
- */
 export const getSafeOctokit = (): any => {
   return als.getStore()?.octokit
 }
 
-/**
- * Helper to get repo info from current context
- */
 export const getSafeRepo = () => {
   return als.getStore()?.repo
 }
 
-// Legacy exports for compatibility
 export const octokit: any = new Proxy({} as any, {
   get(target, prop) {
-    return als.getStore()?.octokit?.[prop]
+    const store = als.getStore()
+    if (store?.octokit && typeof prop === 'string') {
+      return store.octokit[prop as keyof typeof store.octokit]
+    }
+    return undefined
   }
 })
 
 export const repo: any = new Proxy({} as any, {
   get(target, prop) {
-    return als.getStore()?.repo?.[prop]
+    const store = als.getStore()
+    if (store?.repo && typeof prop === 'string') {
+      return store.repo[prop as keyof typeof store.repo]
+    }
+    return undefined
   }
 })
 
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
-    return als.getStore()?.probotContext?.[prop]
+    const store = als.getStore()
+    if (store?.probotContext && typeof prop === 'string') {
+      return store.probotContext[prop as keyof typeof store.probotContext]
+    }
+    return undefined
   }
 })
