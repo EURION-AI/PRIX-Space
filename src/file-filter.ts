@@ -1,13 +1,19 @@
 /**
  * Smart File Classification System for PRIX AI
- * 
+ *
  * This module provides intelligent file filtering to prevent token waste
  * on generated, dependency, build, and irrelevant files.
  */
 
 export interface FileClassification {
   filename: string
-  category: 'source' | 'generated' | 'dependency' | 'lockfile' | 'node_modules' | 'unknown'
+  category:
+    | 'source'
+    | 'generated'
+    | 'dependency'
+    | 'lockfile'
+    | 'node_modules'
+    | 'unknown'
   skipLLM: boolean
   reason?: string
 }
@@ -44,7 +50,7 @@ export const IGNORED_PATTERNS = [
   /\.vscode\//,
   /\.idea\//,
   /\.DS_Store$/,
-  /Thumbs\.db$/,
+  /Thumbs\.db$/
 ]
 
 export const LOCKFILES = [
@@ -56,7 +62,7 @@ export const LOCKFILES = [
   'requirements.txt',
   'Pipfile.lock',
   'go.sum',
-  'composer.lock',
+  'composer.lock'
 ]
 
 // Token estimation constants (rough estimates)
@@ -86,7 +92,10 @@ export const classifyFile = (filename: string): FileClassification => {
   // Check for lockfiles
   const isLockfile = LOCKFILES.some(lockfile => {
     const lockfileLower = lockfile.toLowerCase()
-    return lowerFilename.endsWith(lockfileLower) || lowerFilename.includes(lockfileLower)
+    return (
+      lowerFilename.endsWith(lockfileLower) ||
+      lowerFilename.includes(lockfileLower)
+    )
   })
 
   if (isLockfile) {
@@ -121,7 +130,9 @@ export const classifyFile = (filename: string): FileClassification => {
 /**
  * Classify multiple files and return metrics
  */
-export const classifyFiles = (filenames: string[]): {
+export const classifyFiles = (
+  filenames: string[]
+): {
   classifications: FileClassification[]
   metrics: TokenSavingsMetrics
 } => {
@@ -138,9 +149,9 @@ export const classifyFiles = (filenames: string[]): {
 
     if (classification.skipLLM) {
       metrics.skippedFiles++
-      
+
       // Track by category
-      metrics.categories[classification.category] = 
+      metrics.categories[classification.category] =
         (metrics.categories[classification.category] || 0) + 1
 
       // Estimate tokens saved (rough estimate based on file path length)
@@ -150,7 +161,7 @@ export const classifyFiles = (filenames: string[]): {
     }
   }
 
-  return { classifications, metrics }
+  return {classifications, metrics}
 }
 
 // =============================================================================
@@ -160,7 +171,9 @@ export const classifyFiles = (filenames: string[]): {
 /**
  * Generate a lightweight recommendation for a skipped file
  */
-export const generateRecommendation = (classification: FileClassification): string | null => {
+export const generateRecommendation = (
+  classification: FileClassification
+): string | null => {
   if (!classification.skipLLM) {
     return null
   }
@@ -231,7 +244,7 @@ export const generateConsolidatedRecommendations = (
 
     const representative = files[0]
     const recommendation = generateRecommendation(representative)
-    
+
     if (recommendation) {
       // Add file count if multiple files in this category
       let finalRecommendation = recommendation
@@ -266,12 +279,8 @@ export const logTokenSavings = (metrics: TokenSavingsMetrics): void => {
   // Human-readable summary
   if (metrics.skippedFiles > 0) {
     const tokenK = (metrics.skippedTokensEstimate / 1000).toFixed(0)
-    console.log(
-      `Skipped ${metrics.skippedFiles} generated/irrelevant files`
-    )
-    console.log(
-      `Estimated token savings: ${tokenK}k`
-    )
+    console.log(`Skipped ${metrics.skippedFiles} generated/irrelevant files`)
+    console.log(`Estimated token savings: ${tokenK}k`)
   }
 }
 

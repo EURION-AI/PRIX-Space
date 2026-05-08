@@ -1,13 +1,22 @@
 /**
  * STRUCTURED OUTPUT SCHEMAS
- * 
+ *
  * This file defines JSON schemas for LLM responses to replace fragile regex parsing.
  * All LLM outputs should be validated against these schemas before use.
  */
 
 export interface ReviewIssue {
   severity: 'critical' | 'major' | 'minor' | 'info'
-  type: 'security' | 'bug' | 'performance' | 'mutation' | 'syntax' | 'null-safety' | 'async' | 'memory' | 'best-practice'
+  type:
+    | 'security'
+    | 'bug'
+    | 'performance'
+    | 'mutation'
+    | 'syntax'
+    | 'null-safety'
+    | 'async'
+    | 'memory'
+    | 'best-practice'
   title: string
   description: string
   impact: string
@@ -38,31 +47,39 @@ export interface FixResponse {
 /**
  * Validate ReviewResponse against schema
  */
-export function validateReviewResponse(data: any): { valid: boolean; error?: string; parsed?: ReviewResponse } {
+export function validateReviewResponse(data: any): {
+  valid: boolean
+  error?: string
+  parsed?: ReviewResponse
+} {
   try {
     if (!data || typeof data !== 'object') {
-      return { valid: false, error: 'Response is not an object' }
+      return {valid: false, error: 'Response is not an object'}
     }
 
     if (!Array.isArray(data.issues)) {
-      return { valid: false, error: 'Missing or invalid issues array' }
+      return {valid: false, error: 'Missing or invalid issues array'}
     }
 
-    if (typeof data.confidence !== 'number' || data.confidence < 0 || data.confidence > 1) {
-      return { valid: false, error: 'Invalid confidence value (must be 0-1)' }
+    if (
+      typeof data.confidence !== 'number' ||
+      data.confidence < 0 ||
+      data.confidence > 1
+    ) {
+      return {valid: false, error: 'Invalid confidence value (must be 0-1)'}
     }
 
     // Validate each issue
     for (const issue of data.issues) {
       const issueError = validateReviewIssue(issue)
       if (issueError) {
-        return { valid: false, error: `Invalid issue: ${issueError}` }
+        return {valid: false, error: `Invalid issue: ${issueError}`}
       }
     }
 
-    return { valid: true, parsed: data as ReviewResponse }
+    return {valid: true, parsed: data as ReviewResponse}
   } catch (e) {
-    return { valid: false, error: `Validation error: ${e}` }
+    return {valid: false, error: `Validation error: ${e}`}
   }
 }
 
@@ -71,7 +88,17 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
  */
 function validateReviewIssue(issue: any): string | null {
   const validSeverities = ['critical', 'major', 'minor', 'info']
-  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice']
+  const validTypes = [
+    'security',
+    'bug',
+    'performance',
+    'mutation',
+    'syntax',
+    'null-safety',
+    'async',
+    'memory',
+    'best-practice'
+  ]
 
   if (!validSeverities.includes(issue.severity)) {
     return `Invalid severity: ${issue.severity}`
@@ -85,7 +112,10 @@ function validateReviewIssue(issue: any): string | null {
     return 'Missing or empty title'
   }
 
-  if (typeof issue.description !== 'string' || issue.description.trim().length === 0) {
+  if (
+    typeof issue.description !== 'string' ||
+    issue.description.trim().length === 0
+  ) {
     return 'Missing or empty description'
   }
 
@@ -93,7 +123,11 @@ function validateReviewIssue(issue: any): string | null {
     return 'Missing or empty impact'
   }
 
-  if (typeof issue.confidence !== 'number' || issue.confidence < 0 || issue.confidence > 1) {
+  if (
+    typeof issue.confidence !== 'number' ||
+    issue.confidence < 0 ||
+    issue.confidence > 1
+  ) {
     return 'Invalid confidence value'
   }
 
@@ -111,7 +145,11 @@ function validateReviewIssue(issue: any): string | null {
 /**
  * Parse JSON from LLM response with fallback to legacy format
  */
-export function parseStructuredResponse(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
+export function parseStructuredResponse(raw: string): {
+  success: boolean
+  data?: ReviewResponse
+  error?: string
+} {
   // Try to extract JSON from markdown code blocks
   const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
   const jsonStr = jsonMatch ? jsonMatch[1] : raw
@@ -119,11 +157,11 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
   try {
     const parsed = JSON.parse(jsonStr)
     const validation = validateReviewResponse(parsed)
-    
+
     if (validation.valid && validation.parsed) {
-      return { success: true, data: validation.parsed }
+      return {success: true, data: validation.parsed}
     } else {
-      return { success: false, error: validation.error }
+      return {success: false, error: validation.error}
     }
   } catch (e) {
     // If JSON parsing fails, try to parse legacy format as fallback
@@ -133,16 +171,20 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
 
 /**
  * Legacy format parser as fallback
- * Parses "[startLine-endLine]: [LEVEL] | [TYPE] - [description]" format
+ * Parses "startLine-endLine: LEVEL | TYPE - description" format (LLM output)
  */
-function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
+function parseLegacyFormat(raw: string): {
+  success: boolean
+  data?: ReviewResponse
+  error?: string
+} {
   try {
     const lines = raw.split('\n').filter(l => l.trim())
     const issues: ReviewIssue[] = []
-    
-    // Regex for legacy format: "[start-end]: LEVEL | TYPE - description"
-    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/i
-    
+
+    // Regex for LLM format: "start-end: LEVEL | TYPE - description" (no brackets)
+    const legacyRegex = /^(\d+)-(\d+):\s*(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/i
+
     for (const line of lines) {
       const match = line.match(legacyRegex)
       if (match) {
@@ -159,20 +201,20 @@ function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewRespon
         })
       }
     }
-    
+
     if (issues.length > 0) {
-      return { 
-        success: true, 
-        data: { 
-          issues, 
-          confidence: 0.7 
-        } 
+      return {
+        success: true,
+        data: {
+          issues,
+          confidence: 0.7
+        }
       }
     }
-    
-    return { success: false, error: 'Could not parse legacy format' }
+
+    return {success: false, error: 'Could not parse legacy format'}
   } catch (e) {
-    return { success: false, error: `Legacy parse error: ${e}` }
+    return {success: false, error: `Legacy parse error: ${e}`}
   }
 }
 
@@ -189,12 +231,20 @@ function generateFixDirection(issue: ReviewIssue): string | null {
   }
 
   // Async/await
-  if (desc.includes('async') || desc.includes('await') || desc.includes('promise')) {
+  if (
+    desc.includes('async') ||
+    desc.includes('await') ||
+    desc.includes('promise')
+  ) {
     return 'Ensure async operations are properly awaited or handled with Promise chaining.'
   }
 
   // Type mismatch
-  if (desc.includes('type') || desc.includes('string') || desc.includes('number')) {
+  if (
+    desc.includes('type') ||
+    desc.includes('string') ||
+    desc.includes('number')
+  ) {
     return 'Validate input types and add type coercion or type guards as needed.'
   }
 
@@ -209,7 +259,11 @@ function generateFixDirection(issue: ReviewIssue): string | null {
   }
 
   // Division by zero
-  if (desc.includes('division') || desc.includes('divide') || desc.includes('/')) {
+  if (
+    desc.includes('division') ||
+    desc.includes('divide') ||
+    desc.includes('/')
+  ) {
     return 'Validate denominator is not zero before performing division.'
   }
 
@@ -219,7 +273,10 @@ function generateFixDirection(issue: ReviewIssue): string | null {
 /**
  * Render ReviewResponse to markdown comment with PROMINENT confidence display
  */
-export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string }): string {
+export function renderReviewComment(
+  issue: ReviewIssue,
+  validationInfo?: {astValid: boolean; remedy?: string}
+): string {
   const severityEmoji = {
     critical: '🔴',
     major: '🟠',
@@ -234,23 +291,35 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
     info: 'Info'
   }[issue.severity]
 
-  const confidenceLevel = issue.confidence >= 0.8 ? 'High' : issue.confidence >= 0.5 ? 'Medium' : 'Low'
-  const confidenceEmoji = issue.confidence >= 0.8 ? '✅' : issue.confidence >= 0.5 ? '⚠️' : '❌'
+  const confidenceLevel =
+    issue.confidence >= 0.8
+      ? 'High'
+      : issue.confidence >= 0.5
+        ? 'Medium'
+        : 'Low'
+  const confidenceEmoji =
+    issue.confidence >= 0.8 ? '✅' : issue.confidence >= 0.5 ? '⚠️' : '❌'
   const confidencePercent = Math.round(issue.confidence * 100)
 
   // PROMINENT confidence display at the top
   let markdown = `${severityEmoji} ${issue.type} | ${severityLabel}\n\n*${issue.title}*\n\n${issue.description}\n\n**Confidence:** ${confidenceEmoji} **${confidenceLevel}** (${confidencePercent}%)\n`
 
   // Add risk level based on severity and confidence
-  const riskLevel = issue.severity === 'critical' && issue.confidence >= 0.8 ? '🔴 HIGH RISK' :
-                   issue.severity === 'major' && issue.confidence >= 0.7 ? '🟠 MEDIUM RISK' :
-                   issue.severity === 'critical' && issue.confidence < 0.7 ? '🟠 MEDIUM RISK' :
-                   '🟡 LOW RISK'
-  
+  const riskLevel =
+    issue.severity === 'critical' && issue.confidence >= 0.8
+      ? '🔴 HIGH RISK'
+      : issue.severity === 'major' && issue.confidence >= 0.7
+        ? '🟠 MEDIUM RISK'
+        : issue.severity === 'critical' && issue.confidence < 0.7
+          ? '🟠 MEDIUM RISK'
+          : '🟡 LOW RISK'
+
   markdown += `**Risk:** ${riskLevel}\n\n`
 
   if (validationInfo) {
-    const validationStatus = validationInfo.astValid ? '✅ Validated' : '⚠️ Unvalidated'
+    const validationStatus = validationInfo.astValid
+      ? '✅ Validated'
+      : '⚠️ Unvalidated'
     markdown += `**Validated:** ${validationStatus}\n\n`
   }
 
@@ -259,23 +328,32 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
   }
 
   // EXTREMELY SAFE FIXES ONLY: Only show for high-confidence, AST-validated, simple issues
-  const isSafeFixType = ['null check', 'missing await', 'typo', 'condition', 'unused variable'].some(safe =>
-    issue.title.toLowerCase().includes(safe) || issue.description.toLowerCase().includes(safe)
+  const isSafeFixType = [
+    'null check',
+    'missing await',
+    'typo',
+    'condition',
+    'unused variable'
+  ].some(
+    safe =>
+      issue.title.toLowerCase().includes(safe) ||
+      issue.description.toLowerCase().includes(safe)
   )
-  const isExtremelySafe = (
+  const isExtremelySafe =
     issue.fix &&
     validationInfo?.astValid &&
     issue.confidence >= 0.9 &&
     issue.severity !== 'critical' &&
     isSafeFixType
-  )
 
   if (isExtremelySafe) {
     markdown += `<details>\n<summary>🛠 Suggested Fix</summary>\n\n\`\`\`diff\n${issue.fix}\n\`\`\`\n\n</details>\n\n---\n\n`
   }
 
   if (validationInfo) {
-    const validationStatus = validationInfo.astValid ? '✅ AST validation passed' : '❌ AST validation failed'
+    const validationStatus = validationInfo.astValid
+      ? '✅ AST validation passed'
+      : '❌ AST validation failed'
     markdown += `<details>\n<summary>⚙️ Validation</summary>\n\n${validationStatus}\n\n</details>\n\n`
   }
 

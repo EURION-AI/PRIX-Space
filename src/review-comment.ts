@@ -169,11 +169,15 @@ export const handleReviewComment = async (
       }
 
       // get summary of the PR
-      const summary = await commenter.findCommentWithTag(
-        SUMMARIZE_TAG,
-        pullNumber
+      const comments = await octokit.issues.listComments({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: pullNumber
+      })
+      const summary = comments.data.find(
+        c => c.body && c.body.includes(SUMMARIZE_TAG)
       )
-      if (summary) {
+      if (summary && summary.body) {
         // pack short summary into the inputs if it is not too long
         const shortSummary = commenter.getShortSummary(summary.body)
         const shortSummaryTokens = getTokenCount(shortSummary)

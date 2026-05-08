@@ -37,13 +37,8 @@ export async function verifyEligibility(
     }
   }
 
-  let {
-    plan,
-    selected_repos,
-    prs_reviewed,
-    monthly_prs_reviewed,
-    last_reset_month
-  } = userRes.rows[0]
+  const {prs_reviewed, last_reset_month} = userRes.rows[0]
+  let {plan, selected_repos, monthly_prs_reviewed} = userRes.rows[0]
 
   // Initialize defaults if null
   plan = plan || 'free'

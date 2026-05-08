@@ -1,6 +1,6 @@
 /**
  * Issue Planning System for Prix AI
- * 
+ *
  * A multi-stage selective retrieval pipeline for generating implementation plans
  * Optimized for low token usage, fast execution, and actionable engineering plans.
  */
@@ -147,17 +147,17 @@ export const smartTruncate = (content: string, maxLength: number): string => {
   }
 
   const truncated = content.substring(0, maxLength)
-  
+
   // Look for the nearest safe boundary before the truncation point
   const boundaries = [
-    /\nexport\s+(?:const|function|class|interface)\s+\w+/g,  // Export statements
-    /\nfunction\s+\w+\s*\(/g,                               // Function declarations
-    /\nconst\s+\w+\s*=\s*(?:async\s+)?\(?/g,               // Const function assignments
-    /\nclass\s+\w+/g,                                        // Class declarations
-    /\ninterface\s+\w+/g,                                    // Interface declarations
-    /\n\/\*\*[\s\S]*?\*\//g,                               // JSDoc comments
-    /\n\/\/.*$/gm,                                          // Single-line comments
-    /\n\s*\n/g,                                             // Blank lines
+    /\nexport\s+(?:const|function|class|interface)\s+\w+/g, // Export statements
+    /\nfunction\s+\w+\s*\(/g, // Function declarations
+    /\nconst\s+\w+\s*=\s*(?:async\s+)?\(?/g, // Const function assignments
+    /\nclass\s+\w+/g, // Class declarations
+    /\ninterface\s+\w+/g, // Interface declarations
+    /\n\/\*\*[\s\S]*?\*\//g, // JSDoc comments
+    /\n\/\/.*$/gm, // Single-line comments
+    /\n\s*\n/g // Blank lines
   ]
 
   let bestMatchIndex = -1
@@ -177,7 +177,9 @@ export const smartTruncate = (content: string, maxLength: number): string => {
 
   // If we found a good boundary, truncate there
   if (bestMatchIndex > 0) {
-    return content.substring(0, bestMatchIndex) + '\n... [truncated at boundary]'
+    return (
+      content.substring(0, bestMatchIndex) + '\n... [truncated at boundary]'
+    )
   }
 
   // Fallback: try to truncate at the last newline
@@ -224,12 +226,17 @@ export const generateFileSummary = async (
 
   try {
     // Try to use ts-morph for TypeScript/JavaScript files
-    if (path.endsWith('.ts') || path.endsWith('.tsx') || path.endsWith('.js') || path.endsWith('.jsx')) {
+    if (
+      path.endsWith('.ts') ||
+      path.endsWith('.tsx') ||
+      path.endsWith('.js') ||
+      path.endsWith('.jsx')
+    ) {
       const tsMorph = await import('ts-morph')
-      const { Project, SyntaxKind } = tsMorph
-      
+      const {Project, SyntaxKind} = tsMorph
+
       const project = new Project({
-        useInMemoryFileSystem: true,
+        useInMemoryFileSystem: true
       })
 
       // Create a temporary source file
@@ -250,29 +257,36 @@ export const generateFileSummary = async (
       functions.forEach((fn: any) => {
         const name = fn.getName()
         if (name) symbols.push(name)
-        
+
         // Check for async functions (potential API calls)
         if (fn.isAsync()) {
           dataFlow.push(`async function: ${name}`)
         }
 
         // Check for fetch calls inside functions
-        fn.getDescendantsOfKind(SyntaxKind.CallExpression).forEach((callExpr: any) => {
-          const expr = callExpr.getExpression().getText()
-          if (expr === 'fetch' || expr.includes('axios') || expr.includes('request')) {
-            apiCalls.push(`${name} calls ${expr}`)
+        fn.getDescendantsOfKind(SyntaxKind.CallExpression).forEach(
+          (callExpr: any) => {
+            const expr = callExpr.getExpression().getText()
+            if (
+              expr === 'fetch' ||
+              expr.includes('axios') ||
+              expr.includes('request')
+            ) {
+              apiCalls.push(`${name} calls ${expr}`)
+            }
           }
-        })
+        )
       })
 
       classes.forEach((cls: any) => {
         const name = cls.getName()
         if (name) symbols.push(name)
-        
+
         // Check for React components (extends Component or has JSX)
-        const isReactComponent = cls.getExtends()?.getText().includes('Component') || 
-                                sourceFile.getDescendantsOfKind(SyntaxKind.JsxElement).length > 0
-        
+        const isReactComponent =
+          cls.getExtends()?.getText().includes('Component') ||
+          sourceFile.getDescendantsOfKind(SyntaxKind.JsxElement).length > 0
+
         if (isReactComponent) {
           dataFlow.push(`React component: ${name}`)
         }
@@ -284,40 +298,68 @@ export const generateFileSummary = async (
       })
 
       // Extract React hooks
-      sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression).forEach((callExpr: any) => {
-        const expr = callExpr.getExpression().getText()
-        if (expr.startsWith('use') && expr.length > 3 && expr[3] === expr[3].toUpperCase()) {
-          reactHooks.push(expr)
-        }
-      })
+      sourceFile
+        .getDescendantsOfKind(SyntaxKind.CallExpression)
+        .forEach((callExpr: any) => {
+          const expr = callExpr.getExpression().getText()
+          if (
+            expr.startsWith('use') &&
+            expr.length > 3 &&
+            expr[3] === expr[3].toUpperCase()
+          ) {
+            reactHooks.push(expr)
+          }
+        })
 
       // Extract JSX tags (for React components)
       if (path.endsWith('.tsx') || path.endsWith('.jsx')) {
-        const jsxElements = sourceFile.getDescendantsOfKind(SyntaxKind.JsxSelfClosingElement)
-        const jsxOpeningElements = sourceFile.getDescendantsOfKind(SyntaxKind.JsxOpeningElement)
-        
+        const jsxElements = sourceFile.getDescendantsOfKind(
+          SyntaxKind.JsxSelfClosingElement
+        )
+        const jsxOpeningElements = sourceFile.getDescendantsOfKind(
+          SyntaxKind.JsxOpeningElement
+        )
+
         const allJsxElements = [...jsxElements, ...jsxOpeningElements]
         const uniqueTags = new Set<string>()
-        
+
         allJsxElements.forEach((jsx: any) => {
           const tagName = jsx.getTagNameNode().getText()
           // Only include custom components (capitalized) or common UI elements
-          if (tagName[0] === tagName[0].toUpperCase() || 
-              ['Button', 'Input', 'Form', 'Modal', 'Card', 'Nav', 'Header', 'Footer', 'Sidebar'].includes(tagName)) {
+          if (
+            tagName[0] === tagName[0].toUpperCase() ||
+            [
+              'Button',
+              'Input',
+              'Form',
+              'Modal',
+              'Card',
+              'Nav',
+              'Header',
+              'Footer',
+              'Sidebar'
+            ].includes(tagName)
+          ) {
             uniqueTags.add(tagName)
           }
         })
-        
+
         uiElements.push(...Array.from(uniqueTags))
       }
 
       // Extract context usage
-      sourceFile.getDescendantsOfKind(SyntaxKind.CallExpression).forEach((callExpr: any) => {
-        const expr = callExpr.getExpression().getText()
-        if (expr.includes('Context') || expr.includes('createContext') || expr.includes('useContext')) {
-          contextUsage.push(expr)
-        }
-      })
+      sourceFile
+        .getDescendantsOfKind(SyntaxKind.CallExpression)
+        .forEach((callExpr: any) => {
+          const expr = callExpr.getExpression().getText()
+          if (
+            expr.includes('Context') ||
+            expr.includes('createContext') ||
+            expr.includes('useContext')
+          ) {
+            contextUsage.push(expr)
+          }
+        })
 
       // Extract variable declarations for state management
       sourceFile.getVariableStatements().forEach((varStmt: any) => {
@@ -333,13 +375,17 @@ export const generateFileSummary = async (
   } catch (error) {
     // Fallback to regex-based extraction if ts-morph fails
     console.log('[SUMMARY] ts-morph failed, using fallback for:', path, error)
-    
+
     // Extract symbols (component names, functions, exports)
     for (const line of lines) {
-      const exportMatch = line.match(/export\s+(?:const|function|class|interface)\s+(\w+)/)
+      const exportMatch = line.match(
+        /export\s+(?:const|function|class|interface)\s+(\w+)/
+      )
       if (exportMatch) symbols.push(exportMatch[1])
 
-      const componentMatch = line.match(/function\s+(\w+)\s*\(|const\s+(\w+)\s*=/)
+      const componentMatch = line.match(
+        /function\s+(\w+)\s*\(|const\s+(\w+)\s*=/
+      )
       if (componentMatch) {
         const name = componentMatch[1] || componentMatch[2]
         if (name && name[0] === name[0].toUpperCase()) symbols.push(name)
@@ -350,7 +396,11 @@ export const generateFileSummary = async (
       if (hookMatch) reactHooks.push(hookMatch[1])
 
       // Extract fetch calls
-      if (line.includes('fetch(') || line.includes('axios.') || line.includes('request(')) {
+      if (
+        line.includes('fetch(') ||
+        line.includes('axios.') ||
+        line.includes('request(')
+      ) {
         apiCalls.push('API call detected')
       }
     }
@@ -412,9 +462,10 @@ export const generateFileSummary = async (
     summaryParts.push(`manages state/data`)
   }
 
-  const summary = summaryParts.length > 0 
-    ? summaryParts.join(' | ')
-    : `File (${lines.length} lines)`
+  const summary =
+    summaryParts.length > 0
+      ? summaryParts.join(' | ')
+      : `File (${lines.length} lines)`
 
   return {
     path,
@@ -432,28 +483,60 @@ export const generateFileSummary = async (
 // SPECIALIZED ISSUE MODES (NEW)
 // =============================================================================
 
-export type IssueMode = 'ui' | 'backend' | 'performance' | 'security' | 'general'
+export type IssueMode =
+  | 'ui'
+  | 'backend'
+  | 'performance'
+  | 'security'
+  | 'general'
 
-export const detectIssueMode = (issueTitle: string, issueBody: string): IssueMode => {
+export const detectIssueMode = (
+  issueTitle: string,
+  issueBody: string
+): IssueMode => {
   const text = (issueTitle + ' ' + issueBody).toLowerCase()
 
-  if (text.includes('button') || text.includes('component') || text.includes('layout') ||
-      text.includes('responsive') || text.includes('mobile') || text.includes('nav')) {
+  if (
+    text.includes('button') ||
+    text.includes('component') ||
+    text.includes('layout') ||
+    text.includes('responsive') ||
+    text.includes('mobile') ||
+    text.includes('nav')
+  ) {
     return 'ui'
   }
 
-  if (text.includes('api') || text.includes('endpoint') || text.includes('auth') ||
-      text.includes('database') || text.includes('server') || text.includes('backend')) {
+  if (
+    text.includes('api') ||
+    text.includes('endpoint') ||
+    text.includes('auth') ||
+    text.includes('database') ||
+    text.includes('server') ||
+    text.includes('backend')
+  ) {
     return 'backend'
   }
 
-  if (text.includes('slow') || text.includes('performance') || text.includes('optimize') ||
-      text.includes('bundle') || text.includes('render') || text.includes('cache')) {
+  if (
+    text.includes('slow') ||
+    text.includes('performance') ||
+    text.includes('optimize') ||
+    text.includes('bundle') ||
+    text.includes('render') ||
+    text.includes('cache')
+  ) {
     return 'performance'
   }
 
-  if (text.includes('security') || text.includes('vulnerability') || text.includes('inject') ||
-      text.includes('xss') || text.includes('csrf') || text.includes('auth')) {
+  if (
+    text.includes('security') ||
+    text.includes('vulnerability') ||
+    text.includes('inject') ||
+    text.includes('xss') ||
+    text.includes('csrf') ||
+    text.includes('auth')
+  ) {
     return 'security'
   }
 
@@ -463,7 +546,8 @@ export const detectIssueMode = (issueTitle: string, issueBody: string): IssueMod
 export const ISSUE_MODE_PROMPTS: Record<IssueMode, string> = {
   ui: 'Senior frontend engineer. Focus on components, layouts, interactions.',
   backend: 'Senior backend engineer. Focus on APIs, auth, database.',
-  performance: 'Performance specialist. Focus on bundle size, caching, queries.',
+  performance:
+    'Performance specialist. Focus on bundle size, caching, queries.',
   security: 'Security engineer. Focus on injection, auth, sanitization.',
   general: 'Senior full-stack engineer. Provide implementation plan.'
 }
@@ -485,7 +569,10 @@ export const heuristicFileSelection = (
   issueMode: IssueMode
 ): string[] => {
   const text = (issueTitle + ' ' + issueBody).toLowerCase()
-  const keywords = text.split(/\s+/).filter(w => w.length > 3).slice(0, 5)
+  const keywords = text
+    .split(/\s+/)
+    .filter(w => w.length > 3)
+    .slice(0, 5)
 
   const scoredFiles: FileScore[] = repoFiles.map(filePath => {
     const lowerPath = filePath.toLowerCase()
@@ -502,7 +589,10 @@ export const heuristicFileSelection = (
 
     // Score 2: Folder relevance based on issue mode
     if (issueMode === 'ui') {
-      if (lowerPath.includes('/components/') || lowerPath.includes('/component/')) {
+      if (
+        lowerPath.includes('/components/') ||
+        lowerPath.includes('/component/')
+      ) {
         score += 15
         reasons.push('ui component folder')
       }
@@ -514,7 +604,11 @@ export const heuristicFileSelection = (
         score += 10
         reasons.push('layout folder')
       }
-      if (lowerPath.includes('button') || lowerPath.includes('nav') || lowerPath.includes('header')) {
+      if (
+        lowerPath.includes('button') ||
+        lowerPath.includes('nav') ||
+        lowerPath.includes('header')
+      ) {
         score += 8
         reasons.push('ui-related keyword')
       }
@@ -536,7 +630,11 @@ export const heuristicFileSelection = (
         reasons.push('backend folder')
       }
     } else if (issueMode === 'performance') {
-      if (lowerPath.includes('config') || lowerPath.includes('webpack') || lowerPath.includes('vite')) {
+      if (
+        lowerPath.includes('config') ||
+        lowerPath.includes('webpack') ||
+        lowerPath.includes('vite')
+      ) {
         score += 15
         reasons.push('config folder')
       }
@@ -557,7 +655,11 @@ export const heuristicFileSelection = (
 
     // Score 3: Filename patterns (root files, index files)
     const filename = filePath.split('/').pop() || ''
-    if (filename === 'index.ts' || filename === 'index.js' || filename === 'index.tsx') {
+    if (
+      filename === 'index.ts' ||
+      filename === 'index.js' ||
+      filename === 'index.tsx'
+    ) {
       score += 5
       reasons.push('index file')
     }
@@ -567,16 +669,22 @@ export const heuristicFileSelection = (
     }
 
     // Score 4: File extension relevance
-    if (issueMode === 'ui' && (filePath.endsWith('.tsx') || filePath.endsWith('.jsx'))) {
+    if (
+      issueMode === 'ui' &&
+      (filePath.endsWith('.tsx') || filePath.endsWith('.jsx'))
+    ) {
       score += 5
       reasons.push('react component extension')
     }
-    if (issueMode === 'backend' && (filePath.endsWith('.ts') || filePath.endsWith('.js'))) {
+    if (
+      issueMode === 'backend' &&
+      (filePath.endsWith('.ts') || filePath.endsWith('.js'))
+    ) {
       score += 3
       reasons.push('backend extension')
     }
 
-    return { path: filePath, score, reasons }
+    return {path: filePath, score, reasons}
   })
 
   // Sort by score (highest first) and return top files
@@ -587,12 +695,15 @@ export const heuristicFileSelection = (
     .slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
     .map(f => f.path)
 
-  console.log('[HEURISTIC SELECTION] Top files:', topFiles.map((path, i) => ({
-    rank: i + 1,
-    path,
-    score: scoredFiles.find(f => f.path === path)?.score,
-    reasons: scoredFiles.find(f => f.path === path)?.reasons
-  })))
+  console.log(
+    '[HEURISTIC SELECTION] Top files:',
+    topFiles.map((path, i) => ({
+      rank: i + 1,
+      path,
+      score: scoredFiles.find(f => f.path === path)?.score,
+      reasons: scoredFiles.find(f => f.path === path)?.reasons
+    }))
+  )
 
   return topFiles
 }
@@ -606,7 +717,9 @@ export const validateFileExistsInTree = (
   repoFiles: string[]
 ): boolean => {
   const normalizedPath = filePath.replace(/^\//, '').replace(/\\/g, '/')
-  return repoFiles.some(f => f.replace(/^\//, '').replace(/\\/g, '/') === normalizedPath)
+  return repoFiles.some(
+    f => f.replace(/^\//, '').replace(/\\/g, '/') === normalizedPath
+  )
 }
 
 // =============================================================================
@@ -655,13 +768,28 @@ export const generateCompactFallback = (
   let suggestedAreas: string[] = []
 
   if (mode === 'ui') {
-    suggestedAreas = ['components', 'layouts', 'navigation', 'shared UI elements']
+    suggestedAreas = [
+      'components',
+      'layouts',
+      'navigation',
+      'shared UI elements'
+    ]
   } else if (mode === 'backend') {
     suggestedAreas = ['API routes', 'controllers', 'models', 'middleware']
   } else if (mode === 'performance') {
-    suggestedAreas = ['rendering logic', 'database queries', 'bundle configuration', 'caching']
+    suggestedAreas = [
+      'rendering logic',
+      'database queries',
+      'bundle configuration',
+      'caching'
+    ]
   } else if (mode === 'security') {
-    suggestedAreas = ['input validation', 'authentication flows', 'API endpoints', 'data sanitization']
+    suggestedAreas = [
+      'input validation',
+      'authentication flows',
+      'API endpoints',
+      'data sanitization'
+    ]
   } else {
     suggestedAreas = relevantFiles.slice(0, 3)
   }
@@ -679,7 +807,10 @@ ${suggestedAreas.map(area => `- ${area}`).join('\n')}
 - Verify no regressions
 
 **Suggested Search Terms:**
-${relevantFiles.slice(0, 3).map(f => f.split('/').pop()).join(', ')}
+${relevantFiles
+  .slice(0, 3)
+  .map(f => f.split('/').pop())
+  .join(', ')}
 
 *Generated by Prix AI - Compact Fallback Mode*`
 }
@@ -810,7 +941,7 @@ const getCacheKey = (owner: string, repo: string, ref: string): string => {
  */
 const isCacheValid = (entry: CacheEntry): boolean => {
   const now = Date.now()
-  return (now - entry.timestamp) < TOKEN_BUDGET.CACHE_TTL_MS
+  return now - entry.timestamp < TOKEN_BUDGET.CACHE_TTL_MS
 }
 
 /**
@@ -831,7 +962,11 @@ export const mapRepositoryStructure = async (
     return cachedEntry.structure
   }
 
-  console.log('[REPO CACHE] Cache miss or expired for', cacheKey, '- fetching from GitHub')
+  console.log(
+    '[REPO CACHE] Cache miss or expired for',
+    cacheKey,
+    '- fetching from GitHub'
+  )
 
   const structure: RepositoryStructure = {
     folders: [],
@@ -866,7 +1001,7 @@ export const mapRepositoryStructure = async (
 
       if (item.type === 'blob') {
         structure.files.push(item.path)
-        
+
         // Track root files
         if (!item.path.includes('/')) {
           structure.rootFiles.push(item.path)
@@ -891,7 +1026,9 @@ export const mapRepositoryStructure = async (
               structure.packageJson = JSON.parse(
                 Buffer.from(file.content, 'base64').toString()
               )
-              structure.frameworkHints = detectFrameworkHints(structure.packageJson)
+              structure.frameworkHints = detectFrameworkHints(
+                structure.packageJson
+              )
             }
           } catch (e) {
             // Ignore package.json parse errors
@@ -911,8 +1048,13 @@ export const mapRepositoryStructure = async (
       timestamp: Date.now()
     })
 
-    console.log('[REPO CACHE] Cached structure for', cacheKey, 'with', structure.files.length, 'files')
-
+    console.log(
+      '[REPO CACHE] Cached structure for',
+      cacheKey,
+      'with',
+      structure.files.length,
+      'files'
+    )
   } catch (error: any) {
     console.error('Error mapping repository structure:', error.message)
   }
@@ -1014,7 +1156,7 @@ export const predictRelevantFiles = async (
   try {
     // Build context for LLM
     const structureSummary = buildStructureSummary(structure)
-    
+
     const prompt = `You are an expert code reviewer. Given a GitHub issue and repository structure, identify the most relevant files for implementing a solution.
 
 ISSUE:
@@ -1042,11 +1184,13 @@ Limit to ${limits.maxFiles} files maximum.
 
 Return ONLY valid JSON array, no markdown formatting.`
 
-    const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
+    const [response] = await bot.chat(prompt, {
+      max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS
+    } as any)
 
     // Parse response
     const predictions = parseLLMPredictions(response)
-    
+
     // Apply limits
     return predictions.slice(0, limits.maxFiles)
   } catch (error: any) {
@@ -1060,11 +1204,11 @@ Return ONLY valid JSON array, no markdown formatting.`
  */
 const buildStructureSummary = (structure: RepositoryStructure): string => {
   const lines: string[] = []
-  
+
   lines.push(`Total files: ${structure.files.length}`)
   lines.push(`Extensions: ${structure.extensions.slice(0, 10).join(', ')}`)
   lines.push(`Main folders: ${structure.folders.slice(0, 15).join(', ')}`)
-  
+
   if (structure.rootFiles.length > 0) {
     lines.push(`Root files: ${structure.rootFiles.join(', ')}`)
   }
@@ -1082,7 +1226,7 @@ const parseLLMPredictions = (response: string): RelevantFilePrediction[] => {
     if (!jsonMatch) {
       return []
     }
-    
+
     const parsed = JSON.parse(jsonMatch[0])
     return Array.isArray(parsed) ? parsed : []
   } catch (error) {
@@ -1110,7 +1254,7 @@ export const retrieveFiles = async (
 
   // Sort by confidence (high first)
   const sorted = predictions.sort((a, b) => {
-    const confidenceOrder = { high: 0, medium: 1, low: 2 }
+    const confidenceOrder = {high: 0, medium: 1, low: 2}
     return confidenceOrder[a.confidence] - confidenceOrder[b.confidence]
   })
 
@@ -1149,7 +1293,9 @@ export const retrieveFiles = async (
 
       // CRITICAL: Check diff size before adding
       if (isDiffTooLarge(content)) {
-        console.log(`Diff too large for ${prediction.path}, skipping (${size} chars)`)
+        console.log(
+          `Diff too large for ${prediction.path}, skipping (${size} chars)`
+        )
         logIgnoredFile(prediction.path, size)
         continue
       }
@@ -1245,7 +1391,10 @@ export const expandContext = async (
 
         // Check if this file would exceed the token budget
         if (totalExpandedChars + fileSize > TOKEN_BUDGET.MAX_EXPANDED_TOKENS) {
-          console.log('[CONTEXT EXPANSION] File would exceed token budget, skipping:', resolvedPath)
+          console.log(
+            '[CONTEXT EXPANSION] File would exceed token budget, skipping:',
+            resolvedPath
+          )
           continue
         }
 
@@ -1256,7 +1405,14 @@ export const expandContext = async (
         })
 
         totalExpandedChars += fileSize
-        console.log('[CONTEXT EXPANSION] Added file:', resolvedPath, 'size:', fileSize, 'total:', totalExpandedChars)
+        console.log(
+          '[CONTEXT EXPANSION] Added file:',
+          resolvedPath,
+          'size:',
+          fileSize,
+          'total:',
+          totalExpandedChars
+        )
       }
     } catch (error) {
       // File not found or inaccessible, skip
@@ -1306,19 +1462,23 @@ const extractImports = (content: string, filePath: string): string[] => {
 /**
  * Resolve import path to actual file path
  */
-const resolveImportPath = (importPath: string, structure: RepositoryStructure): string | null => {
+const resolveImportPath = (
+  importPath: string,
+  structure: RepositoryStructure
+): string | null => {
   // Handle relative imports
   if (importPath.startsWith('./') || importPath.startsWith('../')) {
     return importPath
   }
 
   // Handle absolute imports (check against known files)
-  const candidates = structure.files.filter(f => 
-    f.endsWith(importPath) || 
-    f.endsWith(`${importPath}.ts`) || 
-    f.endsWith(`${importPath}.js`) ||
-    f.endsWith(`${importPath}.tsx`) ||
-    f.endsWith(`${importPath}.jsx`)
+  const candidates = structure.files.filter(
+    f =>
+      f.endsWith(importPath) ||
+      f.endsWith(`${importPath}.ts`) ||
+      f.endsWith(`${importPath}.js`) ||
+      f.endsWith(`${importPath}.tsx`) ||
+      f.endsWith(`${importPath}.jsx`)
   )
 
   return candidates[0] || null
@@ -1331,17 +1491,22 @@ const resolveImportPath = (importPath: string, structure: RepositoryStructure): 
  * Generate a combined AI prompt from phases
  * This creates a comprehensive prompt that combines all phases for one-shot execution
  */
-const generateCombinedPromptFromPhases = (phases: PlanPhase[], understanding: string): string => {
+const generateCombinedPromptFromPhases = (
+  phases: PlanPhase[],
+  understanding: string
+): string => {
   const lines: string[] = []
-  
-  lines.push('You are a senior full-stack developer. Your task is to implement the following issue.')
+
+  lines.push(
+    'You are a senior full-stack developer. Your task is to implement the following issue.'
+  )
   lines.push('')
   lines.push('Issue Context:')
   lines.push(understanding)
   lines.push('')
   lines.push('Please execute the implementation in the following phases:')
   lines.push('')
-  
+
   phases.forEach((phase, index) => {
     lines.push(`Phase ${index + 1}: ${phase.title}`)
     lines.push(`Purpose: ${phase.purpose}`)
@@ -1351,7 +1516,7 @@ const generateCombinedPromptFromPhases = (phases: PlanPhase[], understanding: st
     }
     lines.push('')
   })
-  
+
   lines.push('Instructions:')
   lines.push('- Go through each phase systematically')
   lines.push('- Make the necessary code changes')
@@ -1359,7 +1524,7 @@ const generateCombinedPromptFromPhases = (phases: PlanPhase[], understanding: st
   lines.push('- Report your progress and any issues encountered')
   lines.push('')
   lines.push('Begin implementation now.')
-  
+
   return lines.join('\n')
 }
 
@@ -1371,17 +1536,25 @@ export const formatPlanAsComment = (plan: ImplementationPlan): string => {
   // If raw markdown is available, use it directly (preferred)
   if (plan.rawMarkdown) {
     const header = '# 🧠 Implementation Plan\n\n'
-    const footer = '\n\n---\n\n*Generated by Prix AI - Autonomous Code Planning*'
-    
+    const footer =
+      '\n\n---\n\n*Generated by Prix AI - Autonomous Code Planning*'
+
     // Ensure the raw markdown has a combined AI prompt section
     let processedMarkdown = plan.rawMarkdown
-    
+
     // If the AI didn't generate a combined prompt, generate one from phase prompts
-    if (!processedMarkdown.includes('### Combined AI Prompt') && plan.phases.length > 0) {
-      const combinedPrompt = generateCombinedPromptFromPhases(plan.phases, plan.understanding)
-      processedMarkdown += '\n\n### Combined AI Prompt\n\n```\n' + combinedPrompt + '\n```'
+    if (
+      !processedMarkdown.includes('### Combined AI Prompt') &&
+      plan.phases.length > 0
+    ) {
+      const combinedPrompt = generateCombinedPromptFromPhases(
+        plan.phases,
+        plan.understanding
+      )
+      processedMarkdown +=
+        '\n\n### Combined AI Prompt\n\n```\n' + combinedPrompt + '\n```'
     }
-    
+
     const formatted = header + processedMarkdown + footer
     console.log('FORMATTER_OUTPUT', {
       mode: 'raw_markdown',
@@ -1398,7 +1571,12 @@ export const formatPlanAsComment = (plan: ImplementationPlan): string => {
   lines.push('')
 
   // Complexity Badge
-  const complexityEmoji = plan.complexity === 'Low' ? '🟢' : plan.complexity === 'Medium' ? '🟡' : '🔴'
+  const complexityEmoji =
+    plan.complexity === 'Low'
+      ? '🟢'
+      : plan.complexity === 'Medium'
+        ? '🟡'
+        : '🔴'
   lines.push(`**Complexity:** ${complexityEmoji} ${plan.complexity}`)
   lines.push('')
 
@@ -1482,7 +1660,11 @@ export const formatPlanAsComment = (plan: ImplementationPlan): string => {
   lines.push('*Generated by Prix AI - Autonomous Code Planning*')
 
   const formatted = lines.join('\n')
-  console.log('FORMATTER_OUTPUT', { mode: 'legacy', length: formatted.length, phases: plan.phases.length })
+  console.log('FORMATTER_OUTPUT', {
+    mode: 'legacy',
+    length: formatted.length,
+    phases: plan.phases.length
+  })
   return formatted
 }
 
@@ -1525,7 +1707,7 @@ export const generatePlan = async (
   try {
     // Detect issue mode for specialized handling
     const issueMode = detectIssueMode(options.issueTitle, options.issueBody)
-    console.log('[ISSUE MODE]', { mode: issueMode, title: options.issueTitle })
+    console.log('[ISSUE MODE]', {mode: issueMode, title: options.issueTitle})
 
     // Stage 1: Repository Mapping
     structure = await mapRepositoryStructure(
@@ -1545,7 +1727,9 @@ export const generatePlan = async (
       !options.issueBody.toLowerCase().includes('complex')
 
     if (isSimpleIssue) {
-      console.log('[HEURISTIC RETRIEVAL] Using heuristic file selection for simple issue')
+      console.log(
+        '[HEURISTIC RETRIEVAL] Using heuristic file selection for simple issue'
+      )
       const heuristicPaths = heuristicFileSelection(
         options.issueTitle,
         options.issueBody,
@@ -1567,18 +1751,29 @@ export const generatePlan = async (
         bot,
         limits
       )
-      filteredPredictions = predictions.slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
+      filteredPredictions = predictions.slice(
+        0,
+        TOKEN_BUDGET.MAX_RETRIEVED_FILES
+      )
     }
 
     // Stage 3: Selective File Retrieval with Hallucination Protection (PARALLEL)
-    const validPredictions = filteredPredictions.filter(prediction =>
-      structure && validateFileExistsInTree(prediction.path, structure.files)
+    const validPredictions = filteredPredictions.filter(
+      prediction =>
+        structure && validateFileExistsInTree(prediction.path, structure.files)
     )
 
     // Limit to max files before parallel retrieval
-    const predictionsToRetrieve = validPredictions.slice(0, TOKEN_BUDGET.MAX_RETRIEVED_FILES)
+    const predictionsToRetrieve = validPredictions.slice(
+      0,
+      TOKEN_BUDGET.MAX_RETRIEVED_FILES
+    )
 
-    console.log('[PARALLEL RETRIEVAL] Fetching', predictionsToRetrieve.length, 'files in parallel')
+    console.log(
+      '[PARALLEL RETRIEVAL] Fetching',
+      predictionsToRetrieve.length,
+      'files in parallel'
+    )
 
     // Parallel file retrieval using Promise.allSettled
     const retrievalPromises = predictionsToRetrieve.map(prediction =>
@@ -1588,7 +1783,10 @@ export const generatePlan = async (
         options.repo,
         options.ref
       ).catch(err => {
-        console.warn('[FILE RETRIEVAL ERROR]', { path: prediction.path, error: err.message })
+        console.warn('[FILE RETRIEVAL ERROR]', {
+          path: prediction.path,
+          error: err.message
+        })
         return null
       })
     )
@@ -1603,7 +1801,10 @@ export const generatePlan = async (
 
         // Smart truncate content to respect token budget (cuts at function boundaries)
         if (file.content.length > TOKEN_BUDGET.MAX_FILE_CHARS) {
-          file.content = smartTruncate(file.content, TOKEN_BUDGET.MAX_FILE_CHARS)
+          file.content = smartTruncate(
+            file.content,
+            TOKEN_BUDGET.MAX_FILE_CHARS
+          )
         }
 
         files.push(file)
@@ -1611,7 +1812,11 @@ export const generatePlan = async (
       }
     }
 
-    console.log('[PARALLEL RETRIEVAL] Successfully retrieved', files.length, 'files')
+    console.log(
+      '[PARALLEL RETRIEVAL] Successfully retrieved',
+      files.length,
+      'files'
+    )
     metrics.retrievalRounds = 1
 
     // Stage 4: Generate Semantic Summaries instead of full content dumps
@@ -1642,10 +1847,14 @@ export const generatePlan = async (
         limits
       )
     } catch (planErr: any) {
-      console.error('[PLAN_GENERATION_RETRY]', { error: planErr.message, stack: planErr.stack, attempt: retryCount + 1 })
+      console.error('[PLAN_GENERATION_RETRY]', {
+        error: planErr.message,
+        stack: planErr.stack,
+        attempt: retryCount + 1
+      })
       if (retryCount < maxRetries) {
         retryCount++
-        console.warn('[RETRY] Retrying plan generation', { attempt: retryCount })
+        console.warn('[RETRY] Retrying plan generation', {attempt: retryCount})
         // Use compact fallback on retry
         const relevantFilePaths = fileSummaries.map(f => f.path)
         const fallbackContent = generateCompactFallback(
@@ -1669,13 +1878,20 @@ export const generatePlan = async (
 
     metrics.executionDuration = Date.now() - startTime
 
-    return { plan, metrics }
+    return {plan, metrics}
   } catch (error: any) {
     metrics.executionDuration = Date.now() - startTime
-    console.error('[PLAN GENERATION ERROR]', { error: error.message, stack: error.stack })
+    console.error('[PLAN GENERATION ERROR]', {
+      error: error.message,
+      stack: error.stack
+    })
 
     // Final fallback on any error - use generic file list if structure not available
-    const relevantFilePaths = structure?.files?.slice(0, 5) || ['src/', 'components/', 'lib/']
+    const relevantFilePaths = structure?.files?.slice(0, 5) || [
+      'src/',
+      'components/',
+      'lib/'
+    ]
     const issueMode = detectIssueMode(options.issueTitle, options.issueBody)
     const fallbackContent = generateCompactFallback(
       options.issueTitle,
@@ -1684,7 +1900,7 @@ export const generatePlan = async (
     )
     const plan = parseFallbackPlan(fallbackContent)
 
-    return { plan, metrics }
+    return {plan, metrics}
   }
 }
 
@@ -1698,15 +1914,23 @@ const generateImplementationPlanWithPrompt = async (
   bot: Bot,
   limits: PlanTierLimits
 ): Promise<ImplementationPlan> => {
-  const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
+  const [response] = await bot.chat(prompt, {
+    max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS
+  } as any)
 
   // CRITICAL: Log raw AI response before any processing
-  console.log('RAW_AI_RESPONSE', { length: response.length, preview: response.substring(0, 500) })
+  console.log('RAW_AI_RESPONSE', {
+    length: response.length,
+    preview: response.substring(0, 500)
+  })
   console.log('RAW_RESPONSE_FULL', response)
 
   // Parse the LLM response into ImplementationPlan
   const plan = parsePlanResponse(response)
-  console.log('PARSED_PLAN', { phases: plan.phases.length, understanding: plan.understanding.substring(0, 200) })
+  console.log('PARSED_PLAN', {
+    phases: plan.phases.length,
+    understanding: plan.understanding.substring(0, 200)
+  })
   return plan
 }
 
@@ -1721,7 +1945,10 @@ const parsePlanResponse = (response: string): ImplementationPlan => {
     .replace(/\r/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
 
-  console.log('RAW_MARKDOWN_PARSED', { length: cleanedMarkdown.length, preview: cleanedMarkdown.substring(0, 300) })
+  console.log('RAW_MARKDOWN_PARSED', {
+    length: cleanedMarkdown.length,
+    preview: cleanedMarkdown.substring(0, 300)
+  })
 
   return {
     complexity: 'Medium',

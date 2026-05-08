@@ -30,8 +30,7 @@ export class Prompts {
   summarizePrefix = ``
   summarizeShort = ``
 
-  // OPTIMIZED: Direct review prompt - concise format with tiered severity-aware approach
-  // REMOVED: Fix suggestions to save tokens - fixes only generated via !prix fix command
+  // OPTIMIZED: Direct review prompt with STRUCTURED JSON OUTPUT
   reviewFileDiff = `Review this code change. Be strict and concise.
 
 File: $filename
@@ -44,11 +43,20 @@ $file_content
 
 $static_analysis
 
+## CRITICAL: OUTPUT FORMAT REQUIREMENTS
+- You MUST respond with valid JSON ONLY
+- NO markdown code blocks
+- NO extra text before or after JSON
+- NO explanations outside JSON
+- Start your response directly with { and end with }
+- If no issues: respond exactly: {"issues": [], "confidence": 1.0}
+- DO NOT use format like "10-15: Critical | Bug - ..."
+- DO NOT use any other format
+
 ## Instructions:
 - Identify real bugs only (security, logic errors, performance issues)
 - DO NOT suggest fixes or code changes
-- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"
-- No issues: respond "LGTM"
+- DO NOT report standalone expressions as syntax errors unless parsing actually fails
 
 ## TIERED SEVERITY APPROACH:
 
@@ -92,8 +100,27 @@ These MUST be caught. Report even with small suspicion.
 - DO NOT mention integer overflow for Python integers
 - Ignore missing type validation unless the project already enforces strict typing
 
-Levels: Critical, Major, Minor, Info
-Types: Security, Bug, Performance
+## JSON Schema:
+\`\`\`json
+{
+  "issues": [
+    {
+      "severity": "critical|major|minor|info",
+      "type": "security|bug|performance|mutation|syntax|null-safety|async|memory|best-practice",
+      "title": "brief issue title",
+      "description": "detailed description",
+      "impact": "why this matters",
+      "confidence": 0.95,
+      "startLine": 10,
+      "endLine": 15,
+      "functionName": "optional function name",
+      "variableName": "optional variable name",
+      "pattern": "optional pattern type"
+    }
+  ],
+  "confidence": 0.92
+}
+\`\`\`
 `
 
   // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT
