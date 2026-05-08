@@ -1,6 +1,6 @@
 import {prixSpawn} from './utils'
-import * as fs from 'fs'
-import * as path from 'path'
+import { existsSync, rmSync, mkdirSync } from 'fs'
+import { join } from 'path'
 
 export interface CheckoutOptions {
   cloneUrl: string
