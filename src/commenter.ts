@@ -452,20 +452,31 @@ ${sanitizedDesc}`
       .sort((a, b) => (a.priority || 3) - (b.priority || 3))
       .slice(0, 20)
 
-    // Map to GitHub API format: path, line, body
+    // Map to GitHub API format with proper multiline handling
     // GitHub expects: path (string), line (number), body (string)
-    // NOT: startLine, endLine, message
-    const githubComments = sortedComments.map(comment => ({
-      path: comment.path,
-      line: comment.endLine || comment.startLine,
-      body: comment.message.slice(0, 4000) // GitHub has 65535 char limit but be safe
-    }))
+    // For multiline: start_line + line (end line)
+    const githubComments = sortedComments.map(comment => {
+      const payload: any = {
+        path: comment.path,
+        body: comment.message.slice(0, 4000) // GitHub has 65535 char limit but be safe
+      }
+
+      // Handle multiline comments properly
+      if (comment.startLine !== comment.endLine) {
+        payload.start_line = comment.startLine
+        payload.line = comment.endLine
+      } else {
+        payload.line = comment.startLine
+      }
+
+      return payload
+    })
 
     info(`Submitting ${githubComments.length} review comments to GitHub...`)
-    info('Comments payload: ' + JSON.stringify(githubComments.map(c => ({path: c.path, line: c.line})), null, 2))
+    info('Comments payload: ' + JSON.stringify(githubComments.map(c => ({path: c.path, line: c.line, start_line: c.start_line})), null, 2))
 
     try {
-      // Create review with comments
+      // Create review with all comments
       await octokit.pulls.createReview({
         owner: repo.owner,
         repo: repo.repo,
@@ -479,17 +490,20 @@ ${sanitizedDesc}`
       warning(`Failed to submit review comments: ${error.message}`)
       warning(`Error details: ${JSON.stringify(error.response?.data || error)}`)
 
-      // Fallback: try submitting one by one to identify problematic comments
+      // Fallback: try submitting one by one using createReviewComment (NOT createReview)
+      // createReviewComment adds to existing review, createReview creates NEW review each time
       if (githubComments.length > 1) {
         info('Attempting fallback: submitting comments individually...')
         for (const comment of githubComments) {
           try {
-            await octokit.pulls.createReview({
+            await octokit.pulls.createReviewComment({
               owner: repo.owner,
               repo: repo.repo,
               pull_number: pullNumber,
-              event: 'COMMENT',
-              comments: [comment]
+              path: comment.path,
+              line: comment.line,
+              ...(comment.start_line !== undefined && { start_line: comment.start_line }),
+              body: comment.body
             })
             info(`✅ Submitted comment for ${comment.path}:${comment.line}`)
           } catch (e: any) {
