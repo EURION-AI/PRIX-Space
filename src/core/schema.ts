@@ -88,7 +88,7 @@ function normalizeEnum(value: string, validValues: string[]): string {
  */
 function validateReviewIssue(issue: any): string | null {
   const validSeverities = ['critical', 'major', 'minor', 'info']
-  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice']
+  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice', 'observation']
   const validCertainties = ['confirmed', 'likely', 'possible_risk', 'speculative']
 
   // Normalize enum values first
