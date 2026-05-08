@@ -140,14 +140,18 @@ function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewRespon
     const lines = raw.split('\n').filter(l => l.trim())
     const issues: ReviewIssue[] = []
     
-    // Regex for legacy format: "[start-end]: LEVEL | TYPE - description"
-    // Handles hyphens and potential swapping of Level/Type
-    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*([\w-]+)\s*\|\s*([\w-]+)\s*-?\s*(.+)$/i
+    // Regex for legacy format: "[start-end]: LEVEL | TYPE - description. IMPACT: impact"
+    // Stricter version that:
+    // 1. Requires - before description (prevents eating first chars)
+    // 2. Uses word-boundary-like matching for level/type (no partial words)
+    // 3. Only matches valid severity/type words
+    // 4. Optionally captures IMPACT
+    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*([a-zA-Z]+)\s*\|\s*([a-zA-Z]+)\s*-\s*(.+?)(?:\.\s*IMPACT:\s*(.+))?$/i
 
     for (const line of lines) {
       const match = line.match(legacyRegex)
       if (match) {
-        const [, start, end, p1, p2, desc] = match
+        const [, start, end, p1, p2, desc, impact] = match
         const validLevels = ['critical', 'major', 'minor', 'info']
 
         let level = p1.toLowerCase()
@@ -163,7 +167,7 @@ function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewRespon
           type: type as any,
           title: desc.trim(),
           description: desc.trim(),
-          impact: 'Potential issue detected',
+          impact: impact ? impact.trim() : 'Potential issue detected',
           confidence: 0.7, // Default confidence for legacy format
           startLine: parseInt(start, 10),
           endLine: parseInt(end, 10)
@@ -230,7 +234,7 @@ function generateFixDirection(issue: ReviewIssue): string | null {
 /**
  * Render ReviewResponse to markdown comment with PROMINENT confidence display
  */
-export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string }): string {
+export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string; skipImpact?: boolean }): string {
   const severityEmoji = {
     critical: '🔴',
     major: '🟠',
@@ -265,7 +269,7 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
     markdown += `**Validated:** ${validationStatus}\n\n`
   }
 
-  if (issue.impact) {
+  if (issue.impact && !validationInfo?.skipImpact) {
     markdown += `---\n\n### 💡 Why this matters\n\n${issue.impact}\n\n---\n\n`
   }
 

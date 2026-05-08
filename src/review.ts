@@ -1672,6 +1672,12 @@ ${hunks.oldHunk}
 
             let enhancedComment = review.comment
 
+            // Add related-to-original-lines prefix if this review was moved to nearby lines
+            if ((review as any).relatedToOriginalLines) {
+              const orig = (review as any).relatedToOriginalLines
+              enhancedComment = `> 💡 Related to nearby change (original lines ${orig.start}–${orig.end})\n\n${enhancedComment}`
+            }
+
             // Add confidence badge
             enhancedComment = `**Confidence: ${semanticConfidence.toUpperCase()}** | ${enhancedComment}`
 
@@ -1752,7 +1758,8 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode
+                  originalCode,
+                  review.impact
                 )
               } else {
                 await commenter.bufferReviewComment(
@@ -1763,7 +1770,8 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode
+                  originalCode,
+                  review.impact
                 )
               }
             } catch (e: any) {
@@ -2078,12 +2086,14 @@ interface Review {
   endLine: number
   comment: string
   remedy?: string
+  impact?: string
   confidence?: Confidence
   isRawFallback?: boolean
   isCollapsed?: boolean
   label?: string
   autoPREligible?: boolean
   reason?: string
+  relatedToOriginalLines?: { start: number; end: number }
 }
 
 // =============================================================================
@@ -2185,7 +2195,8 @@ function parseReview(
       const review: Review = {
         startLine,
         endLine,
-        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix }),
+        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix, skipImpact: true }),
+        impact: issue.impact,
         confidence: issue.confidence >= 0.8 ? 'high' : issue.confidence >= 0.5 ? 'medium' : 'low'
       }
 
@@ -2229,10 +2240,21 @@ function parseReviewLegacy(
 
   function storeReview(confidence: Confidence = 'medium'): void {
     if (currentStartLine !== null && currentEndLine !== null) {
+      // Try to extract IMPACT from the comment if present in legacy format
+      let impact: string | undefined = undefined
+      const impactMatch = currentComment.match(/IMPACT:\s*(.+)$/i)
+      let cleanComment = currentComment
+      
+      if (impactMatch) {
+        impact = impactMatch[1].trim()
+        cleanComment = currentComment.replace(/IMPACT:\s*(.+)$/i, '').trim()
+      }
+
       const review: Review = {
         startLine: currentStartLine,
         endLine: currentEndLine,
-        comment: currentComment,
+        comment: cleanComment,
+        impact,
         confidence
       }
 
@@ -2258,7 +2280,7 @@ function parseReviewLegacy(
 
       if (!withinPatch) {
         if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
-          review.comment = `> 💡 Related to nearby change (original lines ${review.startLine}–${review.endLine})\n\n${review.comment}`
+          review.relatedToOriginalLines = { start: review.startLine, end: review.endLine }
           review.startLine = bestPatchStartLine
           review.endLine = bestPatchEndLine
         } else {
