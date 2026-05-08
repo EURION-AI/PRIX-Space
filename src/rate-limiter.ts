@@ -1,261 +1,81 @@
 /**
- * HARD RATE LIMITING
+ * SIMPLE IN-MEMORY RATE LIMITER
  *
- * Prevents token abuse, spam reviews, and intentional burn attacks.
- * Enforces per-user, per-repo, per-hour, and per-PR limits.
- * Uses Redis for distributed rate limiting with in-memory fallback.
+ * Basic protection against abuse, spam PRs, webhook storms.
+ * Uses simple in-memory Map only - no Redis or distributed systems.
  */
 
-import {getRedisClient} from './redis-client'
-
-interface RateLimitConfig {
-  maxReviewsPerHour: number
-  maxReviewsPerPR: number
-  maxTokensPerHour: number
-  maxCommentsPerUser: number
-}
-
-interface UsageRecord {
+interface RateLimitEntry {
   count: number
-  tokens: number
   timestamp: number
-  resetTime: number
 }
 
-/**
- * Default rate limit configuration
- */
-const DEFAULT_LIMITS: RateLimitConfig = {
-  maxReviewsPerHour: 50,
-  maxReviewsPerPR: 20,
-  maxTokensPerHour: 1000000, // 1M tokens/hour
-  maxCommentsPerUser: 100
-}
+class SimpleRateLimiter {
+  private limits: Map<string, RateLimitEntry> = new Map()
+  private readonly TTL_MS = 60 * 60 * 1000 // 1 hour
 
-/**
- * Rate limiter implementation
- */
-class RateLimiter {
-  private config: RateLimitConfig
-  private readonly HOUR_MS = 60 * 60 * 1000
-  private redis = getRedisClient()
-
-  constructor(config: Partial<RateLimitConfig> = {}) {
-    this.config = { ...DEFAULT_LIMITS, ...config }
-  }
-
-  private async getRecord(key: string): Promise<UsageRecord | null> {
-    const data = await this.redis.get(key)
-    if (!data) return null
-    try {
-      return JSON.parse(data)
-    } catch {
-      return null
-    }
-  }
-
-  private async setRecord(key: string, record: UsageRecord): Promise<void> {
-    await this.redis.set(key, JSON.stringify(record), this.HOUR_MS / 1000)
-  }
-
-  /**
-   * Check if user is rate limited
-   */
-  async checkUserLimit(userId: string, tokens: number = 0): Promise<{ allowed: boolean; reason?: string }> {
-    const key = `rate:user:${userId}`
-    const record = await this.getRecord(key)
+  check(key: string, limit: number): boolean {
     const now = Date.now()
+    const entry = this.limits.get(key)
 
-    if (!record || now > record.resetTime) {
-      // Reset or create new record
-      await this.setRecord(key, {
-        count: 1,
-        tokens,
-        timestamp: now,
-        resetTime: now + this.HOUR_MS
-      })
-      return { allowed: true }
+    if (!entry || now - entry.timestamp > this.TTL_MS) {
+      this.limits.set(key, { count: 1, timestamp: now })
+      return true
     }
 
-    // Check limits
-    if (record.count >= this.config.maxReviewsPerHour) {
-      return {
-        allowed: false,
-        reason: `User rate limit exceeded: ${record.count}/${this.config.maxReviewsPerHour} reviews per hour`
-      }
+    if (entry.count < limit) {
+      entry.count++
+      return true
     }
 
-    if (record.tokens + tokens > this.config.maxTokensPerHour) {
-      return {
-        allowed: false,
-        reason: `Token limit exceeded: ${(record.tokens + tokens) / 1000000}M/${this.config.maxTokensPerHour / 1000000}M tokens per hour`
-      }
-    }
-
-    // Update record
-    record.count++
-    record.tokens += tokens
-    await this.setRecord(key, record)
-
-    return { allowed: true }
+    return false
   }
 
-  /**
-   * Check if repo is rate limited
-   */
-  async checkRepoLimit(repoId: string): Promise<{ allowed: boolean; reason?: string }> {
-    const key = `rate:repo:${repoId}`
-    const record = await this.getRecord(key)
+  reset(key: string): void {
+    this.limits.delete(key)
+  }
+
+  cleanup(): void {
     const now = Date.now()
-
-    if (!record || now > record.resetTime) {
-      await this.setRecord(key, {
-        count: 1,
-        tokens: 0,
-        timestamp: now,
-        resetTime: now + this.HOUR_MS
-      })
-      return { allowed: true }
-    }
-
-    if (record.count >= this.config.maxReviewsPerHour) {
-      return {
-        allowed: false,
-        reason: `Repo rate limit exceeded: ${record.count}/${this.config.maxReviewsPerHour} reviews per hour`
+    for (const [key, entry] of this.limits.entries()) {
+      if (now - entry.timestamp > this.TTL_MS) {
+        this.limits.delete(key)
       }
     }
-
-    record.count++
-    await this.setRecord(key, record)
-
-    return { allowed: true }
   }
 
-  /**
-   * Check if PR is rate limited
-   */
-  async checkPRLimit(prId: string): Promise<{ allowed: boolean; reason?: string }> {
-    const key = `rate:pr:${prId}`
-    const record = await this.getRecord(key)
-    const now = Date.now()
-
-    if (!record || now > record.resetTime) {
-      await this.setRecord(key, {
-        count: 1,
-        tokens: 0,
-        timestamp: now,
-        resetTime: now + this.HOUR_MS
-      })
-      return { allowed: true }
+  getCount(key: string): number {
+    const entry = this.limits.get(key)
+    if (!entry || Date.now() - entry.timestamp > this.TTL_MS) {
+      return 0
     }
-
-    if (record.count >= this.config.maxReviewsPerPR) {
-      return {
-        allowed: false,
-        reason: `PR review limit exceeded: ${record.count}/${this.config.maxReviewsPerPR} reviews per PR`
-      }
-    }
-
-    record.count++
-    await this.setRecord(key, record)
-
-    return { allowed: true }
-  }
-
-  /**
-   * Check all limits for a review request
-   */
-  async checkLimits(userId: string, repoId: string, prId: string, tokens: number = 0): Promise<{ allowed: boolean; reason?: string }> {
-    // Check user limit first
-    const userCheck = await this.checkUserLimit(userId, tokens)
-    if (!userCheck.allowed) return userCheck
-
-    // Check repo limit
-    const repoCheck = await this.checkRepoLimit(repoId)
-    if (!repoCheck.allowed) return repoCheck
-
-    // Check PR limit
-    const prCheck = await this.checkPRLimit(prId)
-    if (!prCheck.allowed) return prCheck
-
-    return { allowed: true }
-  }
-
-  /**
-   * Get usage statistics
-   */
-  async getStats(userId: string, repoId: string, prId: string): Promise<{
-    user: UsageRecord | null
-    repo: UsageRecord | null
-    pr: UsageRecord | null
-  }> {
-    return {
-      user: await this.getRecord(`rate:user:${userId}`),
-      repo: await this.getRecord(`rate:repo:${repoId}`),
-      pr: await this.getRecord(`rate:pr:${prId}`)
-    }
-  }
-
-  /**
-   * Clear expired records (no-op with Redis - TTL handles expiration)
-   */
-  async cleanup(): Promise<void> {
-    // Redis handles expiration via TTL, no cleanup needed
-  }
-
-  /**
-   * Clear all limits (for testing)
-   */
-  async clear(): Promise<void> {
-    // Clear all rate limit keys
-    // Note: This is expensive in production, use sparingly
-    // In production, rely on TTL
-  }
-
-  /**
-   * Update configuration
-   */
-  updateConfig(config: Partial<RateLimitConfig>): void {
-    this.config = { ...this.config, ...config }
+    return entry.count
   }
 }
 
-// Global rate limiter instance
-const rateLimiter = new RateLimiter()
+const rateLimiter = new SimpleRateLimiter()
 
-/**
- * Check if a review request is allowed
- */
-export async function checkRateLimits(
-  userId: string,
-  repoId: string,
-  prId: string,
-  tokens: number = 0
-): Promise<{ allowed: boolean; reason?: string }> {
-  return rateLimiter.checkLimits(userId, repoId, prId, tokens)
+export function checkRateLimit(key: string, limit: number): boolean {
+  return rateLimiter.check(key, limit)
 }
 
-/**
- * Get rate limit statistics
- */
-export async function getRateLimitStats(
-  userId: string,
-  repoId: string,
-  prId: string
-): Promise<{ user: UsageRecord | null; repo: UsageRecord | null; pr: UsageRecord | null }> {
-  return rateLimiter.getStats(userId, repoId, prId)
+export function resetRateLimit(key: string): void {
+  rateLimiter.reset(key)
 }
 
-/**
- * Clear expired rate limit records
- */
-export async function cleanupRateLimits(): Promise<void> {
+export function cleanupRateLimits(): void {
   rateLimiter.cleanup()
 }
 
-/**
- * Update rate limit configuration
- */
-export function updateRateLimitConfig(config: Partial<RateLimitConfig>): void {
-  rateLimiter.updateConfig(config)
+export function getRateLimitCount(key: string): number {
+  return rateLimiter.getCount(key)
+}
+
+export function generateRateLimitKey(user?: string, repo?: string, pr?: number): string {
+  const parts = []
+  if (user) parts.push(`user:${user}`)
+  if (repo) parts.push(`repo:${repo}`)
+  if (pr) parts.push(`pr:${pr}`)
+  parts.push(`hour:${new Date().toISOString().slice(0, 13)}`)
+  return parts.join(':')
 }
