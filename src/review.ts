@@ -1657,7 +1657,7 @@ ${hunks.oldHunk}
     const buildIssueList = (issues: typeof bufferSnapshot) =>
       issues.slice(0, 5).map(i => `- ${i.path} → ${i.structuredTitle}`).join('\n')
 
-    statusMsg = `## 🤖 PRIX AI Review
+    const statusMsg = `## 🤖 PRIX AI Review
 
 ${
   bufferSnapshot.length > 0
