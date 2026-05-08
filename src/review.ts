@@ -2471,139 +2471,10 @@ function parseReview(
     return collapsed
   }
 
-  // Fallback to legacy regex parsing if structured parsing fails
-  info('Parser: Structured parsing failed, falling back to legacy regex')
-  const legacyReviews = parseReviewLegacy(response, patches, debug)
-
-  // Apply semantic deduplication to legacy reviews
-  const collapsedLegacy = collapseDuplicateIssues(legacyReviews)
-  return collapsedLegacy
-}
-
-/**
- * Legacy regex-based parsing as fallback
- */
-function parseReviewLegacy(
-  response: string,
-  patches: Array<[number, number, string]>,
-  debug = false
-): Review[] {
-  const reviews: Review[] = []
-  const lines = response.split('\n')
-
-  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
-  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
-  const commentSeparator = '---'
-
-  let currentStartLine: number | null = null
-  let currentEndLine: number | null = null
-  let currentComment = ''
-  let usedStrictParsing = false
-
-  function storeReview(confidence: Confidence = 'medium'): void {
-    if (currentStartLine !== null && currentEndLine !== null) {
-      const review: Review = {
-        startLine: currentStartLine,
-        endLine: currentEndLine,
-        comment: currentComment,
-        confidence
-      }
-
-      let withinPatch = false
-      let bestPatchStartLine = -1
-      let bestPatchEndLine = -1
-      let maxIntersection = 0
-
-      for (const [startLine, endLine] of patches) {
-        const intersectionStart = Math.max(review.startLine, startLine)
-        const intersectionEnd = Math.min(review.endLine, endLine)
-        const intersectionLength = Math.max(0, intersectionEnd - intersectionStart + 1)
-
-        if (intersectionLength > maxIntersection) {
-          maxIntersection = intersectionLength
-          bestPatchStartLine = startLine
-          bestPatchEndLine = endLine
-          withinPatch = intersectionLength === review.endLine - review.startLine + 1
-        }
-
-        if (withinPatch) break
-      }
-
-      if (!withinPatch) {
-        if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
-          review.comment = `> 💡 Related to nearby change (original lines ${review.startLine}–${review.endLine})\n\n${review.comment}`
-          review.startLine = bestPatchStartLine
-          review.endLine = bestPatchEndLine
-        } else {
-          info(`Skipping review outside patch: lines ${review.startLine}-${review.endLine}`)
-          return
-        }
-      }
-
-      reviews.push(review)
-      info(`Stored legacy comment for line range ${currentStartLine}-${currentEndLine}`)
-    }
-  }
-
-  for (const line of lines) {
-    let lineNumberRangeMatch = line.match(lineNumberRangeRegex)
-
-    if (!lineNumberRangeMatch) {
-      const singleLineMatch = line.match(singleLineRegex)
-      if (singleLineMatch) {
-        const lineNum = parseInt(singleLineMatch[1], 10)
-        lineNumberRangeMatch = [line, lineNum.toString(), lineNum.toString()] as any
-      }
-    }
-
-    if (lineNumberRangeMatch != null) {
-      usedStrictParsing = true
-      storeReview('high')
-      currentStartLine = parseInt(lineNumberRangeMatch[1], 10)
-      currentEndLine = parseInt(lineNumberRangeMatch[2], 10)
-      const lineContent = line.substring(lineNumberRangeMatch[0].length).trim()
-      currentComment = lineContent ? lineContent + '\n' : ''
-      continue
-    }
-
-    if (line.trim() === commentSeparator) {
-      storeReview(usedStrictParsing ? 'high' : 'medium')
-      currentStartLine = null
-      currentEndLine = null
-      currentComment = ''
-      continue
-    }
-
-    if (currentStartLine !== null && currentEndLine !== null) {
-      currentComment += line + '\n'
-    }
-  }
-
-  storeReview(usedStrictParsing ? 'high' : 'medium')
-
-  if (reviews.length > 0) {
-    recordParserMetric('fallbackParse', 'medium')
-  }
-
-  // Safe fallback for unparsed responses
-  if (reviews.length === 0 && response.trim().length > 0) {
-    const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(response)
-    
-    if (hasReviewIndicators && patches.length > 0) {
-      const [firstPatchStart, firstPatchEnd] = patches[0]
-      reviews.push({
-        startLine: firstPatchStart,
-        endLine: firstPatchEnd,
-        comment: response.trim(),
-        confidence: 'medium'
-      })
-      recordParserMetric('rawFallback', 'low')
-    }
-  }
-
-  const summary = `Parser: Legacy fallback extracted ${reviews.length} review(s)`
-  info(summary)
-  return reviews
+  // Structured parsing failed - return empty array (no legacy fallback)
+  info('Parser: Structured parsing failed - no issues extracted')
+  recordParserMetric('empty')
+  return []
 }
 
 /**
@@ -3421,12 +3292,12 @@ const runCIFeedback = async (
       })
       const diagnostics = sourceFile.getPreEmitDiagnostics()
 
-      // Only report syntax errors - not type errors (might be missing context)
+      // Report syntax errors AND undefined reference errors (critical for catching undefined variables)
       const syntaxErrors = diagnostics.filter((d: any) => {
         const code = d.getCode()
-        // Syntax-only error codes
+        // Syntax-only error codes + undefined reference (2304)
         return [
-          1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803
+          1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803, 2304
         ].includes(code)
       })
 

@@ -133,15 +133,15 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
 
 /**
  * Legacy format parser as fallback
- * Parses "[startLine-endLine]: [LEVEL] | [TYPE] - [description]" format
+ * Parses "startLine-endLine: LEVEL | TYPE - description" format (LLM output)
  */
 function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
   try {
     const lines = raw.split('\n').filter(l => l.trim())
     const issues: ReviewIssue[] = []
-    
-    // Regex for legacy format: "[start-end]: LEVEL | TYPE - description"
-    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/i
+
+    // Regex for LLM format: "start-end: LEVEL | TYPE - description" (no brackets)
+    const legacyRegex = /^(\d+)-(\d+):\s*(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/i
     
     for (const line of lines) {
       const match = line.match(legacyRegex)
