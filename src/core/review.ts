@@ -105,47 +105,10 @@ async function reviewFile(provider: LLMProvider, file: PRFile, prompts: Prompts)
       // Use parseOrRetry for robust parsing
       const response = await parseOrRetry(async () => {
         return await provider.review(prompt)
-      })
+      }, file.filename)
       
       if (response && response.issues) {
-        // Enhance each issue with missing required fields
-        const enhancedIssues = response.issues.map((issue: any) => {
-          // Extract line numbers from location if available
-          let startLine = 1
-          let endLine = 1
-          
-          if (issue.location) {
-            if (typeof issue.location === 'object' && issue.location.line) {
-              startLine = issue.location.line
-              endLine = issue.location.line
-            } else if (typeof issue.location === 'string') {
-              // Try to extract line numbers from string location
-              const lineMatch = issue.location.match(/line (\d+)/i)
-              if (lineMatch) {
-                startLine = parseInt(lineMatch[1])
-                endLine = startLine
-              }
-            }
-          }
-          
-          return {
-            file: file.filename,
-            startLine,
-            endLine,
-            severity: issue.severity || 'info',
-            type: issue.type || 'best-practice',
-            title: issue.description || 'Code Issue',
-            summary: issue.description || 'Potential issue detected in code',
-            technicalDetails: issue.description || 'No technical details available',
-            impact: 'Unknown impact',
-            riskLevel: issue.severity === 'critical' ? 'High' : issue.severity === 'major' ? 'Medium' : 'Low',
-            fixRecommendation: 'Review and fix the identified issue',
-            fixPrompt: `Please fix the following issue: ${issue.description}`,
-            confidence: 0.7,
-            certainty: 'likely' as const
-          }
-        })
-        return enhancedIssues
+        return response.issues
       }
       
       return []

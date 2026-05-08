@@ -226,7 +226,7 @@ export function parseLLMResponse(raw: string): { success: boolean; data?: Review
 /**
  * Safe Parse for debugging - logs issues but doesn't reject
  */
-export function safeParse(raw: string): ReviewResponse | null {
+export function safeParse(raw: string, filename?: string): ReviewResponse | null {
   console.log('🔍 SAFE PARSING RESPONSE...')
   
   // Strip markdown fences properly
@@ -247,10 +247,55 @@ export function safeParse(raw: string): ReviewResponse | null {
       return null
     }
     
+    // Enhance issues with missing required fields
+    const enhancedIssues = parsed.issues.map((issue: any) => {
+      // Extract line numbers from location if available
+      let startLine = 1
+      let endLine = 1
+      
+      if (issue.location) {
+        if (typeof issue.location === 'object' && issue.location.line) {
+          startLine = issue.location.line
+          endLine = issue.location.line
+        } else if (typeof issue.location === 'string') {
+          // Try to extract line numbers from string location
+          const lineMatch = issue.location.match(/line (\d+)/i)
+          if (lineMatch) {
+            startLine = parseInt(lineMatch[1])
+            endLine = startLine
+          }
+          // Extract from "file:line" format
+          const fileLineMatch = issue.location.match(/:(\d+)$/)
+          if (fileLineMatch) {
+            startLine = parseInt(fileLineMatch[1])
+            endLine = startLine
+          }
+        }
+      }
+      
+      return {
+        file: filename || 'unknown',
+        startLine,
+        endLine,
+        severity: issue.severity || 'info',
+        type: issue.type || 'best-practice',
+        title: issue.description || issue.message || 'Code Issue',
+        summary: issue.description || issue.message || 'Potential issue detected in code',
+        technicalDetails: issue.description || issue.message || 'No technical details available',
+        impact: 'Unknown impact',
+        riskLevel: issue.severity === 'critical' ? 'High' : issue.severity === 'major' ? 'Medium' : 'Low',
+        fixRecommendation: 'Review and fix the identified issue',
+        fixPrompt: `Please fix the following issue: ${issue.description || issue.message}`,
+        confidence: 0.7,
+        certainty: 'likely' as const,
+        ...issue // Preserve any additional fields from LLM
+      }
+    })
+    
     // Log each issue validation
     const validIssues: any[] = []
-    for (let i = 0; i < parsed.issues.length; i++) {
-      const issue = parsed.issues[i]
+    for (let i = 0; i < enhancedIssues.length; i++) {
+      const issue = enhancedIssues[i]
       console.log(`🔍 VALIDATING ISSUE ${i + 1}:`, JSON.stringify(issue, null, 2))
       
       const issueError = validateReviewIssue(issue)
@@ -286,12 +331,13 @@ export function safeParse(raw: string): ReviewResponse | null {
  * @returns Parsed ReviewResponse or null if parsing fails
  */
 export async function parseOrRetry(
-  getResponse: () => Promise<string>
+  getResponse: () => Promise<string>,
+  filename?: string
 ): Promise<ReviewResponse | null> {
   // First attempt - try safe parse for debugging
   const raw1 = await getResponse()
   console.log('🔄 FIRST ATTEMPT - USING SAFE PARSE')
-  const result1 = safeParse(raw1)
+  const result1 = safeParse(raw1, filename)
   
   if (result1) {
     return result1
@@ -300,7 +346,7 @@ export async function parseOrRetry(
   // Second attempt (retry once)
   console.log('🔄 SECOND ATTEMPT - USING SAFE PARSE')
   const raw2 = await getResponse()
-  const result2 = safeParse(raw2)
+  const result2 = safeParse(raw2, filename)
   
   if (result2) {
     return result2
