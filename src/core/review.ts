@@ -11,11 +11,12 @@ import {ReviewIssue, parseOrRetry} from './schema'
 import {renderReviewComment, renderSummary} from './renderer'
 import {Inputs} from './inputs'
 import {Prompts} from '../prompts'
-import {getPRFiles, getFileContent, type PRFile} from '../github/pulls'
+import {getPRFiles, getFileContent} from '../github/pulls'
 import {createReviewComment, createSummaryComment} from '../github/comments'
 import {isGeneratedFile} from '../generated-filter'
 import {checkoutRepo} from '../checkout'
 import {AIOptions} from '../options'
+import {ReviewContext, PRFile} from './types'
 
 const info = console.log
 const warning = console.warn
@@ -114,7 +115,7 @@ async function reviewFiles(
 /**
  * Main review orchestration
  */
-export async function runReview(context: any): Promise<void> {
+export async function runReview(context: ReviewContext): Promise<void> {
   const startTime = Date.now()
 
   try {
@@ -147,7 +148,8 @@ export async function runReview(context: any): Promise<void> {
     info(`Processing ${filteredFiles.length} files in ${batches.length} batch(es)`)
 
     // Checkout repo for context
-    const repoPath = await checkoutRepo(context)
+    const tempDir = process.env.TEMP_DIR || '/tmp/prix'
+    const repoPath = await checkoutRepo(tempDir)
 
     // Review each batch
     const allIssues: ReviewIssue[] = []
@@ -189,4 +191,5 @@ export async function runReview(context: any): Promise<void> {
     warning(`Review failed: ${error}`)
     throw error
   }
+}
 }
