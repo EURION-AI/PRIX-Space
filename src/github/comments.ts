@@ -79,10 +79,7 @@ COMMENT_TAG
     body,
     commit_id: '', // Will be set by caller
     path: filename,
-    position: {
-      line: startLine,
-      path: filename
-    }
+    position: startLine
   })
 }
 

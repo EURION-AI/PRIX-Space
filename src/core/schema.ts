@@ -379,6 +379,14 @@ export function safeParse(raw: string, filename?: string): ReviewResponse | null
             startLine = parseInt(fileLineMatch[1])
             endLine = startLine
           }
+          // If still no line numbers, try to extract from description
+          if (startLine === 1 && issue.description) {
+            const descLineMatch = issue.description.match(/(?:line|at)\s*(\d+)/i)
+            if (descLineMatch) {
+              startLine = parseInt(descLineMatch[1])
+              endLine = startLine
+            }
+          }
         }
       }
       
