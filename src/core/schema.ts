@@ -13,8 +13,11 @@ export interface ReviewIssue {
   severity: 'critical' | 'major' | 'minor' | 'info'
   type: 'security' | 'bug' | 'performance' | 'mutation' | 'syntax' | 'null-safety' | 'async' | 'memory' | 'best-practice'
   title: string
-  description: string
+  summary: string
+  technicalDetails: string
   impact: string
+  riskLevel: string
+  fixRecommendation: string
   fixPrompt: string
   confidence: number
 }
@@ -82,12 +85,24 @@ function validateReviewIssue(issue: any): string | null {
     return 'Missing or empty title'
   }
 
-  if (typeof issue.description !== 'string' || issue.description.trim().length === 0) {
-    return 'Missing or empty description'
+  if (typeof issue.summary !== 'string' || issue.summary.trim().length === 0) {
+    return 'Missing or empty summary'
+  }
+
+  if (typeof issue.technicalDetails !== 'string' || issue.technicalDetails.trim().length === 0) {
+    return 'Missing or empty technicalDetails'
   }
 
   if (typeof issue.impact !== 'string' || issue.impact.trim().length === 0) {
     return 'Missing or empty impact'
+  }
+
+  if (typeof issue.riskLevel !== 'string' || issue.riskLevel.trim().length === 0) {
+    return 'Missing or empty riskLevel'
+  }
+
+  if (typeof issue.fixRecommendation !== 'string' || issue.fixRecommendation.trim().length === 0) {
+    return 'Missing or empty fixRecommendation'
   }
 
   if (typeof issue.fixPrompt !== 'string' || issue.fixPrompt.trim().length === 0) {

@@ -28,20 +28,65 @@ export async function createReviewComment(
   startLine: number,
   endLine: number,
 ): Promise<void> {
+  const severityEmoji = {
+    critical: '🔴',
+    major: '🟠',
+    minor: '🟡',
+    info: '🔵'
+  }[issue.severity]
+
+  const severityLabel = {
+    critical: 'Critical',
+    major: 'Major',
+    minor: 'Minor',
+    info: 'Info'
+  }[issue.severity]
+
+  const typeLabel = issue.type.charAt(0).toUpperCase() + issue.type.slice(1)
+
   const body = `${COMMENT_GREETING}
 
-${issue.description}
+${severityEmoji} **${issue.title}**
+${severityLabel} ${typeLabel}
 
-**File:** \`${filename}\`
-**Lines:** ${startLine}-${endLine}
+**File:** \`${filename}\` | **Lines:** ${startLine}-${endLine}
 
-**Impact:**
+---
+
+## Summary
+
+${issue.summary}
+
+---
+
+## Technical Details
+
+${issue.technicalDetails}
+
+---
+
+## Why This Matters
+
 ${issue.impact}
 
-**AI Fix Prompt:**
-${issue.fixPrompt}
+---
 
-**Confidence:** ${Math.round(issue.confidence * 100)}%
+## Recommended Fix
+
+${issue.fixRecommendation}
+
+---
+
+## AI Fix Prompt
+
+\`\`\`ts
+${issue.fixPrompt}
+\`\`\`
+
+---
+
+**Confidence:** ${Math.round(issue.confidence * 100)}%  
+**Risk Level:** ${issue.riskLevel}
 
 ${PRIX_FOOTER}
 

@@ -25,40 +25,50 @@ export function renderReviewComment(issue: ReviewIssue): string {
 
   const typeLabel = issue.type.charAt(0).toUpperCase() + issue.type.slice(1)
   const confidencePercent = Math.round(issue.confidence * 100)
-  const confidenceEmoji = issue.confidence >= 0.8 ? '✅' : issue.confidence >= 0.5 ? '⚠️' : '❌'
-  const confidenceLevel = issue.confidence >= 0.8 ? 'High' : issue.confidence >= 0.5 ? 'Medium' : 'Low'
 
-  // Risk level based on severity and confidence
-  const riskLevel = 
-    issue.severity === 'critical' && issue.confidence >= 0.8 ? '🔴 HIGH RISK' :
-    issue.severity === 'major' && issue.confidence >= 0.7 ? '🟠 MEDIUM RISK' :
-    issue.severity === 'critical' && issue.confidence < 0.7 ? '🟠 MEDIUM RISK' :
-    '🟡 LOW RISK'
-
-  let markdown = `${severityEmoji} ${typeLabel} | ${severityLabel}
-
-*${issue.title}*
-
-${issue.description}
-
-**Confidence:** ${confidenceEmoji} **${confidenceLevel}** (${confidencePercent}%)
-**Risk:** ${riskLevel}
+  let markdown = `${severityEmoji} **${issue.title}**
+${severityLabel} ${typeLabel}
 
 ---
 
-### 💡 Why this matters
+## Summary
+
+${issue.summary}
+
+---
+
+## Technical Details
+
+${issue.technicalDetails}
+
+---
+
+## Why This Matters
 
 ${issue.impact}
 
 ---
 
-### 🤖 AI Fix Prompt
+## Recommended Fix
 
-${issue.fixPrompt}
+${issue.fixRecommendation}
 
 ---
 
-💡 Reviewed by **PRIX AI**  
+## AI Fix Prompt
+
+\`\`\`ts
+${issue.fixPrompt}
+\`\`\`
+
+---
+
+**Confidence:** ${confidencePercent}%  
+**Risk Level:** ${issue.riskLevel}
+
+---
+
+🤖 Reviewed by **PRIX AI**  
 🚀 https://prixai.xyz`
 
   return markdown
