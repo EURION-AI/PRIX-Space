@@ -55,41 +55,6 @@ $file_content
 $static_analysis
 
 ## Instructions:
-- Report ANY technically plausible concerns
-- Use phrases like "This may..." or "This could potentially..." when uncertain
-- Prioritize finding issues over being perfectly certain
-- Use lower case for severity and type values
-- Respond with strict JSON only
-
-## JSON Format:
-\`\`\`json
-{
-  "issues": [
-    {
-      "file": "filename.ts",
-      "startLine": 10,
-      "endLine": 12,
-      "severity": "critical",
-      "type": "bug",
-      "title": "Detailed technical title",
-      "summary": "Concise summary of issue",
-      "technicalDetails": "In-depth technical explanation",
-      "impact": "Specific consequences and risks",
-      "riskLevel": "Risk assessment (e.g., 'High - immediate action required')",
-      "fixRecommendation": "Clear fix recommendation",
-      "fixPrompt": "Detailed, actionable fix recommendation",
-      "confidence": 0.71,
-      "certainty": "possible_risk"
-    }
-  ]
-}
-\`\`\`
-
-## Certainty Levels (use lowercase):
-- confirmed: Clear, undeniable issue
-- likely: Strong evidence of problem
-- possible_risk: Plausible concern worth investigating
-- speculative: Potential issue based on code patterns
 
 EXAMPLES of responsible speculation:
 "This may unintentionally mutate shared state depending on how object is reused elsewhere."
