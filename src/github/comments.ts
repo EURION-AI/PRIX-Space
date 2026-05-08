@@ -77,7 +77,6 @@ COMMENT_TAG
     repo: context.repo,
     pull_number: context.pullNumber,
     body,
-    commit_id: context.headSha, // Use PR head SHA
     path: filename,
     position: startLine
   })
