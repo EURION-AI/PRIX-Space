@@ -67,263 +67,6 @@ import {
 } from './auto-fix-quota'
 
 /**
- * Normalized issue structure extracted from raw AI response
- */
-interface NormalizedIssue {
-  severity: string
-  type: string
-  rootCause: string
-  symbols: string[]
-  runtimeRisk: boolean
-}
-
-/**
- * Canonical issue object - the single source of truth
- * Populated once from raw AI response, used directly without further transformations
- */
-interface CanonicalIssue {
-  title: string
-  summary: string
-  impact: string
-  fixPrompt: string
-  severity: 'critical' | 'major' | 'minor' | 'info'
-  type: 'bug' | 'security' | 'performance' | 'syntax'
-  confidence: 'high' | 'medium' | 'low'
-  file: string
-  symbol?: string
-  rootCause: string
-}
-
-/**
- * Extract structured data from raw AI response before formatting
- * This ensures severity/type are deterministic, not regex-based cleanup
- */
-function normalizeIssueFromRaw(rawResponse: string): NormalizedIssue {
-  const normalized: NormalizedIssue = {
-    severity: 'minor',
-    type: 'bug',
-    rootCause: '',
-    symbols: [],
-    runtimeRisk: false
-  }
-
-  const lower = rawResponse.toLowerCase()
-
-  // Extract severity from raw response format: "Critical | Bug - ..."
-  const severityMatch = rawResponse.match(/^(\d+[-:]\d+):\s*(critical|major|minor|info)\s*\|/i)
-  if (severityMatch) {
-    normalized.severity = severityMatch[2].toLowerCase()
-  }
-
-  // Extract type from raw response format: "Critical | Bug - ..."
-  const typeMatch = rawResponse.match(/^(\d+[-:]\d+):\s*\w+\s*\|\s*(bug|security|performance|syntax)/i)
-  if (typeMatch) {
-    normalized.type = typeMatch[2].toLowerCase()
-  }
-
-  // Extract symbols (variable/function names) from backticks or quotes
-  const symbolMatches = rawResponse.match(/[`'"](\w+)['"`]/g)
-  if (symbolMatches) {
-    normalized.symbols = [...new Set(symbolMatches.map(m => m.replace(/[`'"]/g, '')))]
-  }
-
-  // Determine root cause by analyzing the description
-  if (/undefined|not defined|cannot find|nameerror/i.test(rawResponse)) {
-    normalized.rootCause = 'undefined_reference'
-    normalized.runtimeRisk = true
-  } else if (/syntax error|invalid token|parse error/i.test(rawResponse)) {
-    normalized.rootCause = 'syntax_error'
-    normalized.runtimeRisk = true
-  } else if (/mutat|modif[iy]|shared state/i.test(rawResponse)) {
-    normalized.rootCause = 'unsafe_mutation'
-  } else if (/null|undefined/i.test(rawResponse)) {
-    normalized.rootCause = 'null_safety'
-    normalized.runtimeRisk = true
-  } else if (/async|await|race condition/i.test(rawResponse)) {
-    normalized.rootCause = 'async_handling'
-  } else if (/security|vulnerab|injection/i.test(rawResponse)) {
-    normalized.rootCause = 'security'
-    normalized.runtimeRisk = true
-  } else if (/performance|slow|ineffici/i.test(rawResponse)) {
-    normalized.rootCause = 'performance'
-  } else {
-    normalized.rootCause = 'general_bug'
-  }
-
-  // Force critical for runtime-blocking issues
-  if (normalized.runtimeRisk && normalized.severity !== 'critical') {
-    normalized.severity = 'critical'
-  }
-
-  return normalized
-}
-
-/**
- * Build CanonicalIssue from raw AI response - single source of truth
- * Populated once, used directly without further text transformations
- */
-function buildCanonicalIssue(
-  rawResponse: string,
-  filename: string,
-  astValid: boolean,
-  startLine: number,
-  endLine: number
-): CanonicalIssue {
-  const normalized = normalizeIssueFromRaw(rawResponse)
-
-  // Extract description (everything after "LEVEL | TYPE - ")
-  const descMatch = rawResponse.match(/^\d+[-:]\d+:\s*\w+\s*\|\s*\w+\s*-?\s*(.+)/is)
-  const description = descMatch ? descMatch[1].trim() : rawResponse
-
-  // Extract primary symbol
-  const symbol = normalized.symbols[0] || undefined
-
-  // Build title (specific and contextual)
-  const symbolRef = symbol ? `\`${symbol}\`` : ''
-  const funcRef = 'this code'
-
-  let title = ''
-  if (normalized.rootCause === 'undefined_reference' && symbol) {
-    title = `Undefined ${symbolRef} reference in ${funcRef}`
-  } else if (normalized.rootCause === 'syntax_error') {
-    title = `Syntax error in ${funcRef}`
-  } else if (normalized.rootCause === 'unsafe_mutation' && symbol) {
-    title = `Unsafe mutation of ${symbolRef} in ${funcRef}`
-  } else if (normalized.rootCause === 'null_safety' && symbol) {
-    title = `Null safety issue with ${symbolRef} in ${funcRef}`
-  } else if (normalized.rootCause === 'async_handling') {
-    title = `Async handling error in ${funcRef}`
-  } else if (normalized.rootCause === 'security') {
-    title = `Security vulnerability in ${funcRef}`
-  } else if (normalized.rootCause === 'performance') {
-    title = `Performance issue in ${funcRef}`
-  } else {
-    // Extract first sentence from description as title
-    const firstSentence = description.split(/[.!?]/)[0].trim()
-    title = firstSentence.length > 10 && firstSentence.length < 80 ? firstSentence : `${normalized.type} in ${filename}`
-  }
-
-  // Build summary (1-2 lines, no may/might)
-  let summary = description
-    .replace(/\bmay cause (?:unexpected )?(?:issues?|problems?|behavior)\b/gi, '')
-    .replace(/\bit's recommended that\s*/gi, '')
-    .replace(/\bit is recommended that\s*/gi, '')
-    .replace(/\bplease note,?\s*/gi, '')
-    .trim()
-  summary = summary.charAt(0).toUpperCase() + summary.slice(1)
-
-  // Build impact (contextual "why this matters")
-  let impact = ''
-  if (normalized.rootCause === 'undefined_reference' && symbol) {
-    impact = `- ${symbolRef} is referenced without definition, which raises NameError during execution\n- This prevents the code from running and blocks the execution flow`
-  } else if (normalized.rootCause === 'syntax_error') {
-    impact = `- Invalid syntax prevents the code from parsing and executing\n- This is a hard blocker that must be fixed before the code can run`
-  } else if (normalized.rootCause === 'unsafe_mutation' && symbol) {
-    impact = `- Mutating ${symbolRef} modifies the original object and can create shared-state bugs\n- Side effects propagate silently, making debugging difficult`
-  } else if (normalized.rootCause === 'null_safety' && symbol) {
-    impact = `- Accessing ${symbolRef} without validation will throw TypeError at runtime\n- This causes crashes and breaks the application execution`
-  } else if (normalized.rootCause === 'async_handling') {
-    impact = `- Incorrect async handling creates race conditions\n- Errors may be swallowed without proper handling, leading to silent failures`
-  } else if (normalized.rootCause === 'security') {
-    impact = `- Security vulnerabilities can be exploited in production\n- May expose sensitive data or allow unauthorized access`
-  } else if (normalized.rootCause === 'performance') {
-    impact = `- Performance issues compound under load and affect all users\n- Resource waste increases operational costs and degrades user experience`
-  } else {
-    impact = `- This issue affects code reliability\n- Should be addressed to prevent unexpected behavior`
-  }
-
-  // Build fix prompt (contextual and actionable)
-  let fixPrompt = ''
-  if (normalized.rootCause === 'undefined_reference' && symbol) {
-    fixPrompt = `In \`${filename}\`, remove or correctly define the undefined ${symbolRef} reference.\n\nRequirements:\n- Ensure the file executes without runtime errors\n- Remove disconnected statements\n- Preserve existing behavior\n- Keep main execution flow intact`
-  } else if (normalized.rootCause === 'syntax_error') {
-    fixPrompt = `In \`${filename}\`, fix the syntax error preventing code execution.\n\nRequirements:\n- Ensure valid syntax that can be parsed\n- Fix the structural problem\n- Preserve intended logic`
-  } else if (normalized.rootCause === 'unsafe_mutation' && symbol) {
-    fixPrompt = `In \`${filename}\`, prevent mutation of ${symbolRef} by cloning the object before modification.\n\nRequirements:\n- Use object spread or Object.create() to create a copy\n- Modify the copy instead of the original\n- Preserve all other properties`
-  } else if (normalized.rootCause === 'null_safety' && symbol) {
-    fixPrompt = `In \`${filename}\`, add null/undefined validation for ${symbolRef} before access.\n\nRequirements:\n- Check if value exists before using it\n- Provide fallback or early return\n- Handle edge cases safely`
-  } else if (normalized.rootCause === 'async_handling') {
-    fixPrompt = `In \`${filename}\`, fix async/await handling to prevent race conditions.\n\nRequirements:\n- Use proper await syntax\n- Handle promises correctly\n- Ensure error propagation`
-  } else if (normalized.rootCause === 'security') {
-    fixPrompt = `In \`${filename}\`, fix the security vulnerability.\n\nRequirements:\n- Address the specific security issue\n- Follow security best practices\n- Validate all inputs`
-  } else if (normalized.rootCause === 'performance') {
-    fixPrompt = `In \`${filename}\`, optimize the performance issue.\n\nRequirements:\n- Improve efficiency without breaking functionality\n- Consider algorithmic improvements\n- Avoid unnecessary computations`
-  } else {
-    fixPrompt = `In \`${filename}\`, fix the ${normalized.type}: ${summary}.\n\nRequirements:\n- Address the specific issue described above\n- Preserve existing functionality\n- Ensure no regressions`
-  }
-
-  // Deterministic confidence: compiler-level truths are high confidence
-  let confidence: 'high' | 'medium' | 'low' = 'medium'
-  if (normalized.rootCause === 'undefined_reference' || normalized.rootCause === 'syntax_error' || !astValid) {
-    confidence = 'high' // These are compiler-level truths, not AI guesses
-  }
-
-  return {
-    title,
-    summary,
-    impact,
-    fixPrompt,
-    severity: normalized.severity as 'critical' | 'major' | 'minor' | 'info',
-    type: normalized.type as 'bug' | 'security' | 'performance' | 'syntax',
-    confidence,
-    file: filename,
-    symbol,
-    rootCause: normalized.rootCause
-  }
-}
-
-/**
- * Compute semantic hash for issue deduplication
- * Groups issues by: symbols, line range, root cause
- */
-function computeSemanticHash(issue: {
-  startLine: number
-  endLine: number
-  normalized: NormalizedIssue
-}): string {
-  const symbols = issue.normalized.symbols.sort().join(',')
-  return `${issue.startLine}-${issue.endLine}:${issue.normalized.rootCause}:${symbols}`
-}
-
-/**
- * Collapse duplicate issues by semantic similarity
- * Groups issues with same symbol, line range, and root cause
- */
-function collapseDuplicateIssues(reviews: Review[]): Review[] {
-  const normalizedReviews = reviews.map(r => {
-    const normalized = normalizeIssueFromRaw(r.comment)
-    return {
-      ...r,
-      normalized
-    }
-  })
-
-  const seen = new Set<string>()
-  const collapsed: Review[] = []
-
-  for (const review of normalizedReviews) {
-    const hash = computeSemanticHash(review)
-
-    if (seen.has(hash)) {
-      // Skip duplicate
-      continue
-    }
-
-    seen.add(hash)
-    // Remove internal normalized field before returning
-    const {normalized, ...cleanReview} = review
-    collapsed.push(cleanReview)
-  }
-
-  const dedupCount = reviews.length - collapsed.length
-  if (dedupCount > 0) {
-    info(`Semantic deduplication: collapsed ${dedupCount} duplicate issue(s)`)
-  }
-
-  return collapsed
-}
-
-/**
  * Helper to safely extract PR number from both pull_request and issue_comment events
  */
 function getSafePRNumber(context: any): number | null {
@@ -1642,7 +1385,6 @@ ${hunks.oldHunk}
                     `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`,
                     undefined,
                     undefined,
-                    undefined,
                     undefined
                   )
                   reviewCount += 1
@@ -2010,8 +1752,7 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode,
-                  review.canonical
+                  originalCode
                 )
               } else {
                 await commenter.bufferReviewComment(
@@ -2022,8 +1763,7 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode,
-                  review.canonical
+                  originalCode
                 )
               }
             } catch (e: any) {
@@ -2344,7 +2084,6 @@ interface Review {
   label?: string
   autoPREligible?: boolean
   reason?: string
-  canonical?: CanonicalIssue
 }
 
 // =============================================================================
@@ -2403,13 +2142,13 @@ function parseReview(
 
   // Try structured JSON parsing first
   const structuredResult = parseStructuredResponse(response)
-
+  
   if (structuredResult.success && structuredResult.data) {
     info('Parser: Structured JSON parsing successful')
     recordParserMetric('strictParse', structuredResult.data.confidence >= 0.8 ? 'high' : 'medium')
-
+    
     const reviews: Review[] = []
-
+    
     for (const issue of structuredResult.data.issues) {
       // Map line numbers to patches
       let startLine = issue.startLine
@@ -2442,17 +2181,12 @@ function parseReview(
         continue
       }
 
-      // Build canonical issue from raw response
-      const rawComment = renderReviewComment(issue, { astValid: true, remedy: issue.fix })
-      const canonical = buildCanonicalIssue(rawComment, '', true, startLine, endLine)
-
-      // Build review with canonical data
+      // Build review from structured issue
       const review: Review = {
         startLine,
         endLine,
-        comment: rawComment,
-        confidence: canonical.confidence,
-        canonical
+        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix }),
+        confidence: issue.confidence >= 0.8 ? 'high' : issue.confidence >= 0.5 ? 'medium' : 'low'
       }
 
       if (issue.fix) {
@@ -2460,21 +2194,143 @@ function parseReview(
       }
 
       reviews.push(review)
-      info(`Stored structured issue: ${canonical.title} (${canonical.severity})`)
+      info(`Stored structured issue: ${issue.title} (${issue.severity})`)
     }
 
     const summary = `Parser: Extracted ${reviews.length} structured review(s)`
     info(summary)
-
-    // Apply semantic deduplication to structured reviews
-    const collapsed = collapseDuplicateIssues(reviews)
-    return collapsed
+    return reviews
   }
 
-  // Structured parsing failed - return empty array (no legacy fallback)
-  info('Parser: Structured parsing failed - no issues extracted')
-  recordParserMetric('empty')
-  return []
+  // Fallback to legacy regex parsing if structured parsing fails
+  info('Parser: Structured parsing failed, falling back to legacy regex')
+  return parseReviewLegacy(response, patches, debug)
+}
+
+/**
+ * Legacy regex-based parsing as fallback
+ */
+function parseReviewLegacy(
+  response: string,
+  patches: Array<[number, number, string]>,
+  debug = false
+): Review[] {
+  const reviews: Review[] = []
+  const lines = response.split('\n')
+
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
+  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
+  const commentSeparator = '---'
+
+  let currentStartLine: number | null = null
+  let currentEndLine: number | null = null
+  let currentComment = ''
+  let usedStrictParsing = false
+
+  function storeReview(confidence: Confidence = 'medium'): void {
+    if (currentStartLine !== null && currentEndLine !== null) {
+      const review: Review = {
+        startLine: currentStartLine,
+        endLine: currentEndLine,
+        comment: currentComment,
+        confidence
+      }
+
+      let withinPatch = false
+      let bestPatchStartLine = -1
+      let bestPatchEndLine = -1
+      let maxIntersection = 0
+
+      for (const [startLine, endLine] of patches) {
+        const intersectionStart = Math.max(review.startLine, startLine)
+        const intersectionEnd = Math.min(review.endLine, endLine)
+        const intersectionLength = Math.max(0, intersectionEnd - intersectionStart + 1)
+
+        if (intersectionLength > maxIntersection) {
+          maxIntersection = intersectionLength
+          bestPatchStartLine = startLine
+          bestPatchEndLine = endLine
+          withinPatch = intersectionLength === review.endLine - review.startLine + 1
+        }
+
+        if (withinPatch) break
+      }
+
+      if (!withinPatch) {
+        if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
+          review.comment = `> 💡 Related to nearby change (original lines ${review.startLine}–${review.endLine})\n\n${review.comment}`
+          review.startLine = bestPatchStartLine
+          review.endLine = bestPatchEndLine
+        } else {
+          info(`Skipping review outside patch: lines ${review.startLine}-${review.endLine}`)
+          return
+        }
+      }
+
+      reviews.push(review)
+      info(`Stored legacy comment for line range ${currentStartLine}-${currentEndLine}`)
+    }
+  }
+
+  for (const line of lines) {
+    let lineNumberRangeMatch = line.match(lineNumberRangeRegex)
+
+    if (!lineNumberRangeMatch) {
+      const singleLineMatch = line.match(singleLineRegex)
+      if (singleLineMatch) {
+        const lineNum = parseInt(singleLineMatch[1], 10)
+        lineNumberRangeMatch = [line, lineNum.toString(), lineNum.toString()] as any
+      }
+    }
+
+    if (lineNumberRangeMatch != null) {
+      usedStrictParsing = true
+      storeReview('high')
+      currentStartLine = parseInt(lineNumberRangeMatch[1], 10)
+      currentEndLine = parseInt(lineNumberRangeMatch[2], 10)
+      const lineContent = line.substring(lineNumberRangeMatch[0].length).trim()
+      currentComment = lineContent ? lineContent + '\n' : ''
+      continue
+    }
+
+    if (line.trim() === commentSeparator) {
+      storeReview(usedStrictParsing ? 'high' : 'medium')
+      currentStartLine = null
+      currentEndLine = null
+      currentComment = ''
+      continue
+    }
+
+    if (currentStartLine !== null && currentEndLine !== null) {
+      currentComment += line + '\n'
+    }
+  }
+
+  storeReview(usedStrictParsing ? 'high' : 'medium')
+
+  if (reviews.length > 0) {
+    recordParserMetric('fallbackParse', 'medium')
+  }
+
+  // Safe fallback for unparsed responses
+  if (reviews.length === 0 && response.trim().length > 0) {
+    const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(response)
+    
+    if (hasReviewIndicators && patches.length > 0) {
+      const [firstPatchStart, firstPatchEnd] = patches[0]
+      reviews.push({
+        startLine: firstPatchStart,
+        endLine: firstPatchEnd,
+        comment: response.trim(),
+        confidence: 'medium'
+      })
+      recordParserMetric('rawFallback', 'low')
+    }
+  }
+
+  const summary = `Parser: Legacy fallback extracted ${reviews.length} review(s)`
+  info(summary)
+  return reviews
 }
 
 /**
@@ -3292,12 +3148,12 @@ const runCIFeedback = async (
       })
       const diagnostics = sourceFile.getPreEmitDiagnostics()
 
-      // Report syntax errors AND undefined reference errors (critical for catching undefined variables)
+      // Only report syntax errors - not type errors (might be missing context)
       const syntaxErrors = diagnostics.filter((d: any) => {
         const code = d.getCode()
-        // Syntax-only error codes + undefined reference (2304)
+        // Syntax-only error codes
         return [
-          1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803, 2304
+          1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803
         ].includes(code)
       })
 
