@@ -10,7 +10,6 @@ export interface ReviewContext {
   repo: string
   pullNumber: number
   installationId: number
-  headSha: string
   baseSha?: string
   octokit: any
 }
