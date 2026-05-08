@@ -1610,6 +1610,14 @@ ${hunks.oldHunk}
 
     await Promise.all(reviewPromises)
 
+    // CRITICAL: Submit all buffered review comments to GitHub
+    // This was missing - comments were buffered but never sent!
+    try {
+      await commenter.submitReviewComments(context.payload.pull_request.number)
+    } catch (e: any) {
+      warning(`Failed to submit review comments: ${e as string}`)
+    }
+
     if (options.createRemedyPR && verifiedSuggestions.length > 0) {
       try {
         await createRemedyPR(verifiedSuggestions, options)

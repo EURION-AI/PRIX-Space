@@ -319,9 +319,13 @@ ${tag}`
     originalCode?: string,
     canonical?: any
   ) {
-    // QUALITY FILTER: Skip low-confidence comments
-    if (validationConfidence === 'failed' && !remedy) {
-      info(`Skipping low-confidence comment for ${path}:${startLine}`)
+    // QUALITY FILTER: Skip low-confidence comments ONLY if not critical
+    // Many valid reviews (logic bugs, architecture issues) don't have remedies or AST validation
+    const severityFromMsg = message.match(/(critical|major|minor|info)/i)?.[1]?.toLowerCase()
+    const isCritical = severityFromMsg === 'critical' || canonical?.severity === 'critical'
+
+    if (validationConfidence === 'failed' && !remedy && !isCritical) {
+      info(`Skipping low-confidence non-critical comment for ${path}:${startLine}`)
       return
     }
 
@@ -374,10 +378,6 @@ ${tag}`
     const issueTitle = title || description
     const shortDesc = description
 
-    // Format confidence from canonical or validation
-    const confidenceLabel =
-      confidence >= 0.8 ? 'High' : confidence >= 0.5 ? 'Medium' : 'Low'
-
     // PART 1: Format the fix diff - use hardcoded emoji, sanitize text
     // PART 2: Always show remedy if it exists and is not empty
     const hasValidRemedy = remedy && remedy.trim().length > 0
@@ -386,29 +386,9 @@ ${tag}`
       this.fixGeneratedCount++
     }
 
-    // Build validation section
-    const validationSection = astValid
-      ? '✅ Fix verified'
-      : validationConfidence === 'failed'
-        ? '⚠️ Fix could not be verified'
-        : '⚠️ Fix partially verified'
-
     // Generate issue type label from canonical type and severity
     const typeLabel = type.charAt(0).toUpperCase() + type.slice(1)
     const severityLabel = severity.charAt(0).toUpperCase() + severity.slice(1)
-    const issueTypeLabel = `${typeLabel} | ${severityLabel}`
-
-    // PART 1: Sanitize all text content
-    const sanitizedTitle = sanitizeText(issueTitle)
-    const sanitizedDesc = sanitizeText(shortDesc)
-    const sanitizedConfidence = sanitizeText(confidenceLabel)
-    const sanitizedFixDiff = fixDiff ? sanitizeText(fixDiff) : ''
-
-    // Use canonical impact if available, otherwise generic
-    const impactText = canonical?.impact || 'Code quality: can be improved'
-    const hasSpecificImpact = !impactText.includes(
-      'Code quality: can be improved'
-    )
 
     // Severity emoji mapping
     const severityEmoji =
@@ -419,56 +399,26 @@ ${tag}`
         info: '🔵'
       }[severity] || '⚠️'
 
-    const formattedMessage = `${COMMENT_GREETING}
+    // SIMPLIFIED: Inline comments should be SHORT
+    // GitHub inline review comments hate giant markdown payloads
+    const sanitizedTitle = sanitizeText(issueTitle).slice(0, 200)
+    const sanitizedDesc = sanitizeText(shortDesc).slice(0, 400)
+    const sanitizedFixDiff = fixDiff ? sanitizeText(fixDiff).slice(0, 1000) : ''
 
-${severityEmoji} ${issueTypeLabel}
+    // Compact format for inline comments - no giant markdown blocks
+    let formattedMessage = `${severityEmoji} **${severityLabel}** | ${typeLabel}
 
-*${sanitizedTitle}*
+${sanitizedTitle}
 
-${sanitizedDesc}
+${sanitizedDesc}`
 
-**Confidence:** ${sanitizedConfidence}
+    // Only add fix if it exists and is short
+    if (sanitizedFixDiff && sanitizedFixDiff.length < 500) {
+      formattedMessage += `\n\n**Fix:**\n\`\`\`diff\n${sanitizedFixDiff}\n\`\`\``
+    }
 
----
-${
-  hasSpecificImpact
-    ? `
-### 💡 Why this matters
-
-${impactText}
-
----
-`
-    : ''
-}
-${
-  remedy
-    ? `<details>
-<summary>🛠 Suggested Fix</summary>
-
-\`\`\`diff
-${sanitizedFixDiff}
-\`\`\`
-
-</details>
-
----
-`
-    : ''
-}${
-      validationSection
-        ? `<details>
-<summary>⚙️ Validation</summary>
-
-${validationSection}
-
-</details>
-
-`
-        : ''
-    }${PRIX_FOOTER}
-
-${COMMENT_TAG}`
+    // Add minimal tag for identification
+    formattedMessage += `\n\n<sub>🤖 PRIX AI</sub>`
 
     // Map severity to priority number for sorting
     const priorityMap: Record<string, number> = {
@@ -485,6 +435,72 @@ ${COMMENT_TAG}`
       message: formattedMessage,
       priority: priorityMap[severity] || 3
     })
+  }
+
+  /**
+   * Submit buffered review comments to GitHub
+   * CRITICAL: Maps internal buffer format to GitHub API format
+   */
+  async submitReviewComments(pullNumber: number): Promise<void> {
+    if (this.reviewCommentsBuffer.length === 0) {
+      info('No review comments to submit')
+      return
+    }
+
+    // Sort by priority (critical first) and take max 20 comments
+    const sortedComments = this.reviewCommentsBuffer
+      .sort((a, b) => (a.priority || 3) - (b.priority || 3))
+      .slice(0, 20)
+
+    // Map to GitHub API format: path, line, body
+    // GitHub expects: path (string), line (number), body (string)
+    // NOT: startLine, endLine, message
+    const githubComments = sortedComments.map(comment => ({
+      path: comment.path,
+      line: comment.endLine || comment.startLine,
+      body: comment.message.slice(0, 4000) // GitHub has 65535 char limit but be safe
+    }))
+
+    info(`Submitting ${githubComments.length} review comments to GitHub...`)
+    info('Comments payload: ' + JSON.stringify(githubComments.map(c => ({path: c.path, line: c.line})), null, 2))
+
+    try {
+      // Create review with comments
+      await octokit.pulls.createReview({
+        owner: repo.owner,
+        repo: repo.repo,
+        pull_number: pullNumber,
+        event: 'COMMENT',
+        comments: githubComments
+      })
+
+      info(`✅ Successfully submitted ${githubComments.length} review comments`)
+    } catch (error: any) {
+      warning(`Failed to submit review comments: ${error.message}`)
+      warning(`Error details: ${JSON.stringify(error.response?.data || error)}`)
+
+      // Fallback: try submitting one by one to identify problematic comments
+      if (githubComments.length > 1) {
+        info('Attempting fallback: submitting comments individually...')
+        for (const comment of githubComments) {
+          try {
+            await octokit.pulls.createReview({
+              owner: repo.owner,
+              repo: repo.repo,
+              pull_number: pullNumber,
+              event: 'COMMENT',
+              comments: [comment]
+            })
+            info(`✅ Submitted comment for ${comment.path}:${comment.line}`)
+          } catch (e: any) {
+            warning(`Failed to submit comment for ${comment.path}:${comment.line}: ${e.message}`)
+          }
+        }
+      }
+    }
+
+    // Clear buffer after submission
+    this.reviewCommentsBuffer.length = 0
   }
 
   async reviewCommentReply(
