@@ -24,7 +24,7 @@ export async function getPRFiles(context: {owner: string, repo: string, pullNumb
     pull_number: context.pullNumber
   })
 
-  return files.data.map(file => ({
+  return files.data.map((file: any) => ({
     filename: file.filename,
     status: file.status as any,
     additions: file.additions,
