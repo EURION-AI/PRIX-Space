@@ -180,6 +180,17 @@ export async function runReview(context: ReviewContext): Promise<void> {
         octokit: context.octokit
       }
 
+      // Post individual inline comments for each issue
+      for (const issue of allIssues) {
+        await createReviewComment(
+          commentContext,
+          issue,
+          issue.file,
+          issue.startLine,
+          issue.endLine
+        )
+      }
+
       // Post summary
       await createSummaryComment(commentContext, allIssues)
     } else {

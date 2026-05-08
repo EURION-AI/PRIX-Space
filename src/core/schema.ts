@@ -197,7 +197,7 @@ function generateFixPrompt(issue: any): string {
  */
 function validateReviewIssue(issue: any): string | null {
   const validSeverities = ['critical', 'major', 'minor', 'info']
-  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice', 'observation']
+  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice', 'observation', 'code-quality']
   const validCertainties = ['confirmed', 'likely', 'possible_risk', 'speculative']
 
   // Normalize enum values first

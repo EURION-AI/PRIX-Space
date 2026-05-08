@@ -44,54 +44,33 @@ export async function createReviewComment(
 
   const typeLabel = issue.type.charAt(0).toUpperCase() + issue.type.slice(1)
 
-  const body = `${COMMENT_GREETING}
-
-${severityEmoji} **${issue.title}**
-${severityLabel} ${typeLabel}
-
-**File:** \`${filename}\` | **Lines:** ${startLine}-${endLine}
-
----
-
-## Summary
-
-${issue.summary}
-
----
-
-## Technical Details
-
-${issue.technicalDetails}
-
----
-
-## Why This Matters
-
-${issue.impact}
-
----
-
-## Recommended Fix
-
-${issue.fixRecommendation}
-
----
-
-## AI Fix Prompt
-
-\`\`\`ts
-${issue.fixPrompt}
-\`\`\`
-
----
-
-**Confidence:** ${Math.round(issue.confidence * 100)}%  
-**Certainty:** ${issue.certainty}  
-**Risk Level:** ${issue.riskLevel}
-
-${PRIX_FOOTER}
-
-${COMMENT_TAG}`
+  let body = COMMENT_GREETING + '\n\n' +
+severityEmoji + ' **' + issue.title + '**\n' +
+severityLabel + ' ' + typeLabel + '\n\n' +
+'**File:** `' + filename + '` | **Lines:** ' + startLine + '-' + endLine + '\n\n' +
+'---\n\n' +
+'## Summary\n\n' +
+issue.summary + '\n\n' +
+'---\n\n' +
+'## Technical Details\n\n' +
+issue.technicalDetails + '\n\n' +
+'---\n\n' +
+'## Why This Matters\n\n' +
+issue.impact + '\n\n' +
+'---\n\n' +
+'## Recommended Fix\n\n' +
+issue.fixRecommendation + '\n\n' +
+'---\n\n' +
+'## AI Fix Prompt\n\n' +
+String.fromCharCode(96) + String.fromCharCode(96) + String.fromCharCode(96) + 'ts\n' +
+issue.fixPrompt + '\n' +
+String.fromCharCode(96) + String.fromCharCode(96) + String.fromCharCode(96) + '\n\n' +
+'---\n\n' +
+'**Confidence:** ' + Math.round(issue.confidence * 100) + '%  \n' +
+'**Certainty:** ' + issue.certainty + '  \n' +
+'**Risk Level:** ' + issue.riskLevel + '\n\n' +
+PRIX_FOOTER + '\n\n' +
+COMMENT_TAG
 
   await context.octokit.pulls.createReviewComment({
     owner: context.owner,
@@ -116,27 +95,47 @@ export async function createSummaryComment(
     info: issues.filter(i => i.severity === 'info').length
   }
 
-  let summary = `${COMMENT_GREETING}
-
-## 📊 Review Summary
-
-Found **${issues.length}** issue(s):
-`
+  let summary = COMMENT_GREETING + '\n\n' +
+'## 📊 Review Summary\n\n' +
+'Found **' + issues.length + '** issue(s):\n\n'
 
   if (severityCounts.critical > 0) {
-    summary += `- 🔴 **${severityCounts.critical}** Critical\n`
+    summary += '- 🔴 **' + severityCounts.critical + '** Critical\n'
   }
   if (severityCounts.major > 0) {
-    summary += `- 🟠 **${severityCounts.major}** Major\n`
+    summary += '- 🟠 **' + severityCounts.major + '** Major\n'
   }
   if (severityCounts.minor > 0) {
-    summary += `- 🟡 **${severityCounts.minor}** Minor\n`
+    summary += '- 🟡 **' + severityCounts.minor + '** Minor\n'
   }
   if (severityCounts.info > 0) {
-    summary += `- 🔵 **${severityCounts.info}** Info\n`
+    summary += '- 🔵 **' + severityCounts.info + '** Info\n'
   }
 
-  summary += `\n${PRIX_FOOTER}\n\n${COMMENT_TAG}`
+  // Add affected files
+  const affectedFiles = [...new Set(issues.map(i => i.file))]
+  summary += '\n## 📂 Files Affected\n'
+  for (const file of affectedFiles) {
+    summary += '- ' + file + '\n'
+  }
+
+  // Add key issues
+  summary += '\n## 🔍 Key Issues\n'
+  const keyIssues = issues.slice(0, 5)
+  for (const issue of keyIssues) {
+    const severityEmoji = {
+      critical: '🔴',
+      major: '🟠', 
+      minor: '🟡',
+      info: '🔵'
+    }[issue.severity]
+    summary += severityEmoji + ' **' + issue.severity + ' ' + issue.type + ':** ' + issue.title + '\n'
+  }
+  if (issues.length > 5) {
+    summary += '- ... and ' + (issues.length - 5) + ' more\n'
+  }
+
+  summary += '\n' + PRIX_FOOTER + '\n\n' + COMMENT_TAG
 
   await context.octokit.issues.createComment({
     owner: context.owner,
