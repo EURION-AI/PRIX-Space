@@ -72,13 +72,6 @@ export const handleReviewComment = async (
     )
   }
 
-  // Fix 1: HARD EARLY RETURN for bot comments to prevent duplicate summaries
-  // This prevents the bot's own summary comment from re-triggering the entire pipeline
-  if (comment.user.login && comment.user.login.includes('bot')) {
-    info(`Early return: Ignoring bot comment from ${comment.user.login}`)
-    return
-  }
-
   // check if the comment was created and not edited or deleted
   if (context.payload.action !== 'created') {
     warning(`Skipped: ${context.name} event is not created`)
@@ -176,15 +169,11 @@ export const handleReviewComment = async (
       }
 
       // get summary of the PR
-      const comments = await octokit.issues.listComments({
-        owner: repo.owner,
-        repo: repo.repo,
-        issue_number: pullNumber
-      })
-      const summary = comments.data.find(
-        c => c.body && c.body.includes(SUMMARIZE_TAG)
+      const summary = await commenter.findCommentWithTag(
+        SUMMARIZE_TAG,
+        pullNumber
       )
-      if (summary && summary.body) {
+      if (summary) {
         // pack short summary into the inputs if it is not too long
         const shortSummary = commenter.getShortSummary(summary.body)
         const shortSummaryTokens = getTokenCount(shortSummary)

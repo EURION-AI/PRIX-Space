@@ -113,10 +113,7 @@ function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
  * Main static analysis function
  * Analyzes file content and returns findings
  */
-export async function analyzeStatic(
-  content: string,
-  filename: string
-): Promise<StaticAnalysisResult> {
+export async function analyzeStatic(content: string, filename: string): Promise<StaticAnalysisResult> {
   const ext = filename.split('.').pop()?.toLowerCase()
   let findings: StaticAnalysisFinding[] = []
 
@@ -144,20 +141,16 @@ export async function analyzeStatic(
 /**
  * Format static analysis findings for injection into LLM prompt
  */
-export function formatStaticAnalysisFindings(
-  findings: StaticAnalysisFinding[]
-): string {
+export function formatStaticAnalysisFindings(findings: StaticAnalysisFinding[]): string {
   if (findings.length === 0) {
     return ''
   }
 
-  const formatted = findings
-    .map(f => {
-      const line = f.line ? ` line ${f.line}` : ''
-      const rule = f.rule ? ` [${f.rule}]` : ''
-      return `- ${f.severity.toUpperCase()}${line}${rule}: ${f.message}`
-    })
-    .join('\n')
+  const formatted = findings.map(f => {
+    const line = f.line ? ` line ${f.line}` : ''
+    const rule = f.rule ? ` [${f.rule}]` : ''
+    return `- ${f.severity.toUpperCase()}${line}${rule}: ${f.message}`
+  }).join('\n')
 
   return `Static analysis detected:\n${formatted}`
 }

@@ -1,6 +1,6 @@
 /**
  * Command Parser for Prix AI
- *
+ * 
  * Parses and validates Prix commands from GitHub comments.
  * Supports multiple syntaxes and provides structured output.
  */
@@ -14,22 +14,22 @@ export interface ParsedCommand {
 
 /**
  * Parse a comment body to detect Prix commands
- *
+ * 
  * Supported syntaxes:
  * - !prix plan
  * - /prix plan
  * - prix plan
- *
+ * 
  * @param commentBody The raw comment body
  * @returns Parsed command object
  */
 export const parsePrixCommand = (commentBody: string): ParsedCommand => {
   const trimmed = commentBody.trim()
-
+  
   // Check if this is a Prix command
   const prixCommandRegex = /^[/!]?prix\s+(\w+)(.*)$/i
   const match = trimmed.match(prixCommandRegex)
-
+  
   if (!match) {
     return {
       isPrixCommand: false,
@@ -38,21 +38,21 @@ export const parsePrixCommand = (commentBody: string): ParsedCommand => {
       rawCommand: ''
     }
   }
-
+  
   const commandStr = match[1].toLowerCase()
   const argsStr = match[2].trim()
   const args = argsStr ? argsStr.split(/\s+/).filter(Boolean) : []
-
+  
   // Map command string to command type
   const commandMap: Record<string, ParsedCommand['command']> = {
-    plan: 'plan',
-    fix: 'fix',
-    review: 'review',
-    help: 'help'
+    'plan': 'plan',
+    'fix': 'fix',
+    'review': 'review',
+    'help': 'help'
   }
-
+  
   const command = commandMap[commandStr] || null
-
+  
   return {
     isPrixCommand: true,
     command,
@@ -63,7 +63,7 @@ export const parsePrixCommand = (commentBody: string): ParsedCommand => {
 
 /**
  * Check if a comment is from a bot (to prevent loops)
- *
+ * 
  * @param username The GitHub username
  * @param botUsername The bot's username (default: 'prix-ai[bot]')
  * @returns True if the comment is from a bot
@@ -75,14 +75,12 @@ export const isBotComment = (
   if (!username) return false
   const normalizedUsername = username.toLowerCase()
   const normalizedBot = botUsername.toLowerCase()
-  return (
-    normalizedUsername === normalizedBot || normalizedUsername.endsWith('[bot]')
-  )
+  return normalizedUsername === normalizedBot || normalizedUsername.endsWith('[bot]')
 }
 
 /**
  * Validate command eligibility based on subscription tier
- *
+ * 
  * @param command The command to validate
  * @param tier The user's subscription tier
  * @returns True if the command is allowed
@@ -95,11 +93,11 @@ export const isCommandAllowed = (
   if (command === 'plan' || command === 'help') {
     return true
   }
-
+  
   // 'fix' and 'review' require at least starter
   if (command === 'fix' || command === 'review') {
     return tier !== 'free'
   }
-
+  
   return true
 }

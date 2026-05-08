@@ -1,6 +1,6 @@
 /**
  * Auto-Fix Quota Management System
- *
+ * 
  * Tracks auto-fix usage per repository and enforces plan-based limits.
  */
 
@@ -43,7 +43,7 @@ function getCurrentMonth(): string {
 function getUsageRecord(repoFullName: string): AutoFixUsageRecord {
   const month = getCurrentMonth()
   const key = `${repoFullName}:${month}`
-
+  
   if (!quotaCache.has(key)) {
     quotaCache.set(key, {
       repoFullName,
@@ -51,7 +51,7 @@ function getUsageRecord(repoFullName: string): AutoFixUsageRecord {
       used: 0
     })
   }
-
+  
   return quotaCache.get(key)!
 }
 
@@ -65,11 +65,11 @@ export const getAutoFixQuota = (
   const record = getUsageRecord(repoFullName)
   const limit = AUTO_FIX_LIMITS[tier]
   const remaining = Math.max(0, limit - record.used)
-
+  
   // Calculate reset date (first day of next month)
   const now = new Date()
   const resetDate = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-
+  
   return {
     used: record.used,
     limit,
@@ -95,17 +95,17 @@ export const hasAutoFixQuota = (
 export const incrementAutoFixUsage = (
   repoFullName: string,
   tier: PlanTier = 'base'
-): {success: boolean; quota: AutoFixQuota} => {
+): { success: boolean; quota: AutoFixQuota } => {
   const record = getUsageRecord(repoFullName)
   const limit = AUTO_FIX_LIMITS[tier]
-
+  
   if (record.used >= limit) {
     return {
       success: false,
       quota: getAutoFixQuota(repoFullName, tier)
     }
   }
-
+  
   record.used++
   return {
     success: true,
@@ -128,12 +128,12 @@ export const resetAutoFixQuota = (repoFullName: string): void => {
 export const getUpgradeMessage = (tier: PlanTier): string => {
   const nextTier = tier === 'free' ? 'base' : tier === 'base' ? 'pro' : null
   const nextLimit = nextTier ? AUTO_FIX_LIMITS[nextTier as PlanTier] : null
-
+  
   let message = `## ⚡ Auto Fix Limit Reached\n\nYou've used all automated fix requests available in your current plan (${tier}).`
-
+  
   if (nextTier && nextLimit) {
     message += `\n\nUpgrade to **${nextTier}** (${nextLimit} fixes/month) to continue using PRIX AI automated fixes.`
   }
-
+  
   return message
 }

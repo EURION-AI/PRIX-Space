@@ -1,6 +1,6 @@
 /**
  * TEXT NORMALIZATION UTILITIES
- *
+ * 
  * Consolidates string cleanup operations into a single, maintainable module.
  * Replaces fragile .replace().replace().replace() chains throughout the codebase.
  */
@@ -26,10 +26,7 @@ export function normalizeReviewLanguage(text: string): string {
   }
 
   // Standardize terminology
-  normalized = normalized.replace(
-    /\binconsistent indentation\b/gi,
-    'incorrect indentation'
-  )
+  normalized = normalized.replace(/\binconsistent indentation\b/gi, 'incorrect indentation')
 
   // Remove excessive whitespace
   normalized = normalized.replace(/\s+/g, ' ').trim()
@@ -60,7 +57,7 @@ export function extractKeyTerms(text: string, limit: number = 5): string {
 
   const normalized = normalizeReviewLanguage(text)
   const words = normalized.split(' ').filter(w => w.length > 3)
-
+  
   return words.slice(0, limit).join(' ')
 }
 
@@ -72,10 +69,10 @@ export function cleanDescription(text: string): string {
 
   let cleaned = stripMarkdown(text)
   cleaned = normalizeReviewLanguage(cleaned)
-
+  
   // Remove confidence statements (handled separately)
   cleaned = cleaned.replace(/confidence\s*:\s*(high|medium|low)/gi, '')
-
+  
   return cleaned.trim()
 }
 
@@ -88,17 +85,17 @@ export function generateMinimalDescription(
   context?: {variableName?: string; functionName?: string}
 ): string {
   let minimal = cleanDescription(description)
-
+  
   // Add context if available
   if (context?.functionName) {
     minimal = `In \`${context.functionName}\`, ${minimal.charAt(0).toLowerCase() + minimal.slice(1)}`
   }
-
+  
   // Ensure it starts with capital letter
   minimal = minimal.charAt(0).toUpperCase() + minimal.slice(1)
-
+  
   // Remove trailing period if present
   minimal = minimal.replace(/\.$/, '')
-
+  
   return minimal
 }

@@ -1,6 +1,6 @@
 /**
  * Global Generated File Filter for Prix AI
- *
+ * 
  * Prevents generated files and dependency artifacts from reaching LLMs
  * to save massive token costs and improve review quality.
  */
@@ -122,7 +122,7 @@ export const GENERATED_FILE_PATTERNS = [
   '.github/workflows/*.log',
   '.gitlab-ci.yml',
   'Jenkinsfile',
-  'azure-pipelines.yml'
+  'azure-pipelines.yml',
 ]
 
 // =============================================================================
@@ -132,7 +132,7 @@ export const GENERATED_FILE_PATTERNS = [
 export const DIFF_LIMITS = {
   MAX_DIFF_CHARS: 4000,
   MAX_TOTAL_DIFF_CHARS: 15000,
-  MAX_FILE_SIZE_CHARS: 100000
+  MAX_FILE_SIZE_CHARS: 100000,
 } as const
 
 // =============================================================================
@@ -157,7 +157,7 @@ export const FILE_TYPE_PRIORITY = {
     '.cs',
     '.cpp',
     '.c',
-    '.h'
+    '.h',
   ],
   // Medium priority - analyze if relevant
   MEDIUM: [
@@ -168,7 +168,7 @@ export const FILE_TYPE_PRIORITY = {
     '.ini',
     '.conf',
     '.config',
-    '.xml'
+    '.xml',
   ],
   // Low priority - skip unless explicitly needed
   LOW: [
@@ -184,8 +184,8 @@ export const FILE_TYPE_PRIORITY = {
     '.woff',
     '.woff2',
     '.ttf',
-    '.eot'
-  ]
+    '.eot',
+  ],
 } as const
 
 // =============================================================================
@@ -201,25 +201,21 @@ export const isGeneratedFile = (filePath: string): boolean => {
   for (const pattern of GENERATED_FILE_PATTERNS) {
     if (pattern.includes('*')) {
       // Glob pattern
-      const regexPattern = pattern.replace(/\./g, '\\.').replace(/\*/g, '.*')
+      const regexPattern = pattern
+        .replace(/\./g, '\\.')
+        .replace(/\*/g, '.*')
       const regex = new RegExp(regexPattern)
       if (regex.test(normalizedPath)) {
         return true
       }
     } else if (pattern.endsWith('/')) {
       // Directory pattern
-      if (
-        normalizedPath.startsWith(pattern) ||
-        normalizedPath.includes(`/${pattern}`)
-      ) {
+      if (normalizedPath.startsWith(pattern) || normalizedPath.includes(`/${pattern}`)) {
         return true
       }
     } else {
       // Exact file pattern
-      if (
-        normalizedPath === pattern ||
-        normalizedPath.endsWith(`/${pattern}`)
-      ) {
+      if (normalizedPath === pattern || normalizedPath.endsWith(`/${pattern}`)) {
         return true
       }
     }
@@ -231,9 +227,7 @@ export const isGeneratedFile = (filePath: string): boolean => {
 /**
  * Get file type priority
  */
-export const getFilePriority = (
-  filePath: string
-): 'high' | 'medium' | 'low' => {
+export const getFilePriority = (filePath: string): 'high' | 'medium' | 'low' => {
   const ext = filePath.split('.').pop()?.toLowerCase()
 
   if (!ext) return 'medium'
@@ -267,12 +261,10 @@ export const generateIgnoredFileNotice = (filePath: string): string => {
   const normalizedPath = filePath.replace(/\\/g, '/')
 
   // Special handling for lockfiles
-  if (
-    normalizedPath.includes('package-lock.json') ||
-    normalizedPath.includes('yarn.lock') ||
-    normalizedPath.includes('pnpm-lock.yaml') ||
-    normalizedPath.includes('bun.lockb')
-  ) {
+  if (normalizedPath.includes('package-lock.json') ||
+      normalizedPath.includes('yarn.lock') ||
+      normalizedPath.includes('pnpm-lock.yaml') ||
+      normalizedPath.includes('bun.lockb')) {
     return `⚠️ Generated dependency file skipped: ${filePath}
 
 Large generated dependency files are excluded from AI review to reduce token usage and avoid noisy analysis.
@@ -293,12 +285,10 @@ Generated dependencies are excluded from review and planning pipelines.`
   }
 
   // Special handling for build artifacts
-  if (
-    normalizedPath.includes('dist/') ||
-    normalizedPath.includes('build/') ||
-    normalizedPath.includes('.next/') ||
-    normalizedPath.includes('.nuxt/')
-  ) {
+  if (normalizedPath.includes('dist/') ||
+      normalizedPath.includes('build/') ||
+      normalizedPath.includes('.next/') ||
+      normalizedPath.includes('.nuxt/')) {
     return `⚠️ Build artifact skipped: ${filePath}
 
 Build output directories are excluded from AI review as they are generated from source code.`
@@ -323,17 +313,14 @@ export interface FilterMetrics {
 export const filterMetrics: FilterMetrics = {
   ignoredFiles: [],
   totalCharsSkipped: 0,
-  largestPreventedPayload: 0
+  largestPreventedPayload: 0,
 }
 
 /**
  * Log ignored file and track metrics
  */
-export const logIgnoredFile = (
-  filePath: string,
-  charsSkipped: number = 0
-): void => {
-  console.log('IGNORED_GENERATED_FILE', {filePath, charsSkipped})
+export const logIgnoredFile = (filePath: string, charsSkipped: number = 0): void => {
+  console.log('IGNORED_GENERATED_FILE', { filePath, charsSkipped })
   filterMetrics.ignoredFiles.push(filePath)
   filterMetrics.totalCharsSkipped += charsSkipped
   filterMetrics.largestPreventedPayload = Math.max(
@@ -351,7 +338,7 @@ export const logTokenSavings = (): void => {
     filesSkipped: filterMetrics.ignoredFiles.length,
     charsSkipped: filterMetrics.totalCharsSkipped,
     estimatedTokens,
-    largestPreventedPayload: filterMetrics.largestPreventedPayload
+    largestPreventedPayload: filterMetrics.largestPreventedPayload,
   })
 }
 

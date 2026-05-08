@@ -4,7 +4,6 @@
     "target": "ES2022",
     "module": "CommonJS",
     "lib": ["ESNext", "DOM"],
-    "types": ["node"],
 
     /* Strict Type-Checking Options */
     "strict": true,

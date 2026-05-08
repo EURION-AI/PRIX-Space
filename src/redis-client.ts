@@ -32,10 +32,7 @@ class RedisClient {
       this.connected = true
       console.log('[Redis] Connected successfully')
     } catch (error) {
-      console.warn(
-        '[Redis] Connection failed, using in-memory fallback:',
-        error
-      )
+      console.warn('[Redis] Connection failed, using in-memory fallback:', error)
       this.connected = false
     }
   }

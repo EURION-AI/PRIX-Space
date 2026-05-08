@@ -47,25 +47,25 @@ function normalizePath(path: string): string {
  */
 function normalizeType(type: string): string {
   const typeMap: Record<string, string> = {
-    mutation: 'mutation',
-    mutating: 'mutation',
-    mutate: 'mutation',
-    async: 'async',
-    race: 'async',
-    promise: 'async',
+    'mutation': 'mutation',
+    'mutating': 'mutation',
+    'mutate': 'mutation',
+    'async': 'async',
+    'race': 'async',
+    'promise': 'async',
     'null-safety': 'null-safety',
-    null: 'null-safety',
-    undefined: 'null-safety',
-    security: 'security',
-    vulnerability: 'security',
-    performance: 'performance',
-    slow: 'performance',
-    syntax: 'syntax',
-    error: 'syntax',
-    bug: 'bug',
-    logic: 'bug'
+    'null': 'null-safety',
+    'undefined': 'null-safety',
+    'security': 'security',
+    'vulnerability': 'security',
+    'performance': 'performance',
+    'slow': 'performance',
+    'syntax': 'syntax',
+    'error': 'syntax',
+    'bug': 'bug',
+    'logic': 'bug'
   }
-
+  
   const normalized = type.toLowerCase()
   return typeMap[normalized] || normalized
 }
@@ -87,7 +87,7 @@ function normalizeLineRange(start: number, end: number): string {
  */
 function extractSemanticMeaning(description: string, type: string): string {
   // Remove weak phrases and normalize
-  const normalized = description
+  let normalized = description
     .toLowerCase()
     .replace(/\b(may|might|could|possibly|perhaps|seems|appears)\b/g, '')
     .replace(/\b(the|a|an|is|are|was|were|be|been|being)\b/g, '')
@@ -107,10 +107,7 @@ function extractSemanticMeaning(description: string, type: string): string {
  * Generate n-grams from text for similarity comparison
  */
 function generateNGrams(text: string, n: number = 2): Set<string> {
-  const words = text
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(w => w.length > 0)
+  const words = text.toLowerCase().split(/\s+/).filter(w => w.length > 0)
   const ngrams = new Set<string>()
 
   for (let i = 0; i <= words.length - n; i++) {
@@ -138,16 +135,8 @@ function jaccardSimilarity(set1: Set<string>, set2: Set<string>): number {
  */
 function calculateSemanticSimilarity(desc1: string, desc2: string): number {
   // Normalize descriptions
-  const normalized1 = desc1
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const normalized2 = desc2
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  const normalized1 = desc1.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalized2 = desc2.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
 
   // Generate bigrams for both descriptions
   const ngrams1 = generateNGrams(normalized1, 2)
@@ -159,78 +148,9 @@ function calculateSemanticSimilarity(desc1: string, desc2: string): number {
 
 /**
  * Semantic similarity cache for paraphrase detection
- * Maps issue hashes to their normalized descriptions and context
+ * Maps issue hashes to their normalized descriptions
  */
-interface CachedIssue {
-  path: string
-  startLine: number
-  endLine: number
-  description: string
-  normalizedDesc: string
-}
-const semanticCache: Map<string, CachedIssue> = new Map()
-
-/**
- * Extract identifier (variable/function name) from description
- * Used for same-root-cause detection
- */
-function extractIdentifier(description: string): string | null {
-  // Match patterns like "undefined 'foo'", "'bar' is not defined", "function 'baz'"
-  const patterns = [
-    /['"](\w+)['"]\s+is\s+not\s+defined/i,
-    /undefined\s+['"](\w+)['"]/i,
-    /['"](\w+)['"]\s+referenced/i,
-    /['"](\w+)['"]\s+called/i,
-    /function\s+['"](\w+)['"]/i,
-    /variable\s+['"](\w+)['"]/i,
-    /\b(\w+)\s+is\s+not\s+defined/i,
-    /undefined\s+(\w+)\b/i
-  ]
-
-  for (const pattern of patterns) {
-    const match = description.match(pattern)
-    if (match) {
-      return match[1].toLowerCase()
-    }
-  }
-
-  return null
-}
-
-/**
- * Check if two issues have the same root cause (same identifier + overlapping lines)
- */
-function hasSameRootCause(
-  path1: string,
-  startLine1: number,
-  endLine1: number,
-  desc1: string,
-  path2: string,
-  startLine2: number,
-  endLine2: number,
-  desc2: string
-): boolean {
-  // Must be same file
-  if (normalizePath(path1) !== normalizePath(path2)) {
-    return false
-  }
-
-  // Must have overlapping line ranges
-  const overlap = Math.max(0, Math.min(endLine1, endLine2) - Math.max(startLine1, startLine2) + 1)
-  if (overlap === 0) {
-    return false
-  }
-
-  // Must have same identifier
-  const id1 = extractIdentifier(desc1)
-  const id2 = extractIdentifier(desc2)
-
-  if (id1 && id2 && id1 === id2) {
-    return true
-  }
-
-  return false
-}
+const semanticCache: Map<string, string> = new Map()
 
 /**
  * Generate semantic hash for an issue
@@ -242,16 +162,13 @@ function generateSemanticHash(
   endLine: number,
   description: string
 ): string {
-  // Include identifier in hash for better same-root-cause detection
-  const identifier = extractIdentifier(description)
   const signature = {
     path: normalizePath(path),
     type: normalizeType(type),
     lineRange: normalizeLineRange(startLine, endLine),
-    identifier: identifier || '',
     semantic: extractSemanticMeaning(description, type)
   }
-
+  
   const signatureString = JSON.stringify(signature)
   return simpleHash(signatureString)
 }
@@ -311,7 +228,7 @@ const dedupCache = new DedupCache()
 
 /**
  * Check if an issue is a duplicate based on semantic signature
- * Uses exact hash match + semantic similarity + same root cause detection
+ * Uses exact hash match + semantic similarity for paraphrase detection
  */
 export async function isDuplicateIssue(
   path: string,
@@ -327,26 +244,12 @@ export async function isDuplicateIssue(
     return true
   }
 
-  const normalizedDesc = description
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  // Check for paraphrases using semantic similarity AND same root cause
+  // Check for paraphrases using semantic similarity
   const SIMILARITY_THRESHOLD = 0.6 // 60% similarity threshold for paraphrases
+  const normalizedDesc = description.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
 
-  for (const [cachedHash, cachedIssue] of semanticCache.entries()) {
-    // Check for same root cause (same identifier + overlapping lines)
-    if (hasSameRootCause(
-      path, startLine, endLine, description,
-      cachedIssue.path, cachedIssue.startLine, cachedIssue.endLine, cachedIssue.description
-    )) {
-      return true
-    }
-
-    // Check semantic similarity for paraphrases
-    const similarity = calculateSemanticSimilarity(normalizedDesc, cachedIssue.normalizedDesc)
+  for (const [cachedHash, cachedDesc] of semanticCache.entries()) {
+    const similarity = calculateSemanticSimilarity(normalizedDesc, cachedDesc)
     if (similarity >= SIMILARITY_THRESHOLD) {
       // Treat high-similarity issues as duplicates
       return true
@@ -367,24 +270,13 @@ export async function registerIssue(
   description: string
 ): Promise<void> {
   const hash = generateSemanticHash(path, type, startLine, endLine, description)
-  const normalizedDesc = description
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  const normalizedDesc = description.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
 
   // Store in dedup cache
   await dedupCache.add(hash)
 
-  // Store in semantic cache for paraphrase and same-root-cause detection
-  const cachedIssue: CachedIssue = {
-    path,
-    startLine,
-    endLine,
-    description,
-    normalizedDesc
-  }
-  semanticCache.set(hash, cachedIssue)
+  // Store in semantic cache for paraphrase detection
+  semanticCache.set(hash, normalizedDesc)
 }
 
 /**
@@ -398,8 +290,8 @@ export async function clearDedupCache(): Promise<void> {
 /**
  * Get dedup cache statistics
  */
-export async function getDedupStats(): Promise<{size: number}> {
-  return {size: await dedupCache.size()}
+export async function getDedupStats(): Promise<{ size: number }> {
+  return { size: await dedupCache.size() }
 }
 
 /**

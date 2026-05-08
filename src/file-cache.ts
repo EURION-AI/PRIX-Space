@@ -1,6 +1,6 @@
 /**
  * FILE-LEVEL MEMORY CACHE
- *
+ * 
  * Caches semantic summaries per file to reduce token costs across multiple PRs.
  * Prevents re-analyzing the same file repeatedly.
  */
@@ -29,16 +29,12 @@ function hashContent(content: string): string {
 /**
  * Extract semantic summary from file content
  */
-function extractSummary(
-  content: string,
-  language: string = 'typescript'
-): string {
+function extractSummary(content: string, language: string = 'typescript'): string {
   const lines = content.split('\n')
   const summary: string[] = []
 
   // Extract function definitions
-  const functionRegex =
-    /(?:function|const|let|var)\s+(\w+)\s*(?:=\s*(?:async\s*)?\(|\()/
+  const functionRegex = /(?:function|const|let|var)\s+(\w+)\s*(?:=\s*(?:async\s*)?\(|\()/
   const functions: string[] = []
 
   // Extract imports
@@ -119,11 +115,7 @@ class FileCache {
   /**
    * Set cached summary for a file
    */
-  set(
-    path: string,
-    content: string,
-    language: string = 'typescript'
-  ): FileSummary {
+  set(path: string, content: string, language: string = 'typescript'): FileSummary {
     const summary = extractSummary(content, language)
     const lines = content.split('\n')
 
@@ -132,17 +124,13 @@ class FileCache {
     const exports: string[] = []
 
     for (const line of lines) {
-      const funcMatch = line.match(
-        /(?:function|const|let|var)\s+(\w+)\s*(?:=\s*(?:async\s*)?\(|\()/
-      )
+      const funcMatch = line.match(/(?:function|const|let|var)\s+(\w+)\s*(?:=\s*(?:async\s*)?\(|\()/)
       if (funcMatch) functions.push(funcMatch[1])
 
       const importMatch = line.match(/import\s+.*from\s+['"]([^'"]+)['"]/)
       if (importMatch) imports.push(importMatch[1])
 
-      const exportMatch = line.match(
-        /export\s+(?:const|function|class|interface)\s+(\w+)/
-      )
+      const exportMatch = line.match(/export\s+(?:const|function|class|interface)\s+(\w+)/)
       if (exportMatch) exports.push(exportMatch[1])
     }
 
@@ -190,8 +178,8 @@ class FileCache {
   /**
    * Get cache statistics
    */
-  getStats(): {size: number; hitRate?: number} {
-    return {size: this.cache.size}
+  getStats(): { size: number; hitRate?: number } {
+    return { size: this.cache.size }
   }
 
   /**
@@ -208,11 +196,7 @@ const fileCache = new FileCache()
 /**
  * Get cached summary for a file
  */
-export function getFileSummary(
-  path: string,
-  content: string,
-  language: string = 'typescript'
-): FileSummary | null {
+export function getFileSummary(path: string, content: string, language: string = 'typescript'): FileSummary | null {
   const cached = fileCache.get(path, content)
   if (cached) {
     return cached
@@ -225,11 +209,7 @@ export function getFileSummary(
 /**
  * Get summary string for a file (for use in prompts)
  */
-export function getFileSummaryString(
-  path: string,
-  content: string,
-  language: string = 'typescript'
-): string {
+export function getFileSummaryString(path: string, content: string, language: string = 'typescript'): string {
   const summary = getFileSummary(path, content, language)
   if (!summary) {
     return extractSummary(content, language)
@@ -247,7 +227,7 @@ export function clearFileCache(): void {
 /**
  * Get file cache statistics
  */
-export function getFileCacheStats(): {size: number} {
+export function getFileCacheStats(): { size: number } {
   return fileCache.getStats()
 }
 
