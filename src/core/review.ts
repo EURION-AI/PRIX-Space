@@ -192,4 +192,3 @@ export async function runReview(context: ReviewContext): Promise<void> {
     throw error
   }
 }
-}
