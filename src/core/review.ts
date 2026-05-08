@@ -79,38 +79,49 @@ async function reviewFiles(
       continue
     }
 
-    try {
-      const fileContent = await getFileContent(file.filename, 'HEAD')
-      const inputs = new Inputs(
-        file.filename,
-        fileContent,
-        file.patch,
-        '', // static analysis - can be added later
-        ''
-      )
+    const issues = await reviewFile(provider, file)
+    allIssues.push(...issues)
+  }
 
-      const prompt = prompts.renderReviewFileDiff(inputs)
+  return allIssues
+}
+
+/**
+ * Review a single file
+ */
+async function reviewFile(provider: LLMProvider, file: PRFile): Promise<ReviewIssue[]> {
+  try {
+    // Work with diff and file content directly - no cloning needed
+    const inputs = new Inputs(
+      file.filename,
+      file.fileContent, // Use provided file content directly
+      file.patch,     // Use provided patch
+      '',           // No static analysis needed for basic review
+      ''
+    )
+
+    const prompt = prompts.renderReviewFileDiff(inputs)
       
       // Use parseOrRetry for robust parsing
       const response = await parseOrRetry(async () => {
         return await provider.review(prompt)
       })
-
+      
       if (response && response.issues) {
         // Add filename to each issue
         const issuesWithFile = response.issues.map(issue => ({
           ...issue,
           file: file.filename
         }))
-        allIssues.push(...issuesWithFile)
+        return issuesWithFile
       }
+      
+      return []
     } catch (error) {
       warning(`Failed to review file ${file.filename}: ${error}`)
+      return []
     }
   }
-
-  return allIssues
-}
 
 /**
  * Main review orchestration
@@ -128,20 +139,22 @@ export async function runReview(context: ReviewContext): Promise<void> {
     
     const systemMessage = process.env.SYSTEM_MESSAGE || 'You are an expert code reviewer.'
     
-    const provider = new GroqProvider(aiOptions, systemMessage)
-
-    const prompts = new Prompts()
-
-    // Get PR files
-    const files = await getPRFiles({
+    // Create PR files from context
+    const prFiles = await context.octokit.pulls.listFiles({
       owner: context.owner,
       repo: context.repo,
-      pullNumber: context.pullNumber,
-      octokit: context.octokit
+      pull_number: context.pullNumber
     })
-    
-    // Filter out generated files
-    const filteredFiles = files.filter(f => !isGeneratedFile(f.filename))
+
+    // Filter and batch files
+    const filteredFiles = prFiles.data
+      .filter(file => file.status !== 'removed')
+      .map(file => ({
+        filename: file.filename,
+        patch: file.patch,
+        sha: file.sha,
+        fileContent: file.fileContent || '', // Use provided file content
+      }))
     
     if (filteredFiles.length === 0) {
       info('No files to review')
@@ -152,26 +165,10 @@ export async function runReview(context: ReviewContext): Promise<void> {
     const batches = createBatches(filteredFiles)
     info(`Processing ${filteredFiles.length} files in ${batches.length} batch(es)`)
 
-    // Checkout repo for context
-    const tempDir = process.env.TEMP_DIR || '/tmp/prix'
-    
-    // Create installation token
-    const tokenResp = await context.octokit.apps.createInstallationAccessToken({
-      installation_id: context.installationId
-    })
-    const token = tokenResp.data.token
-    const cloneUrl = `https://x-access-token:${token}@github.com/${context.owner}/${context.repo}.git`
-    
-    const repoPath = await checkoutRepo({
-      cloneUrl,
-      workDir: tempDir,
-      headSha: context.headSha
-    })
-
     // Review each batch
     const allIssues: ReviewIssue[] = []
     for (const batch of batches) {
-      const issues = await reviewFiles(provider, batch.files, repoPath, prompts)
+      const issues = await reviewFiles(new GroqProvider(aiOptions, systemMessage), batch.files, '', new Prompts())
       allIssues.push(...issues)
     }
 

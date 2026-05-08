@@ -22,4 +22,5 @@ export interface PRFile {
   deletions: number
   changes: number
   patch?: string
+  fileContent?: string  // Add file content for direct review access
 }

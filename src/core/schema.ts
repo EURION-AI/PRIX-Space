@@ -28,7 +28,7 @@ export interface ReviewResponse {
 }
 
 /**
- * Validate ReviewResponse against strict schema
+ * Validate ReviewResponse against strict schema with per-issue preservation
  */
 export function validateReviewResponse(data: any): { valid: boolean; error?: string; parsed?: ReviewResponse } {
   try {
@@ -40,15 +40,35 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
       return { valid: false, error: 'Missing or invalid issues array' }
     }
 
-    // Validate each issue
-    for (const issue of data.issues) {
+    // Validate each issue individually but preserve valid ones
+    const validIssues: any[] = []
+    const invalidIssues: string[] = []
+
+    for (let i = 0; i < data.issues.length; i++) {
+      const issue = data.issues[i]
       const issueError = validateReviewIssue(issue)
+      
       if (issueError) {
-        return { valid: false, error: `Invalid issue: ${issueError}` }
+        invalidIssues.push(`Issue ${i + 1}: ${issueError}`)
+        console.log(`❌ ISSUE ${i + 1} INVALID: ${issueError}`)
+      } else {
+        validIssues.push(issue)
+        console.log(`✅ ISSUE ${i + 1} VALID`)
       }
     }
 
-    return { valid: true, parsed: data as ReviewResponse }
+    if (validIssues.length === 0 && invalidIssues.length > 0) {
+      return { valid: false, error: `All issues invalid: ${invalidIssues.join('; ')}` }
+    }
+
+    // Return partial success if we have some valid issues
+    const parsed = { issues: validIssues }
+    if (invalidIssues.length > 0) {
+      console.log(`⚠️ PRESERVED ${validIssues.length} VALID ISSUES, DISCARDED ${invalidIssues.length} INVALID`)
+      return { valid: true, parsed, error: `Some issues invalid: ${invalidIssues.join('; ')}` }
+    }
+
+    return { valid: true, parsed }
   } catch (e) {
     return { valid: false, error: `Validation error: ${e}` }
   }
@@ -143,25 +163,49 @@ function validateReviewIssue(issue: any): string | null {
 }
 
 /**
- * Parse JSON from LLM response
- * NO REGEX PARSING - only extract from markdown code blocks if present
+ * Extract first JSON object from response - structural extraction only
+ */
+export function extractFirstJSONObject(raw: string): string | null {
+  const firstBrace = raw.indexOf('{')
+  const lastBrace = raw.lastIndexOf('}')
+  
+  if (firstBrace === -1 || lastBrace === -1 || firstBrace > lastBrace) {
+    return null
+  }
+  
+  return raw.substring(firstBrace, lastBrace + 1)
+}
+
+/**
+ * Parse JSON from LLM response with robust cleaning
  */
 export function parseLLMResponse(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
-  // LOG RAW LLM RESPONSE FOR DEBUGGING
-  console.log('🔍 RAW LLM RESPONSE:', raw)
+  // DETAILED OBSERVABILITY LOGGING
+  console.log('🔍 RAW RESPONSE LENGTH:', raw.length)
+  console.log('🔍 RAW RESPONSE:', raw.substring(0, 500) + (raw.length > 500 ? '...' : ''))
   
-  // Strip markdown fences properly
+  // SAFE MARKDOWN FENCE REMOVAL
   let jsonStr = raw
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/```$/, '')
+    .replace(/^```json\s*/i, '')    // Remove opening ```json
+    .replace(/^```\s*/i, '')         // Remove opening ```
+    .replace(/```$/, '')              // Remove closing ```
     .trim()
   
-  console.log('🔍 EXTRACTED JSON STRING:', jsonStr)
+  // FALLBACK: Extract first JSON object if fences failed
+  if (!jsonStr.startsWith('{')) {
+    const extracted = extractFirstJSONObject(raw)
+    if (extracted) {
+      jsonStr = extracted
+      console.log('🔍 USED FALLBACK EXTRACTION')
+    }
+  }
+  
+  console.log('🔍 EXTRACTED JSON LENGTH:', jsonStr.length)
+  console.log('🔍 EXTRACTED JSON:', jsonStr.substring(0, 300) + (jsonStr.length > 300 ? '...' : ''))
 
   try {
     const parsed = JSON.parse(jsonStr)
-    console.log('🔍 PARSED JSON OBJECT:', JSON.stringify(parsed, null, 2))
+    console.log('🔍 PARSED SUCCESSFULLY')
     
     const validation = validateReviewResponse(parsed)
     
@@ -172,9 +216,10 @@ export function parseLLMResponse(raw: string): { success: boolean; data?: Review
       console.log('❌ SCHEMA VALIDATION FAILED:', validation.error)
       return { success: false, error: validation.error }
     }
-  } catch (e) {
-    console.log('❌ JSON PARSE ERROR:', e)
-    return { success: false, error: `JSON parse error: ${e}` }
+  } catch (e: any) {
+    console.log('❌ JSON PARSE ERROR:', e.message)
+    console.log('❌ ERROR TYPE:', e.constructor.name)
+    return { success: false, error: `JSON parse error: ${e.message}` }
   }
 }
 
