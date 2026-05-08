@@ -1349,52 +1349,6 @@ ${hunks.oldHunk}
 
           const reviews = parseReview(response, batch, options.debug)
 
-          // FALLBACK: If parsing returned empty but response isn't LGTM, submit raw comment
-          if (reviews.length === 0 && response.trim().length > 0) {
-            const normalizedResponse = response.trim().toLowerCase()
-            const isLGTM =
-              normalizedResponse === 'lgtm' ||
-              normalizedResponse.includes('lgtm!') ||
-              normalizedResponse.includes('no issues') ||
-              normalizedResponse.includes('looks good')
-
-            if (!isLGTM) {
-              warning(
-                `Parser returned no reviews for ${filename}, submitting raw response as general comment`
-              )
-              recordParserMetric('rawFallback', 'low')
-
-              // Format raw response for clean UX (truncate, filter empty lines)
-              const formattedResponse = formatRawResponse(response, 10)
-              info(
-                `RAW FALLBACK RESPONSE: ${formattedResponse.substring(
-                  0,
-                  200
-                )}...`
-              )
-
-              // Submit as general file-level comment
-              try {
-                if (context.payload.pull_request) {
-                  // Use first patch line as anchor point
-                  const [firstPatchStart, firstPatchEnd] = batch[0] || [1, 1]
-                  await commenter.bufferReviewComment(
-                    filename,
-                    firstPatchStart,
-                    firstPatchEnd,
-                    `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`,
-                    undefined,
-                    undefined,
-                    undefined
-                  )
-                  reviewCount += 1
-                }
-              } catch (e: any) {
-                warning(`Failed to submit raw comment: ${e as string}`)
-              }
-            }
-          }
-
           for (const review of reviews) {
             // CI Feedback Loop: If remedy is provided, try to lint it
             // --- AGENTIC REMEDY LOOP (Self-Correction) ---
