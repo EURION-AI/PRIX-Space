@@ -84,6 +84,111 @@ function normalizeEnum(value: string, validValues: string[]): string {
 }
 
 /**
+ * Generate meaningful impact based on severity and type
+ */
+function generateImpactFromSeverity(severity: string, type: string): string {
+  const criticalImpacts: Record<string, string> = {
+    'bug': 'Application will crash or fail to run',
+    'security': 'Security vulnerability could be exploited',
+    'syntax': 'Code cannot be parsed or executed',
+    'null-safety': 'Runtime error guaranteed',
+    'mutation': 'Unexpected state corruption',
+    'performance': 'Severe performance degradation',
+    'async': 'Race conditions or deadlocks'
+  }
+  
+  const majorImpacts: Record<string, string> = {
+    'bug': 'Significant functional error',
+    'security': 'Potential security risk',
+    'syntax': 'Code may fail in edge cases',
+    'null-safety': 'Likely runtime error',
+    'mutation': 'Data integrity risk',
+    'performance': 'Performance impact',
+    'async': 'Concurrency issues'
+  }
+  
+  const minorImpacts: Record<string, string> = {
+    'bug': 'Minor functional issue',
+    'security': 'Minor security concern',
+    'syntax': 'Style or maintainability issue',
+    'null-safety': 'Potential edge case failure',
+    'mutation': 'State management issue',
+    'performance': 'Minor performance impact',
+    'async': 'Async code quality'
+  }
+  
+  const infoImpacts: Record<string, string> = {
+    'bug': 'Code improvement opportunity',
+    'security': 'Security best practice',
+    'syntax': 'Code style suggestion',
+    'null-safety': 'Code clarity improvement',
+    'mutation': 'Architecture suggestion',
+    'performance': 'Performance optimization',
+    'async': 'Async pattern suggestion'
+  }
+  
+  const impacts = {
+    'critical': criticalImpacts,
+    'major': majorImpacts,
+    'minor': minorImpacts,
+    'info': infoImpacts
+  }
+  
+  return impacts[severity]?.[type] || `${severity} ${type} issue detected`
+}
+
+/**
+ * Generate risk level based on severity
+ */
+function generateRiskLevelFromSeverity(severity: string): string {
+  const riskLevels: Record<string, string> = {
+    'critical': 'Critical',
+    'major': 'High', 
+    'minor': 'Medium',
+    'info': 'Low'
+  }
+  return riskLevels[severity] || 'Medium'
+}
+
+/**
+ * Generate fix recommendation based on issue
+ */
+function generateFixRecommendation(issue: any): string {
+  const recommendations: Record<string, string> = {
+    'bug': 'Fix the bug by addressing the root cause and adding proper error handling',
+    'security': 'Address the security vulnerability by implementing proper validation and sanitization',
+    'performance': 'Optimize the code for better performance and resource usage',
+    'mutation': 'Avoid direct mutation by creating immutable copies or using proper state management',
+    'syntax': 'Fix syntax errors and follow language conventions',
+    'null-safety': 'Add proper null checks and validation before using potentially null values',
+    'async': 'Fix async issues by properly handling promises, callbacks, or async/await patterns',
+    'memory': 'Fix memory leaks by properly managing resources and cleanup',
+    'best-practice': 'Improve code quality by following established best practices and patterns'
+  }
+  
+  return recommendations[issue.type] || 'Review and fix the identified issue'
+}
+
+/**
+ * Generate fix prompt based on issue
+ */
+function generateFixPrompt(issue: any): string {
+  const prompts: Record<string, string> = {
+    'bug': `Debug and fix the ${issue.severity} bug in ${issue.file}. Ensure proper error handling and edge case coverage.`,
+    'security': `Address the security vulnerability in ${issue.file}. Implement proper input validation and secure coding practices.`,
+    'performance': `Optimize the performance issue in ${issue.file}. Profile the code and identify bottlenecks.`,
+    'mutation': `Fix the unsafe mutation in ${issue.file}. Use immutable patterns or proper state management.`,
+    'syntax': `Correct the syntax error in ${issue.file}. Follow proper language syntax and conventions.`,
+    'null-safety': `Add null safety checks in ${issue.file}. Validate inputs and handle edge cases properly.`,
+    'async': `Fix the async issue in ${issue.file}. Ensure proper promise handling and async patterns.`,
+    'memory': `Fix the memory issue in ${issue.file}. Implement proper resource management and cleanup.`,
+    'best-practice': `Improve the code quality in ${issue.file}. Refactor following established patterns and conventions.`
+  }
+  
+  return prompts[issue.type] || `Please fix the ${issue.severity} ${issue.type} issue in ${issue.file}.`
+}
+
+/**
  * Validate individual ReviewIssue
  */
 function validateReviewIssue(issue: any): string | null {
@@ -247,7 +352,7 @@ export function safeParse(raw: string, filename?: string): ReviewResponse | null
       return null
     }
     
-    // Enhance issues with missing required fields
+    // Enhance issues with missing required fields - be strict about quality
     const enhancedIssues = parsed.issues.map((issue: any) => {
       // Extract line numbers from location if available
       let startLine = 1
@@ -273,24 +378,34 @@ export function safeParse(raw: string, filename?: string): ReviewResponse | null
         }
       }
       
+      // Validate that LLM provided meaningful content
+      const description = issue.description || issue.message || ''
+      const hasValidDescription = description.length > 10 && !description.toLowerCase().includes('no technical details')
+      
+      // If LLM provided garbage content, reject this issue
+      if (!hasValidDescription) {
+        console.log('❌ REJECTING ISSUE: Insufficient description quality')
+        return null
+      }
+      
       return {
         file: filename || 'unknown',
         startLine,
         endLine,
         severity: issue.severity || 'info',
         type: issue.type || 'best-practice',
-        title: issue.description || issue.message || 'Code Issue',
-        summary: issue.description || issue.message || 'Potential issue detected in code',
-        technicalDetails: issue.description || issue.message || 'No technical details available',
-        impact: 'Unknown impact',
-        riskLevel: issue.severity === 'critical' ? 'High' : issue.severity === 'major' ? 'Medium' : 'Low',
-        fixRecommendation: 'Review and fix the identified issue',
-        fixPrompt: `Please fix the following issue: ${issue.description || issue.message}`,
-        confidence: 0.7,
-        certainty: 'likely' as const,
+        title: description.length > 50 ? description.substring(0, 47) + '...' : description,
+        summary: description,
+        technicalDetails: description,
+        impact: issue.impact && issue.impact !== 'Unknown impact' ? issue.impact : generateImpactFromSeverity(issue.severity, issue.type),
+        riskLevel: issue.riskLevel && issue.riskLevel !== 'Unknown impact' ? issue.riskLevel : generateRiskLevelFromSeverity(issue.severity),
+        fixRecommendation: issue.fixRecommendation && issue.fixRecommendation !== 'Review and fix the identified issue' ? issue.fixRecommendation : generateFixRecommendation(issue),
+        fixPrompt: issue.fixPrompt && !issue.fixPrompt.includes('Please fix the following issue:') ? issue.fixPrompt : generateFixPrompt(issue),
+        confidence: issue.confidence || 0.7,
+        certainty: issue.certainty || 'likely' as const,
         ...issue // Preserve any additional fields from LLM
       }
-    })
+    }).filter(Boolean) // Remove null issues
     
     // Log each issue validation
     const validIssues: any[] = []
