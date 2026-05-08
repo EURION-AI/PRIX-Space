@@ -64,6 +64,7 @@ ${issue.fixPrompt}
 ---
 
 **Confidence:** ${confidencePercent}%  
+**Certainty:** ${issue.certainty}  
 **Risk Level:** ${issue.riskLevel}
 
 ---

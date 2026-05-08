@@ -86,6 +86,7 @@ ${issue.fixPrompt}
 ---
 
 **Confidence:** ${Math.round(issue.confidence * 100)}%  
+**Certainty:** ${issue.certainty}  
 **Risk Level:** ${issue.riskLevel}
 
 ${PRIX_FOOTER}

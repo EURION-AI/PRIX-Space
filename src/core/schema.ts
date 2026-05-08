@@ -20,6 +20,7 @@ export interface ReviewIssue {
   fixRecommendation: string
   fixPrompt: string
   confidence: number
+  certainty: 'confirmed' | 'likely' | 'possible_risk' | 'speculative'
 }
 
 export interface ReviewResponse {
@@ -54,11 +55,32 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
 }
 
 /**
+ * Normalize enum values to handle case sensitivity
+ */
+function normalizeEnum(value: string, validValues: string[]): string {
+  if (typeof value !== 'string') return value
+  const normalized = value.toLowerCase().trim()
+  return validValues.includes(normalized) ? normalized : value
+}
+
+/**
  * Validate individual ReviewIssue
  */
 function validateReviewIssue(issue: any): string | null {
   const validSeverities = ['critical', 'major', 'minor', 'info']
   const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice']
+  const validCertainties = ['confirmed', 'likely', 'possible_risk', 'speculative']
+
+  // Normalize enum values first
+  if (issue.severity) {
+    issue.severity = normalizeEnum(issue.severity, validSeverities)
+  }
+  if (issue.type) {
+    issue.type = normalizeEnum(issue.type, validTypes)
+  }
+  if (issue.certainty) {
+    issue.certainty = normalizeEnum(issue.certainty, validCertainties)
+  }
 
   // Required fields
   if (typeof issue.file !== 'string' || issue.file.trim().length === 0) {
@@ -79,6 +101,10 @@ function validateReviewIssue(issue: any): string | null {
 
   if (!validTypes.includes(issue.type)) {
     return `Invalid type: ${issue.type}`
+  }
+
+  if (!validCertainties.includes(issue.certainty)) {
+    return `Invalid certainty: ${issue.certainty}`
   }
 
   if (typeof issue.title !== 'string' || issue.title.trim().length === 0) {
@@ -121,21 +147,80 @@ function validateReviewIssue(issue: any): string | null {
  * NO REGEX PARSING - only extract from markdown code blocks if present
  */
 export function parseLLMResponse(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
+  // LOG RAW LLM RESPONSE FOR DEBUGGING
+  console.log('🔍 RAW LLM RESPONSE:', raw)
+  
   // Try to extract JSON from markdown code blocks
   const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
   const jsonStr = jsonMatch ? jsonMatch[1].trim() : raw.trim()
+  
+  console.log('🔍 EXTRACTED JSON STRING:', jsonStr)
 
   try {
     const parsed = JSON.parse(jsonStr)
+    console.log('🔍 PARSED JSON OBJECT:', JSON.stringify(parsed, null, 2))
+    
     const validation = validateReviewResponse(parsed)
     
     if (validation.valid && validation.parsed) {
+      console.log('✅ SCHEMA VALIDATION PASSED')
       return { success: true, data: validation.parsed }
     } else {
+      console.log('❌ SCHEMA VALIDATION FAILED:', validation.error)
       return { success: false, error: validation.error }
     }
   } catch (e) {
+    console.log('❌ JSON PARSE ERROR:', e)
     return { success: false, error: `JSON parse error: ${e}` }
+  }
+}
+
+/**
+ * Safe Parse for debugging - logs issues but doesn't reject
+ */
+export function safeParse(raw: string): ReviewResponse | null {
+  console.log('🔍 SAFE PARSING RESPONSE...')
+  
+  // Try to extract JSON from markdown code blocks
+  const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
+  const jsonStr = jsonMatch ? jsonMatch[1].trim() : raw.trim()
+  
+  console.log('🔍 EXTRACTED JSON STRING:', jsonStr)
+
+  try {
+    const parsed = JSON.parse(jsonStr)
+    console.log('🔍 PARSED JSON OBJECT:', JSON.stringify(parsed, null, 2))
+    
+    if (!parsed || !Array.isArray(parsed.issues)) {
+      console.log('❌ MISSING ISSUES ARRAY')
+      return null
+    }
+    
+    // Log each issue validation
+    const validIssues: any[] = []
+    for (let i = 0; i < parsed.issues.length; i++) {
+      const issue = parsed.issues[i]
+      console.log(`🔍 VALIDATING ISSUE ${i + 1}:`, JSON.stringify(issue, null, 2))
+      
+      const issueError = validateReviewIssue(issue)
+      if (issueError) {
+        console.log(`❌ ISSUE ${i + 1} FAILED: ${issueError}`)
+      } else {
+        console.log(`✅ ISSUE ${i + 1} VALID`)
+        validIssues.push(issue)
+      }
+    }
+    
+    if (validIssues.length > 0) {
+      console.log(`✅ RETURNING ${validIssues.length} VALID ISSUES`)
+      return { issues: validIssues }
+    } else {
+      console.log('❌ NO VALID ISSUES FOUND')
+      return null
+    }
+  } catch (e) {
+    console.log('❌ JSON PARSE ERROR:', e)
+    return null
   }
 }
 
@@ -152,22 +237,25 @@ export function parseLLMResponse(raw: string): { success: boolean; data?: Review
 export async function parseOrRetry(
   getResponse: () => Promise<string>
 ): Promise<ReviewResponse | null> {
-  // First attempt
+  // First attempt - try safe parse for debugging
   const raw1 = await getResponse()
-  const result1 = parseLLMResponse(raw1)
+  console.log('🔄 FIRST ATTEMPT - USING SAFE PARSE')
+  const result1 = safeParse(raw1)
   
-  if (result1.success && result1.data) {
-    return result1.data
+  if (result1) {
+    return result1
   }
 
   // Second attempt (retry once)
+  console.log('🔄 SECOND ATTEMPT - USING SAFE PARSE')
   const raw2 = await getResponse()
-  const result2 = parseLLMResponse(raw2)
+  const result2 = safeParse(raw2)
   
-  if (result2.success && result2.data) {
-    return result2.data
+  if (result2) {
+    return result2
   }
 
   // Both attempts failed - skip file
+  console.log('❌ BOTH ATTEMPTS FAILED - SKIPPING FILE')
   return null
 }

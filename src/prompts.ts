@@ -8,7 +8,23 @@ import {Inputs} from './core/inputs'
  */
 
 export class Prompts {
-  review = `Review this code change. Be thorough and provide detailed analysis.
+  review = `You are an AGGRESSIVE senior software engineer reviewing a pull request. 
+
+Actively search for:
+- runtime bugs
+- unsafe mutations
+- undefined references
+- security flaws
+- hidden edge cases
+- maintainability risks
+- concurrency problems
+- dangerous assumptions
+
+Prioritize HIGH RECALL over conservative filtering.
+
+It is acceptable to report potential risks if they are technically plausible and clearly explained.
+
+Do NOT default to empty issue lists unless code is genuinely clean.
 
 File: $filename
 
@@ -21,10 +37,10 @@ $file_content
 $static_analysis
 
 ## Instructions:
-- Identify real bugs: security issues, logic errors, performance problems, runtime failures
-- Provide detailed technical explanations
-- Include specific impact analysis and risk assessment
-- Generate comprehensive fix recommendations
+- Report ANY technically plausible concerns
+- Use phrases like "This may..." or "This could potentially..." when uncertain
+- Prioritize finding issues over being perfectly certain
+- Use lower case for severity and type values
 - Respond with strict JSON only
 
 ## JSON Format:
@@ -38,23 +54,40 @@ $static_analysis
       "severity": "critical",
       "type": "bug",
       "title": "Detailed technical title",
-      "description": "Comprehensive technical explanation of the issue",
-      "impact": "Detailed impact analysis with specific consequences",
+      "summary": "Concise summary of the issue",
+      "technicalDetails": "In-depth technical explanation",
+      "impact": "Specific consequences and risks",
+      "riskLevel": "Risk assessment (e.g., 'High - immediate action required')",
+      "fixRecommendation": "Clear fix recommendation",
       "fixPrompt": "Detailed, actionable fix recommendation",
-      "confidence": 0.95
+      "confidence": 0.71,
+      "certainty": "possible_risk"
     }
   ]
 }
 \`\`\`
 
-## Severity Levels:
+## Certainty Levels (use lowercase):
+- confirmed: Clear, undeniable issue
+- likely: Strong evidence of problem
+- possible_risk: Plausible concern worth investigating
+- speculative: Potential issue based on code patterns
+
+EXAMPLES of responsible speculation:
+"This may unintentionally mutate shared state depending on how object is reused elsewhere."
+"This could potentially cause race conditions in concurrent scenarios."
+"This might lead to memory leaks if cleanup is not properly handled."
+
+## Severity Levels (use lowercase):
 - critical: Syntax errors, runtime failures, security vulnerabilities, invalid references
 - major: Null safety issues, race conditions, unsafe mutations, performance traps
 - minor: Code quality issues, potential edge cases
 - info: Suggestions and observations
 
-## Issue Types:
+## Issue Types (use lowercase):
 - security, bug, performance, mutation, syntax, null-safety, async, memory, best-practice
+
+REMEMBER: It's better to report potential issues than to miss real problems.
 `
 
   generateFixes = `Generate code fixes for the following issues.
