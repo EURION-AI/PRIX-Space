@@ -79,7 +79,7 @@ async function reviewFiles(
       continue
     }
 
-    const issues = await reviewFile(provider, file)
+    const issues = await reviewFile(provider, file, prompts)
     allIssues.push(...issues)
   }
 
@@ -89,7 +89,7 @@ async function reviewFiles(
 /**
  * Review a single file
  */
-async function reviewFile(provider: LLMProvider, file: PRFile): Promise<ReviewIssue[]> {
+async function reviewFile(provider: LLMProvider, file: PRFile, prompts: Prompts): Promise<ReviewIssue[]> {
   try {
     // Work with diff and file content directly - no cloning needed
     const inputs = new Inputs(
@@ -148,8 +148,8 @@ export async function runReview(context: ReviewContext): Promise<void> {
 
     // Filter and batch files
     const filteredFiles = prFiles.data
-      .filter(file => file.status !== 'removed')
-      .map(file => ({
+      .filter((file: any) => file.status !== 'removed')
+      .map((file: any) => ({
         filename: file.filename,
         patch: file.patch,
         sha: file.sha,
