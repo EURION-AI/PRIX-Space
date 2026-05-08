@@ -1,9 +1,8 @@
 /**
- * DETERMINISTIC UI RENDERER
+ * PREMIUM AI REVIEW RENDERER
  *
- * Maps JSON fields to GitHub markdown.
- * No text mutation. No heuristic generation. No rewriting.
- * The LLM generates the content; the renderer displays it cleanly.
+ * Creates rich, hierarchical GitHub comments with AI personality.
+ * Enhanced structure with visual hierarchy and expert insights.
  */
 
 import {ReviewIssue} from './schema'
@@ -43,31 +42,31 @@ export function renderReviewComment(issue: ReviewIssue): string {
 ${severityEmoji} **${severityLabel} ${typeLabel}**
 ${issue.title}
 
-## Summary
+## 🧠 Analysis
 ${issue.summary}
 
-## Technical Details
+## 🔧 Technical Details
 ${issue.technicalDetails}
 
-## Why This Matters
+## ⚡ Why This Matters
 ${issue.impact}
 
-## Recommended Fix
+## 🛠 Recommended Fix
 ${issue.fixRecommendation}
 
-## AI Fix Prompt
+## 🤖 AI Assistant
 \`\`\`${getFileLanguage(issue.file)}
 ${issue.fixPrompt}
-\`\`\`
+\`\`
 
 ---
 **Confidence:** ${confidencePercent}%  
 **Certainty:** ${issue.certainty}  
 **Risk Level:** ${issue.riskLevel}
 
-🤖 Reviewed by **PRIX AI**  
+🤖 **Reviewed by PRIX AI**  
 🚀 https://prixai.xyz
-\`\`\``
+\`\`\`
 
   return markdown
 }
@@ -107,7 +106,7 @@ export function renderSummary(issues: ReviewIssue[]): string {
 
   let summary = `🤖 **PRIX AI Review**
 
-## � Review Summary
+## 📊 Review Summary
 
 Found **${issues.length}** issue(s):
 
@@ -122,7 +121,7 @@ ${filesAffected.map(file => `- ${file}`).join('\n')}
 ## 🧠 Key Findings
 ${keyFindings.map(finding => `- ${finding}`).join('\n')}
 
-## � Master AI Fix Prompt
+## 🛠 Master AI Fix Prompt
 
 \`\`\`txt
 Review and fix all issues identified in this PR.
@@ -138,8 +137,7 @@ Files requiring attention:
 ${filesAffected.map(file => `- ${file}`).join('\n')}
 
 Key issues:
-${issues.slice(0, 5).map(issue => `- ${issue.severity} ${issue.type}: ${issue.title}`).join('\n')}
-${issues.length > 5 ? `- ... and ${issues.length - 5} more` : ''}
+${issues.slice(0, 5).map(issue => `- ${issue.severity} ${issue.type}: ${issue.title}`).join('\n')}${issues.length > 5 ? `\n- ... and ${issues.length - 5} more` : ''}
 
 💡 Reviewed by PRIX AI
 🚀 https://prixai.xyz
