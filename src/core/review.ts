@@ -7,7 +7,6 @@
 
 import {LLMProvider} from '../providers/base'
 import {GroqProvider} from '../providers/groq'
-import {OpenAIProvider} from '../providers/openai'
 import {ReviewIssue, parseOrRetry} from './schema'
 import {renderReviewComment, renderSummary} from './renderer'
 import {Inputs} from './inputs'
