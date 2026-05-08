@@ -33,17 +33,4 @@ export function setupWebhook(app: Probot): void {
     // Run review
     await runReview(context)
   })
-
-  app.on('pull_request_target', async (context) => {
-    // Same logic for pull_request_target
-    if (context.payload.action === 'closed') {
-      return
-    }
-
-    if (context.payload.pull_request?.draft) {
-      return
-    }
-
-    await runReview(context)
-  })
 }

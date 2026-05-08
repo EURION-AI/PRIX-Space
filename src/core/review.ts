@@ -120,16 +120,15 @@ export async function runReview(context: any): Promise<void> {
 
   try {
     // Initialize provider
-    const aiOptions: AIOptions = {
-      model: process.env.MODEL || 'llama-3.3-70b-versatile',
-      temperature: 0.3
-    }
+    const aiOptions = new AIOptions(
+      process.env.MODEL || 'llama-3.3-70b-versatile',
+      null,
+      0.3
+    )
     
     const systemMessage = process.env.SYSTEM_MESSAGE || 'You are an expert code reviewer.'
     
-    const provider = process.env.OPENAI_API_KEY
-      ? new OpenAIProvider(aiOptions, systemMessage)
-      : new GroqProvider(aiOptions, systemMessage)
+    const provider = new GroqProvider(aiOptions, systemMessage)
 
     const prompts = new Prompts()
 

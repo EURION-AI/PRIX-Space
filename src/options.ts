@@ -1,6 +1,25 @@
 const info = console.log
 import {minimatch} from 'minimatch'
-import {TokenLimits} from './limits'
+
+export interface TokenLimits {
+  maxInput: number
+  maxOutput: number
+  string(): string
+}
+
+class SimpleTokenLimits implements TokenLimits {
+  maxInput: number
+  maxOutput: number
+
+  constructor(model: string) {
+    this.maxInput = 16000
+    this.maxOutput = 4000
+  }
+
+  string(): string {
+    return `${this.maxInput}/${this.maxOutput}`
+  }
+}
 
 export class Options {
   debug: boolean
@@ -23,7 +42,7 @@ export class Options {
   apiBaseUrl: string
   language: string
   createRemedyPR: boolean
-  enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
+  enableAutoPR: boolean
 
   static readonly HEAVY_MODELS = [
     'openai/gpt-oss-120b',
@@ -88,11 +107,10 @@ export class Options {
     this.createRemedyPR = createRemedyPR
     this.enableAutoPR = enableAutoPR
 
-    this.lightTokenLimits = new TokenLimits(this.lightModel)
-    this.heavyTokenLimits = new TokenLimits(this.heavyModel)
+    this.lightTokenLimits = new SimpleTokenLimits(this.lightModel)
+    this.heavyTokenLimits = new SimpleTokenLimits(this.heavyModel)
   }
 
-  // print all options using core.info
   print(): void {
     info(`debug: ${this.debug}`)
     info(`disable_review: ${this.disableReview}`)
@@ -125,7 +143,7 @@ export class Options {
 }
 
 export class PathFilter {
-  private readonly rules: Array<[string /* rule */, boolean /* exclude */]>
+  private readonly rules: Array<[string, boolean]>
 
   constructor(rules: string[] | null = null) {
     this.rules = []
@@ -172,13 +190,15 @@ export class PathFilter {
 export class AIOptions {
   model: string
   tokenLimits: TokenLimits
+  temperature?: number
 
-  constructor(model = 'groq/compound', tokenLimits: TokenLimits | null = null) {
+  constructor(model = 'groq/compound', tokenLimits: TokenLimits | null = null, temperature?: number) {
     this.model = model
+    this.temperature = temperature
     if (tokenLimits != null) {
       this.tokenLimits = tokenLimits
     } else {
-      this.tokenLimits = new TokenLimits(model)
+      this.tokenLimits = new SimpleTokenLimits(model)
     }
   }
 }

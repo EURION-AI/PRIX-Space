@@ -33,3 +33,22 @@ export const getSafeOctokit = (): any => {
 export const getSafeRepo = () => {
   return als.getStore()?.repo
 }
+
+// Legacy exports for compatibility
+export const octokit: any = new Proxy({} as any, {
+  get(target, prop) {
+    return als.getStore()?.octokit?.[prop]
+  }
+})
+
+export const repo: any = new Proxy({} as any, {
+  get(target, prop) {
+    return als.getStore()?.repo?.[prop]
+  }
+})
+
+export const context: any = new Proxy({} as any, {
+  get(target, prop) {
+    return als.getStore()?.probotContext?.[prop]
+  }
+})
