@@ -5,28 +5,29 @@
  * Rendering only - no text mutation.
  */
 
-import {octokit} from '../octokit'
-import {repo, context} from '../context'
 import {ReviewIssue} from '../core/schema'
 
 export const COMMENT_TAG = '<!-- This is an auto-generated comment by PRIX AI -->'
 export const COMMENT_GREETING = '## 🤖 PRIX AI Review'
 export const PRIX_FOOTER = `---
-
 💡 Reviewed by **PRIX AI**  
-🚀 https://prixai.xyz`
+🚀 https://prixai.xyz
+`
+
+export interface CommentContext {
+  owner: string
+  repo: string
+  pullNumber: number
+  octokit: any
+}
 
 export async function createReviewComment(
+  context: CommentContext,
   issue: ReviewIssue,
   filename: string,
   startLine: number,
-  endLine: number
+  endLine: number,
 ): Promise<void> {
-  const prNumber = context.payload.pull_request?.number
-  if (!prNumber) {
-    throw new Error('PR number not found in context')
-  }
-
   const body = `${COMMENT_GREETING}
 
 ${issue.description}
@@ -46,24 +47,22 @@ ${PRIX_FOOTER}
 
 ${COMMENT_TAG}`
 
-  await octokit.pulls.createReviewComment({
-    owner: repo.owner,
-    repo: repo.repo,
-    pull_number: prNumber,
+  await context.octokit.pulls.createReviewComment({
+    owner: context.owner,
+    repo: context.repo,
+    pull_number: context.pullNumber,
     body,
-    commit_id: context.payload.pull_request?.head.sha || '',
+    commit_id: '', // Will be set by caller
     path: filename,
     start_line: startLine,
     end_line: endLine
   })
 }
 
-export async function createSummaryComment(issues: ReviewIssue[]): Promise<void> {
-  const prNumber = context.payload.pull_request?.number
-  if (!prNumber) {
-    throw new Error('PR number not found in context')
-  }
-
+export async function createSummaryComment(
+  context: CommentContext,
+  issues: ReviewIssue[],
+): Promise<void> {
   const severityCounts = {
     critical: issues.filter(i => i.severity === 'critical').length,
     major: issues.filter(i => i.severity === 'major').length,
@@ -93,10 +92,10 @@ Found **${issues.length}** issue(s):
 
   summary += `\n${PRIX_FOOTER}\n\n${COMMENT_TAG}`
 
-  await octokit.issues.createComment({
-    owner: repo.owner,
-    repo: repo.repo,
-    issue_number: prNumber,
+  await context.octokit.issues.createComment({
+    owner: context.owner,
+    repo: context.repo,
+    issue_number: context.pullNumber,
     body: summary
   })
 }

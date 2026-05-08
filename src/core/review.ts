@@ -181,17 +181,11 @@ export async function runReview(context: ReviewContext): Promise<void> {
 
     // Post comments
     if (allIssues.length > 0) {
-      // Post individual review comments
-      for (const issue of allIssues) {
-        try {
-          await createReviewComment(
-            issue,
-            issue.file,
-            issue.startLine,
-            issue.endLine
-          )
-        } catch (error) {
-          warning(`Failed to post comment for ${issue.file}:${issue.startLine}: ${error}`)
+      const commentContext = {
+        owner: context.owner,
+        repo: context.repo,
+        pullNumber: context.pullNumber,
+        octokit: context.octokit
         }
       }
 
@@ -208,4 +202,5 @@ export async function runReview(context: ReviewContext): Promise<void> {
     warning(`Review failed: ${error}`)
     throw error
   }
+}
 }
