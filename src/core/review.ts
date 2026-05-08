@@ -186,7 +186,6 @@ export async function runReview(context: ReviewContext): Promise<void> {
         repo: context.repo,
         pullNumber: context.pullNumber,
         octokit: context.octokit
-        }
       }
 
       // Post summary
@@ -202,5 +201,4 @@ export async function runReview(context: ReviewContext): Promise<void> {
     warning(`Review failed: ${error}`)
     throw error
   }
-}
 }
