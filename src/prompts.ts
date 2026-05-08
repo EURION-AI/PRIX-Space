@@ -103,7 +103,7 @@ $file_content
     }
   ]
 }
-\`\`\`
+\`\`\``
 
   renderReviewFileDiff(inputs: Inputs): string {
     return inputs.render(this.review)
@@ -112,4 +112,5 @@ $file_content
   renderGenerateFixes(inputs: Inputs, issues: string): string {
     const ins = new Inputs(inputs.filename, inputs.fileContent, inputs.patches, inputs.staticAnalysis, issues)
     return ins.render(this.generateFixes)
+  }
 }
