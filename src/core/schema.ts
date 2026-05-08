@@ -145,7 +145,7 @@ function generateImpactFromSeverity(severity: string, type: string): string {
  * Generate risk level based on severity
  */
 function generateRiskLevelFromSeverity(severity: string): string {
-  const riskLevels = {
+  const riskLevels: Record<string, string> = {
     'critical': 'Critical',
     'major': 'High', 
     'minor': 'Medium',
