@@ -318,40 +318,62 @@ ${tag}`
       return
     }
 
-    // Parse "[LEVEL] | [TYPE] - description" format
-    const levelTypeRegex = /^(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/s
-    const match = message.match(levelTypeRegex)
+    // PART 0: Robust Parsing of Level/Type
+    // Strip common prefixes like confidence badges
+    const cleanMessage = message.replace(/^\*\*Confidence:.*?\*\* \| /i, '').trim()
+
+    // Regex that handles optional leading emoji/icons and matches [Part1] | [Part2]
+    // Handles spaces in types like 'Code issue' or 'Security issue'
+    const robustRegex = /^(?:[^a-zA-Z0-9\s]+)?\s*([^|]+?)\s*\|\s*([^|\n-]+?)(?:\s*-?\s*([\s\S]*))?$/i
+    const match = cleanMessage.match(robustRegex)
 
     let level = 'minor'
     let type = 'issue'
-    let description = message
+    let description = cleanMessage
     let severityEmoji = '⚠️'
     let severityLabel = 'Minor'
 
     if (match != null) {
-      level = match[1].toLowerCase()
-      type = match[2]
-      description = match[3].trim()
+      const p1 = match[1].toLowerCase()
+      const p2 = match[2].toLowerCase()
+      const validLevels = ['critical', 'major', 'minor', 'info']
 
-      // FIX: Force critical level for runtime-blocking issues
-      const descLower = description.toLowerCase()
-      if (/undefined|syntax error|runtime error|invalid token|import error|cannot find|nameerror|typeerror|referenceerror/i.test(descLower)) {
-        level = 'critical'
+      if (validLevels.includes(p1)) {
+        level = p1
+        type = match[2]
+      } else if (validLevels.includes(p2)) {
+        level = p2
+        type = match[1]
+      } else {
+        // Fallback: first is level, second is type
+        level = p1
+        type = match[2]
       }
+      description = (match[3] || '').trim() || cleanMessage
+    }
 
-      if (level === 'critical') {
-        severityEmoji = '🔴'
-        severityLabel = 'Critical Runtime Issue'
-      } else if (level === 'major') {
-        severityEmoji = '🟠'
-        severityLabel = 'Major'
-      } else if (level === 'minor') {
-        severityEmoji = '🟡'
-        severityLabel = 'Minor'
-      } else if (level === 'info') {
-        severityEmoji = '🔵'
-        severityLabel = 'Info'
-      }
+    // FIX: Force critical level for runtime-blocking issues
+    const descLower = description.toLowerCase()
+    if (
+      /undefined|syntax error|runtime error|invalid token|import error|cannot find|nameerror|typeerror|referenceerror/i.test(
+        descLower
+      )
+    ) {
+      level = 'critical'
+    }
+
+    if (level === 'critical') {
+      severityEmoji = '🔴'
+      severityLabel = 'Critical Runtime Issue'
+    } else if (level === 'major') {
+      severityEmoji = '🟠'
+      severityLabel = 'Major'
+    } else if (level === 'minor') {
+      severityEmoji = '🟡'
+      severityLabel = 'Minor'
+    } else if (level === 'info') {
+      severityEmoji = '🔵'
+      severityLabel = 'Info'
     }
 
     // Extract function name and variable names for context

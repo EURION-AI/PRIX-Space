@@ -93,7 +93,7 @@ These MUST be caught. Report even with small suspicion.
 - Ignore missing type validation unless the project already enforces strict typing
 
 Levels: Critical, Major, Minor, Info
-Types: Security, Bug, Performance
+Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory
 `
 
   // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT

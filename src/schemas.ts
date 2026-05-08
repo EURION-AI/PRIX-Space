@@ -141,15 +141,26 @@ function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewRespon
     const issues: ReviewIssue[] = []
     
     // Regex for legacy format: "[start-end]: LEVEL | TYPE - description"
-    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/i
-    
+    // Handles hyphens and potential swapping of Level/Type
+    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*([\w-]+)\s*\|\s*([\w-]+)\s*-?\s*(.+)$/i
+
     for (const line of lines) {
       const match = line.match(legacyRegex)
       if (match) {
-        const [, start, end, level, type, desc] = match
+        const [, start, end, p1, p2, desc] = match
+        const validLevels = ['critical', 'major', 'minor', 'info']
+
+        let level = p1.toLowerCase()
+        let type = p2.toLowerCase()
+
+        if (validLevels.includes(p2.toLowerCase()) && !validLevels.includes(p1.toLowerCase())) {
+          level = p2.toLowerCase()
+          type = p1.toLowerCase()
+        }
+
         issues.push({
-          severity: level.toLowerCase() as any,
-          type: type.toLowerCase() as any,
+          severity: level as any,
+          type: type as any,
           title: desc.trim(),
           description: desc.trim(),
           impact: 'Potential issue detected',
