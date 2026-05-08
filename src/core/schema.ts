@@ -134,7 +134,11 @@ function generateImpactFromSeverity(severity: string, type: string): string {
     'info': infoImpacts
   }
   
-  return impacts[severity]?.[type] || `${severity} ${type} issue detected`
+  const severityImpacts = impacts[severity] as Record<string, Record<string, string>>
+  const typeImpacts = severityImpacts?.[type] as Record<string, string>
+  if (!typeImpacts) return `${severity} ${type} issue detected`
+  const impact = typeImpacts || `${severity} ${type} issue detected`
+  return impact
 }
 
 /**
