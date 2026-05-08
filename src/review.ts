@@ -937,7 +937,18 @@ ${hunks.oldHunk}
   }
 
   // OPTIMIZATION: Simple status message - no summarization overhead
-  let statusMsg = `Reviewing ${filesAndChanges.length} files...`
+  let initialCommentId: number | null = null
+  try {
+    const initialComment = await octokit.issues.createComment({
+      owner: repo.owner,
+      repo: repo.repo,
+      issue_number: context.payload.pull_request.number,
+      body: `Reviewing ${filesAndChanges.length} files...`
+    })
+    initialCommentId = initialComment.data.id
+  } catch (e) {
+    warning(`Failed to post initial status comment: ${e}`)
+  }
 
   // Skip summarization pipeline entirely - go directly to review
   const skippedFiles: string[] = []
@@ -1012,14 +1023,38 @@ ${hunks.oldHunk}
           patches,
           options.debug
         )
+        // Enrichment pipeline for cached reviews
         for (const review of cachedReviews) {
           if (!review) continue
-          reviewCount++
+          
+          // Re-run LGTM check
           if (review.comment.includes('LGTM')) {
             lgtmCount++
             continue
           }
-          // Rest of processing is handled inline below - cache returns early
+
+          // Re-run line range validation
+          const isValidRange = validateLineRange(
+            review.startLine,
+            review.endLine,
+            patches.map(([s, e, p]) => [s, e, p] as [number, number, string])
+          )
+
+          if (!isValidRange) continue
+
+          // Buffer the cached review (Commenter handles dedupe and formatting)
+          await commenter.bufferReviewComment(
+            filename,
+            review.startLine,
+            review.endLine,
+            review.comment,
+            undefined, // remedy re-validation skipped for cache speed
+            review.remedy,
+            'partial',
+            undefined,
+            review.canonical
+          )
+          reviewCount++
         }
         return
       }
@@ -1434,6 +1469,13 @@ ${hunks.oldHunk}
             recordParserMetric('strictParse', semanticConfidence)
 
             // CONFIDENCE-BASED ACTION: Handle low confidence reviews
+            const CONFIDENCE_THRESHOLD = 0.6
+            const issueSeverity = review.canonical?.severity || 'minor'
+            if (llmConfidence < CONFIDENCE_THRESHOLD && issueSeverity !== 'critical') {
+              info(`Discarding low confidence (${llmConfidence}) non-critical review for ${filename}`)
+              continue
+            }
+
             if (isCommentOnly(semanticConfidence)) {
               info(
                 `Low confidence review for ${filename} - converting to collapsed suggestion`
@@ -1480,34 +1522,6 @@ ${hunks.oldHunk}
             // =============================================================================
 
             let enhancedComment = review.comment
-
-            // Add confidence badge
-            enhancedComment = `**Confidence: ${semanticConfidence.toUpperCase()}** | ${enhancedComment}`
-
-            // Add impact warning for high-severity issues
-            if (semanticConfidence === 'high' && hasReviewIndicators) {
-              const severityMatch = review.comment.match(
-                /\b(critical|severe|security|bug|error)\b/i
-              )
-              if (severityMatch) {
-                enhancedComment += `\n\n> ⚠️ **Impact Warning:** This ${severityMatch[0].toLowerCase()} may affect production stability or security. Prioritize fixing.`
-              }
-            }
-
-            // Add remedy status
-            if (hasRemedy) {
-              if ((review as any).remedyUnverified) {
-                enhancedComment += `\n\n> ⚠️ **Suggested fix requires manual review** (AST validation failed: ${
-                  (review as any).remedyError || 'Unknown error'
-                })`
-              } else if (astValid) {
-                enhancedComment += `\n\n> ✅ **Verified fix available** (${
-                  review.autoPREligible
-                    ? 'Eligible for auto-PR'
-                    : 'Apply manually'
-                })`
-              }
-            }
 
             // check for LGTM
             if (
@@ -1560,10 +1574,7 @@ ${hunks.oldHunk}
                   filename,
                   firstPatchStart,
                   firstPatchEnd,
-                  `**${enhancedComment.substring(
-                    0,
-                    100
-                  )}...**\n\n> _Note: Original line numbers were out of patch range. Review attached to nearest valid location._`,
+                  enhancedComment,
                   astValid,
                   remedy,
                   validationConfidence,
@@ -1619,11 +1630,11 @@ ${hunks.oldHunk}
 
     await Promise.all(reviewPromises)
 
-    // Fix 3: Generate master prompt BEFORE submission (buffer cleared after submit)
+    // SNAPSHOT: Capture buffer before submission clears it
+    const bufferSnapshot = [...commenter.getReviewCommentsBuffer()]
     const masterPrompt = commenter.generateMasterPrompt()
 
     // CRITICAL: Submit all buffered review comments to GitHub
-    // This was missing - comments were buffered but never sent!
     try {
       await commenter.submitReviewComments(context.payload.pull_request.number)
     } catch (e: any) {
@@ -1638,7 +1649,37 @@ ${hunks.oldHunk}
       }
     }
 
-    statusMsg += `
+    // GROUPED SEVERITY SECTIONS
+    const criticalIssues = bufferSnapshot.filter(i => i.structuredSeverity === 'critical')
+    const majorIssues = bufferSnapshot.filter(i => i.structuredSeverity === 'major')
+    const minorIssues = bufferSnapshot.filter(i => i.structuredSeverity === 'minor')
+
+    const buildIssueList = (issues: typeof bufferSnapshot) =>
+      issues.slice(0, 5).map(i => `- ${i.path} → ${i.structuredTitle}`).join('\n')
+
+    statusMsg = `## 🤖 PRIX AI Review
+
+${
+  bufferSnapshot.length > 0
+    ? `⚠️ ${bufferSnapshot.length} issue${bufferSnapshot.length === 1 ? '' : 's'} detected`
+    : '✅ No issues detected'
+}
+
+${
+  masterPrompt
+    ? `<details>
+<summary>🤖 Copy Fix Prompt</summary>
+
+${masterPrompt}
+
+</details>`
+    : ''
+}
+
+${criticalIssues.length > 0 ? `### 🔴 Critical Findings\n${buildIssueList(criticalIssues)}\n` : ''}
+${majorIssues.length > 0 ? `### 🟠 Major Risks\n${buildIssueList(majorIssues)}\n` : ''}
+${minorIssues.length > 0 ? `### 🟡 Minor Concerns\n${buildIssueList(minorIssues)}\n` : ''}
+
 ${
   reviewsFailed.length > 0
     ? `<details>
@@ -1663,91 +1704,35 @@ ${
 `
     : ''
 }
-### ⚠️ Issues detected: ${reviewCount > 0 ? reviewCount : 'None'}
-
-${
-  reviewCount > 0
-    ? `- ${reviewCount} ${
-        reviewCount === 1 ? 'issue' : 'issues'
-      } need attention`
-    : '- No issues found'
-}
-${
-  lgtmCount > 0
-    ? `- ${lgtmCount} file${lgtmCount === 1 ? '' : 's'} look good`
-    : ''
-}
-
----
-
-${
-  reviewCount > 0
-    ? `### 🛠 Fix all issues instantly
-
-${filesAndChanges
-  .slice(0, 5)
-  .map(([filename]) => `- \`${filename}\``)
-  .join('\n')}
-
-${
-  verifiedSuggestions.length > 0
-    ? `
-<details>
-<summary>📋 Master Fix Prompt - Apply all ${verifiedSuggestions.length} change${
-        verifiedSuggestions.length === 1 ? '' : 's'
-      }</summary>
-
-#### 🤖 Master Fix Prompt (Copy & Paste to AI)
-\`\`\`text
-I need you to apply the following ${verifiedSuggestions.length} fixes to the codebase:
-
-${verifiedSuggestions
-  .map(
-    (s, i) => `[FIX ${i + 1}]
-File: ${s.filename}
-Lines: ${s.startLine}-${s.endLine}
-Replacement Code:
-${s.suggestion}
-
----`
-  )
-  .join('\n\n')}
-
-Please apply these changes exactly as shown above.
-\`\`\`
-
----
-
-**To apply all fixes:**
-1. Click the auto-fix PR link below, OR
-2. Copy and paste the Master Fix Prompt above into your AI assistant.
-
-</details>
 `
-    : ''
-}
----
-
-`
-    : ''
-}### 📂 Files affected
-${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
-
----
-`
-
-    // Add master AI prompt from all buffered issues (generated before submission)
-    if (masterPrompt) {
-      statusMsg += `\n\n${masterPrompt}\n\n---\n\n`
-    }
 
     // Post the review summary as a comment
-    await octokit.issues.createComment({
-      owner: repo.owner,
-      repo: repo.repo,
-      issue_number: context.payload.pull_request.number,
-      body: statusMsg
-    })
+    if (initialCommentId) {
+      try {
+        await octokit.issues.updateComment({
+          owner: repo.owner,
+          repo: repo.repo,
+          comment_id: initialCommentId,
+          body: statusMsg
+        })
+      } catch (e) {
+        warning(`Failed to update initial status comment: ${e}`)
+        // Fallback: Create new comment
+        await octokit.issues.createComment({
+          owner: repo.owner,
+          repo: repo.repo,
+          issue_number: context.payload.pull_request.number,
+          body: statusMsg
+        })
+      }
+    } else {
+      await octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: context.payload.pull_request.number,
+        body: statusMsg
+      })
+    }
   }
 }
 
@@ -1975,12 +1960,6 @@ function parseReview(
 
     const reviews: Review[] = []
     for (const issue of structuredResult.data.issues) {
-      // Fix 6: Downgrade mutation severity from major to minor if confidence < 0.98
-      if (issue.type === 'mutation' && issue.severity === 'major' && issue.confidence < 0.98) {
-        issue.severity = 'minor'
-        info(`Parser: Downgraded mutation from major to minor (confidence: ${issue.confidence})`)
-      }
-
       const review: Review = {
         startLine: issue.startLine,
         endLine: issue.endLine,

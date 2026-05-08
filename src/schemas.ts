@@ -20,6 +20,9 @@ export interface ReviewIssue {
   title: string
   description: string
   impact: string
+  analysis?: string // Internal reasoning chain
+  path_affected?: string // Affected execution path
+  confidence_reasoning?: string // Why this confidence score
   fix?: string
   confidence: number // 0-1
   startLine: number
