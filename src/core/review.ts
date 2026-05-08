@@ -189,10 +189,16 @@ export async function runReview(context: ReviewContext): Promise<void> {
       }
 
       // Post summary
-      await createSummaryComment(allIssues)
+      await createSummaryComment(commentContext, allIssues)
     } else {
+      const commentContext = {
+        owner: context.owner,
+        repo: context.repo,
+        pullNumber: context.pullNumber,
+        octokit: context.octokit
+      }
       // Post LGTM comment
-      await createSummaryComment([])
+      await createSummaryComment(commentContext, [])
     }
 
     const duration = (Date.now() - startTime) / 1000
