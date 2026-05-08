@@ -150,9 +150,12 @@ export function parseLLMResponse(raw: string): { success: boolean; data?: Review
   // LOG RAW LLM RESPONSE FOR DEBUGGING
   console.log('🔍 RAW LLM RESPONSE:', raw)
   
-  // Try to extract JSON from markdown code blocks
-  const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
-  const jsonStr = jsonMatch ? jsonMatch[1].trim() : raw.trim()
+  // Strip markdown fences properly
+  let jsonStr = raw
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/, '')
+    .trim()
   
   console.log('🔍 EXTRACTED JSON STRING:', jsonStr)
 
@@ -181,9 +184,12 @@ export function parseLLMResponse(raw: string): { success: boolean; data?: Review
 export function safeParse(raw: string): ReviewResponse | null {
   console.log('🔍 SAFE PARSING RESPONSE...')
   
-  // Try to extract JSON from markdown code blocks
-  const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
-  const jsonStr = jsonMatch ? jsonMatch[1].trim() : raw.trim()
+  // Strip markdown fences properly
+  let jsonStr = raw
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/, '')
+    .trim()
   
   console.log('🔍 EXTRACTED JSON STRING:', jsonStr)
 
