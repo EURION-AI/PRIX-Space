@@ -134,10 +134,10 @@ function generateImpactFromSeverity(severity: string, type: string): string {
     'info': infoImpacts
   }
   
-  const severityImpacts = impacts[severity] as Record<string, Record<string, string>>
-  const typeImpacts = severityImpacts?.[type] as Record<string, string>
+  const severityImpacts = (impacts as any)[severity]
+  const typeImpacts = severityImpacts?.[type] as any
   if (!typeImpacts) return `${severity} ${type} issue detected`
-  const impact = typeImpacts || `${severity} ${type} issue detected`
+  const impact = String(typeImpacts) || `${severity} ${type} issue detected`
   return impact
 }
 
@@ -145,7 +145,7 @@ function generateImpactFromSeverity(severity: string, type: string): string {
  * Generate risk level based on severity
  */
 function generateRiskLevelFromSeverity(severity: string): string {
-  const riskLevels: Record<string, string> = {
+  const riskLevels = {
     'critical': 'Critical',
     'major': 'High', 
     'minor': 'Medium',
