@@ -4,7 +4,7 @@ export class TokenLimits {
   responseTokens: number
   knowledgeCutOff: string
 
-  constructor(model = 'openrouter/free') {
+  constructor(model = 'openai/gpt-oss-120b:free') {
     this.knowledgeCutOff = '2023-12-01'
 
     // Default for modern large context models

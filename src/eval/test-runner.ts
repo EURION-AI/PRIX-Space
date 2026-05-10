@@ -164,8 +164,8 @@ export class TestRunner {
           false, // reviewCommentLGTM
           null, // pathFilters
           '', // systemMessage
-          'openrouter/free', // lightModel
-          'openrouter/free', // heavyModel
+          'openai/gpt-oss-120b:free', // lightModel
+          'openai/gpt-oss-120b:free', // heavyModel
           '0.0', // modelTemperature
           '3', // retries
           '120000', // timeoutMS

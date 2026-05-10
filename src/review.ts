@@ -106,7 +106,7 @@ const ignoreKeyword = '@ai-pr-reviewer: ignore'
 
 // Token budget constants
 const MAX_PROMPT_TOKENS = 1200
-const MAX_RESPONSE_TOKENS = 600
+const MAX_RESPONSE_TOKENS = 1800
 
 // Model routing thresholds
 const SMALL_DIFF_THRESHOLD_LINES = 5 // Use light model for tiny diffs
@@ -161,9 +161,9 @@ const LEARNING_FILE = 'learning_stats.json'
 // Global adaptive weights
 const confidenceWeights: ConfidenceWeights = {
   parser: 25,
-  llm: 15,
-  remedy: 40,
-  indicators: 20
+  llm: 35, // Increased from 15 to 35 to give LLM confidence more weight
+  remedy: 30, // Reduced from 40 to 30 to balance
+  indicators: 10 // Reduced from 20 to 10
 }
 
 /**
@@ -405,8 +405,8 @@ const calculateSemanticConfidence = (
   if (hasReviewIndicators) score += confidenceWeights.indicators
 
   // Map to confidence level
-  if (score >= 70) return 'high'
-  if (score >= 40) return 'medium'
+  if (score >= 50) return 'high' // Reduced from 70 to 50
+  if (score >= 25) return 'medium' // Reduced from 40 to 25
   return 'low'
 }
 

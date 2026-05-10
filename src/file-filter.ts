@@ -35,6 +35,7 @@ export const IGNORED_PATTERNS = [
   /\.map$/,
   /\.snap$/,
   /\.lock$/,
+  /\.md$/,  // Skip markdown files unless explicitly requested
   /__pycache__\//,
   /\.pyc$/,
   /\.egg-info\//,
