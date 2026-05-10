@@ -30,9 +30,9 @@ export class Prompts {
   summarizePrefix = ``
   summarizeShort = ``
 
-  // OPTIMIZED: Direct review prompt - concise format with tiered severity-aware approach
-  // REMOVED: Fix suggestions to save tokens - fixes only generated via !prix fix command
-  reviewFileDiff = `Review this code change. Be strict and concise.
+  // MINIMAL PROMPT: Remove restrictive language that causes conservative LGTM responses
+  // Focus on detection, not avoidance of false positives
+  reviewFileDiff = `Find code issues in this change.
 
 File: $filename
 
@@ -44,77 +44,46 @@ $file_content
 
 $static_analysis
 
-## Instructions:
-- Identify real bugs only (security, logic errors, performance issues)
-- DO NOT suggest fixes or code changes
-- Respond with a JSON object containing a list of issues.
-- Each issue MUST include: startLine, endLine, severity, type, title, description, and impact (why it matters).
-- If no issues are found, respond with "LGTM".
+## Task:
+Find bugs, security issues, and logic errors.
 
-## JSON Format:
+## Response Format:
+JSON with issues array or "LGTM".
+
 \`\`\`json
 {
   "issues": [
     {
       "startLine": 10,
       "endLine": 12,
-      "severity": "critical",
-      "type": "bug",
-      "title": "Short title",
-      "description": "Detailed description",
-      "impact": "Why this matters: specific consequence of this bug",
-      "confidence": 0.9
+      "severity": "critical|major|minor|info",
+      "type": "security|bug|performance|syntax|async|memory",
+      "title": "Brief title",
+      "description": "What's wrong",
+      "impact": "Why it matters",
+      "confidence": 0.8
     }
   ],
-  "confidence": 0.9
+  "confidence": 0.8
 }
 \`\`\`
 
-## TIERED SEVERITY APPROACH:
-
-### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):
-These MUST be caught. Report even with small suspicion.
+## Priority Issues (ALWAYS report):
 - Syntax errors
 - Runtime failures
-- Invalid references/imports
-- Undefined variables
-- Disconnected logic
-- Crashes
+- Missing imports/variables
+- Null/undefined errors
 - Security vulnerabilities
-- AST failures
-- Type mismatches causing execution failure
+- Async/await issues
+- Type mismatches
 
-### IMPORTANT ENGINEERING ISSUES (BALANCED):
-- Bad null handling
-- Missing validation
+## Important Issues:
+- Logic errors
+- Performance problems
+- Bad error handling
 - Race conditions
-- Risky assumptions
-- Unsafe mutations
-- Auth/security concerns
-- Performance traps
 
-### STYLE/SPECULATIVE ISSUES (CONSERVATIVE):
-- Theoretical performance concerns
-- Hypothetical edge cases
-- Stylistic opinions
-- "Could maybe" issues
-- Overengineering concerns
-
-## CRITICAL QUALITY RULES:
-- PRIORITIZE blocking issues above all else
-- Be moderately strict on important engineering issues
-- Be conservative on style/speculative issues
-- Prefer catching real breaking issues over avoiding false positives
-- If code may fail at runtime, report it
-- ONLY report issues directly caused by the changed code
-- DO NOT mention hypothetical edge cases unless clearly relevant
-- DO NOT suggest speculative performance concerns
-- DO NOT mention integer overflow for Python integers
-- Ignore missing type validation unless the project already enforces strict typing
-
-Levels: Critical, Major, Minor, Info
-Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory
-`
+If no issues found: respond "LGTM"`
 
   // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT
   generateFixes = `Generate code fixes for the following issues.

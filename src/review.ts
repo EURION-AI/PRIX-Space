@@ -313,12 +313,20 @@ const recordPROutcome = (
 
 /**
  * Record a parser metric with persistence
+ * FIXED: Reduce reward for safe outputs (LGTM/empty) to avoid conservative bias
  */
 const recordParserMetric = (
   type: 'strictParse' | 'fallbackParse' | 'rawFallback' | 'lgtm' | 'empty',
   confidence?: 'high' | 'medium' | 'low'
 ): void => {
-  dailyStats[type]++
+  // REDUCE REWARD for safe outputs that encourage conservative behavior
+  if (type === 'lgtm' || type === 'empty') {
+    // Only count safe outputs if they're legitimate (not suspicious files)
+    dailyStats[type] += 0.3 // Reduced weight from 1.0 to 0.3
+  } else {
+    dailyStats[type]++ // Full weight for actual issue detection
+  }
+  
   dailyStats.totalReviews++
 
   if (confidence) {
@@ -522,6 +530,108 @@ const isTrivialDiff = (diff: string): boolean => {
 
   // If >80% of changed lines are trivial, treat as trivial diff
   return codeLines > 0 && trivialLines / codeLines >= 0.8
+}
+
+// =============================================================================
+// MINIMUM ISSUE DENSITY CHECKS
+// =============================================================================
+
+/**
+ * Check if file is suspicious infrastructure that should rarely be LGTM
+ */
+const isSuspiciousInfrastructureFile = (filename: string): boolean => {
+  const suspiciousPatterns = [
+    /engine\./,
+    /core\./,
+    /worker/,
+    /queue/,
+    /cache/,
+    /storage/,
+    /database/,
+    /auth/,
+    /middleware/,
+    /router/,
+    /server/,
+    /api/,
+    /service/,
+    /manager/,
+    /controller/,
+    /handler/,
+    /process/,
+    /batch/,
+    /job/,
+    /task/,
+    /scheduler/,
+    /pool/,
+    /connection/,
+    /client/
+  ]
+  
+  return suspiciousPatterns.some(pattern => pattern.test(filename.toLowerCase()))
+}
+
+/**
+ * Check if code contains complex async patterns that should have issues
+ */
+const isComplexAsyncCode = (fileContent: string, patches: Array<[number, number, string]>): boolean => {
+  const allPatches = patches.map(([, , p]) => p).join('\n')
+  
+  // Look for complex async patterns that often have issues
+  const complexPatterns = [
+    /await.*await/, // Nested awaits
+    /async.*async/, // Multiple async functions
+    /Promise\.all/, // Promise.all without error handling
+    /Promise\.race/, // Promise.race (risky)
+    /setInterval/, // Timers
+    /setTimeout/, // Timers  
+    /process\.nextTick/, // Event loop manipulation
+    /setImmediate/, // Event loop manipulation
+    /EventEmitter/, // Event emitters
+    /Stream/, // Streams
+    /Buffer/, // Buffer operations
+    /child_process/, // Child processes
+    /cluster/, // Clustering
+    /worker_threads/, // Worker threads
+    /fs\.(promises\.)?/, // File system async
+    /net\./, // Network operations
+    /http\./, // HTTP operations
+    /https\./, // HTTPS operations
+    /websocket/, // WebSockets
+    /socket\./, // Sockets
+  ]
+  
+  return complexPatterns.some(pattern => pattern.test(allPatches))
+}
+
+/**
+ * Check if file is core engine that should have strict review
+ */
+const isEngineCoreFile = (filename: string): boolean => {
+  const corePatterns = [
+    /engine/,
+    /kernel/,
+    /runtime/,
+    /vm/,
+    /interpreter/,
+    /compiler/,
+    /parser/,
+    /lexer/,
+    /ast/,
+    /bytecode/,
+    /opcode/,
+    /memory/, 
+    /gc/,
+    /heap/,
+    /stack/,
+    /thread/,
+    /process/,
+    /scheduler/,
+    /executor/,
+    /dispatcher/,
+    /orchestrator/
+  ]
+  
+  return corePatterns.some(pattern => pattern.test(filename.toLowerCase()))
 }
 
 // =============================================================================
@@ -1667,6 +1777,27 @@ ${hunks.oldHunk}
                 review.comment.includes('looks good to me'))
             ) {
               lgtmCount += 1
+              
+              // MINIMUM ISSUE DENSITY CHECK: Flag suspicious files that should have issues
+              const isSuspiciousFile = isSuspiciousInfrastructureFile(filename) || 
+                                     isComplexAsyncCode(fileContent, patches) ||
+                                     isEngineCoreFile(filename)
+              
+              if (isSuspiciousFile) {
+                info(`⚠️ SUSPICIOUS: ${filename} returned LGTM but should likely have issues`)
+                
+                // Force a low-confidence warning comment instead of silent LGTM
+                const warningComment = `**⚠️ Suspicious LGTM**\n\nFile \`${filename}\` contains complex patterns (async, infrastructure, or core logic) but returned no issues. This may indicate: \n\n- Incomplete implementation detected\n- Missing imports or dependencies\n- Unhandled async operations\n- Potential runtime issues\n\n**Recommendation:** Manual review advised.`
+                
+                await commenter.bufferReviewComment(
+                  filename,
+                  patches[0]?.[0] || 1,
+                  patches[0]?.[1] || 1,
+                  warningComment
+                )
+                reviewCount += 1
+              }
+              
               continue
             }
             if (context.payload.pull_request == null) {

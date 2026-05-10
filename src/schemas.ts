@@ -109,24 +109,149 @@ function validateReviewIssue(issue: any): string | null {
 }
 
 /**
- * Parse JSON from LLM response with fallback to legacy format
+ * Parse JSON from LLM response with EXTREME tolerance for malformed outputs
+ * This is CRITICAL - many valid detections are lost due to parser strictness
  */
 export function parseStructuredResponse(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
-  // Try to extract JSON from markdown code blocks
+  console.log('PARSER: Attempting to parse response, length:', raw.length)
+  console.log('PARSER: Response preview:', raw.substring(0, 200))
+  
+  let jsonStr = raw
+  
+  // 1. Try to extract JSON from markdown code blocks (most common)
   const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
-  const jsonStr = jsonMatch ? jsonMatch[1] : raw
-
+  if (jsonMatch) {
+    jsonStr = jsonMatch[1]
+    console.log('PARSER: Extracted from markdown block')
+  }
+  
+  // 2. Try to find JSON object boundaries if no markdown
+  if (!jsonMatch) {
+    const braceStart = raw.indexOf('{')
+    const braceEnd = raw.lastIndexOf('}')
+    if (braceStart !== -1 && braceEnd !== -1 && braceEnd > braceStart) {
+      jsonStr = raw.substring(braceStart, braceEnd + 1)
+      console.log('PARSER: Extracted using brace boundaries')
+    }
+  }
+  
+  // 3. Clean common JSON issues
+  jsonStr = jsonStr
+    .replace(/,\s*}/g, '}')  // Remove trailing commas
+    .replace(/,\s*]/g, ']')  // Remove trailing commas in arrays
+    .replace(/\\/g, '\\\\')  // Escape backslashes
+    .trim()
+  
+  console.log('PARSER: Cleaned JSON string length:', jsonStr.length)
+  
+  // 4. Try parsing with multiple fallback strategies
   try {
+    console.log('PARSER: Attempting direct JSON parse...')
     const parsed = JSON.parse(jsonStr)
     const validation = validateReviewResponse(parsed)
     
     if (validation.valid && validation.parsed) {
+      console.log('PARSER: ✅ Direct parse successful')
       return { success: true, data: validation.parsed }
     } else {
-      return { success: false, error: validation.error }
+      console.log('PARSER: ❌ Validation failed:', validation.error)
+      // Don't give up - try fixing common issues
     }
   } catch (e) {
-    return { success: false, error: `JSON parse error: ${e}` }
+    console.log('PARSER: ❌ Direct parse failed:', e)
+  }
+  
+  // 5. Attempt aggressive JSON repair for common LLM output issues
+  try {
+    console.log('PARSER: Attempting JSON repair...')
+    const repaired = attemptJSONRepair(jsonStr)
+    const parsed = JSON.parse(repaired)
+    const validation = validateReviewResponse(parsed)
+    
+    if (validation.valid && validation.parsed) {
+      console.log('PARSER: ✅ Repair successful')
+      return { success: true, data: validation.parsed }
+    } else {
+      console.log('PARSER: ❌ Repair validation failed:', validation.error)
+    }
+  } catch (e) {
+    console.log('PARSER: ❌ Repair failed:', e)
+  }
+  
+  // 6. Last resort: try to extract partial issues array
+  try {
+    console.log('PARSER: Attempting partial extraction...')
+    const partial = extractPartialIssues(raw)
+    if (partial.issues.length > 0) {
+      console.log('PARSER: ✅ Partial extraction successful, found', partial.issues.length, 'issues')
+      return { success: true, data: partial }
+    }
+  } catch (e) {
+    console.log('PARSER: ❌ Partial extraction failed:', e)
+  }
+  
+  console.log('PARSER: ❌ All parsing methods failed')
+  return { success: false, error: 'All parsing methods failed' }
+}
+
+/**
+ * Attempt to repair common JSON formatting issues from LLM output
+ */
+function attemptJSONRepair(jsonStr: string): string {
+  let repaired = jsonStr
+  
+  // Fix unquoted property names
+  repaired = repaired.replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)/g, '$1"$2"$3')
+  
+  // Fix single quotes to double quotes
+  repaired = repaired.replace(/'/g, '"')
+  
+  // Fix missing quotes around string values
+  repaired = repaired.replace(/([{,]\s*"[^"]+"\s*:\s*)([^"\[\{\d][^,\[\{]*?)(\s*[},])/g, '$1"$2"$3')
+  
+  // Remove comments
+  repaired = repaired.replace(/\/\*[\s\S]*?\*\//g, '')
+  repaired = repaired.replace(/\/\/.*$/gm, '')
+  
+  // Fix boolean values
+  repaired = repaired.replace(/"(true|false)"/g, '$1')
+  
+  // Fix null values
+  repaired = repaired.replace(/"null"/g, 'null')
+  
+  return repaired
+}
+
+/**
+ * Extract partial issues array from malformed response
+ */
+function extractPartialIssues(raw: string): ReviewResponse {
+  const issues: ReviewIssue[] = []
+  
+  // Look for issue-like patterns in the raw text
+  const issuePattern = /{[^}]*"severity"[^}]*}/g
+  const matches = raw.match(issuePattern)
+  
+  if (matches) {
+    for (const match of matches) {
+      try {
+        // Try to parse individual issue objects
+        const fixed = attemptJSONRepair(match)
+        const issue = JSON.parse(fixed)
+        
+        // Minimal validation - if it has required fields, keep it
+        if (issue.startLine && issue.severity && issue.title) {
+          issues.push(issue as ReviewIssue)
+        }
+      } catch (e) {
+        // Skip malformed individual issues
+      }
+    }
+  }
+  
+  return {
+    issues,
+    confidence: 0.5 // Low confidence for partial extraction
   }
 }
 
