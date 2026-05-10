@@ -4,7 +4,7 @@
   "description": "Enterprise-grade AI PR Auditor and Reviewer (Probot Service)",
   "main": "lib/index.js",
   "scripts": {
-    "start": "probot run ./lib/index.js",
+    "start": "LOG_LEVEL=warn probot run ./lib/index.js",
     "build": "tsc",
     "dev": "probot run ./index.ts",
     "test": "jest",

@@ -101,6 +101,14 @@ function getPRContext(context: any): PRContext {
  * Probot Service Entry Point
  */
 export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
+  // Force log level to warn for the app and its sub-loggers (silences HTTP noise)
+  ;(app.log as any).level = 'warn'
+  
+  // Override landing page to stop asset requests (robot.svg, primer.css, etc.)
+  const router = getRouter()
+  router.get('/', (req, res) => res.status(200).send('PRIX AI Auditor is active.'))
+  router.get('/probot', (req, res) => res.status(200).send('PRIX AI Auditor is active.'))
+
   // 0. GitHub App Configuration Validation
   console.log('[GITHUB APP CONFIG] Validating configuration...')
   console.log('[GITHUB APP CONFIG] Required webhook subscriptions:')
