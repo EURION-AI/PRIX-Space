@@ -45,12 +45,6 @@ export const IGNORED_PATTERNS = [
   /\.idea\//,
   /\.DS_Store$/,
   /Thumbs\.db$/,
-  /\.md$/,      // Documentation
-  /\.txt$/,     // Plain text
-  /\.svg$/,     // Assets
-  /\.png$/,
-  /\.jpg$/,
-  /\.jpeg$/
 ]
 
 export const LOCKFILES = [
@@ -110,11 +104,9 @@ export const classifyFile = (filename: string): FileClassification => {
       return {
         filename,
         category: 'generated',
-        lightModel: 'google/gemma-4-26b-a4b-it:free',
-        heavyModel: 'google/gemma-4-26b-a4b-it:free',
         skipLLM: true,
         reason: 'Generated or build artifact'
-      } as FileClassification
+      }
     }
   }
 

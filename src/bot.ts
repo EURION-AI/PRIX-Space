@@ -215,22 +215,18 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
                 throw e // Re-throw to fail immediately without retry
               }
 
-              // Model Fallback: Switch on 429 (Rate Limit) OR any 5xx/Connectivity error
-              if (this.fallbackModels.length > 0) {
-                // Do NOT fallback on 413 (Payload too large) - that's a content issue, not a provider issue
-                if (e?.status === 413 || e?.message?.includes('Request Entity Too Large')) {
-                  throw e 
-                }
-
+              // 429 Rate Limit - can retry with model fallback
+              if (e?.status === 429 && this.fallbackModels.length > 0) {
                 const nextModel = this.fallbackModels.shift()
                 if (nextModel) {
                   warning(
-                    `API Error (${e?.status || 'network'}) for ${this.currentModel}. Switching to fallback: ${nextModel}`
+                    `Rate limit hit for ${this.currentModel}. Switching to fallback: ${nextModel}`
                   )
                   this.currentModel = nextModel
-                  this.initClient() 
+                  this.initClient() // Re-initialize with new model
+                  // A5 Fix: clear conversation chain — new client has no message history
                   delete opts.parentMessageId
-                  throw e // Trigger p-retry to try again with the new model
+                  throw e
                 }
               }
               throw e
@@ -258,10 +254,8 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
     }
 
     let responseText = ''
-    if (response != null && typeof response.text === 'string') {
+    if (response != null) {
       responseText = response.text
-    } else if (response != null && (response as any).text === null) {
-      warning('AI provider returned null text in response object')
     }
 
     const newIds: Ids = {

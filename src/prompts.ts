@@ -32,42 +32,58 @@ export class Prompts {
 
   // MINIMAL PROMPT: Remove restrictive language that causes conservative LGTM responses
   // Focus on detection, not avoidance of false positives
-  reviewFileDiff = `Audit this change ($filename).
-Patches:
+  reviewFileDiff = `Find code issues in this change.
+
+File: $filename
+
+## Diff:
 $patches
 
-Context:
+## Context:
 $file_content
 
 $static_analysis
 
-Task: Find bugs, security, and logic issues.
-Response: JSON with "issues" array or "LGTM".
+## Task:
+Find bugs, security issues, and logic errors.
 
-Format:
+## Response Format:
+JSON with issues array or "LGTM".
+
+\`\`\`json
 {
   "issues": [
     {
-      "startLine": number,
-      "endLine": number,
+      "startLine": 10,
+      "endLine": 12,
       "severity": "critical|major|minor|info",
-      "type": "bug|security|performance|syntax|async",
-      "title": "string",
-      "description": "string",
-      "impact": "string",
-      "confidence": number
+      "type": "security|bug|performance|syntax|async|memory",
+      "title": "Brief title",
+      "description": "What's wrong",
+      "impact": "Why it matters",
+      "confidence": 0.8
     }
   ],
-  "confidence": number
+  "confidence": 0.8
 }
+\`\`\`
 
-Focus:
-- Syntax, crashes, null/undefined
-- Logic errors, race conditions
-- Security & vulnerabilities
-- Performance & memory leaks
+## Priority Issues (ALWAYS report):
+- Syntax errors
+- Runtime failures
+- Missing imports/variables
+- Null/undefined errors
+- Security vulnerabilities
+- Async/await issues
+- Type mismatches
 
-If no issues: "LGTM"`
+## Important Issues:
+- Logic errors
+- Performance problems
+- Bad error handling
+- Race conditions
+
+If no issues found: respond "LGTM"`
 
   // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT
   generateFixes = `Generate code fixes for the following issues.

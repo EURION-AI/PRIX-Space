@@ -1,4 +1,4 @@
-===== Application Startup at 2026-05-10 19:08:06 =====
+===== Application Startup at 2026-05-08 10:50:41 =====
 
 
 > prix-ai-auditor@1.1.0 start
@@ -17,448 +17,54 @@
   - Metadata: Read
 [GITHUB APP CONFIG] Configuration validation complete
 
-[SENTRY] Error tracking disabled
-{"level":30,"time":1778440099202,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","msg":"PRIX Service Started"}
-[ANALYTICS] {"timestamp":"2026-05-10T19:08:19.203Z","event":"SERVICE_STARTED","version":"1.1.0"}
-{"level":30,"time":1778440099204,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
-{"level":30,"time":1778440099206,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
+[SENTRY] DSN not set, error tracking disabled
+{"level":30,"time":1778237464289,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"PRIX Service Started"}
+[ANALYTICS] {"timestamp":"2026-05-08T10:51:04.296Z","event":"SERVICE_STARTED","version":"1.1.0"}
+{"level":30,"time":1778237464298,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
+{"level":30,"time":1778237464307,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
 [WEBHOOK RECEIVED] {
   event: 'pull_request',
   action: 'closed',
   repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-10T19:11:10.528Z'
+  timestamp: '2026-05-08T10:51:25.990Z'
 }
-{"level":30,"time":1778440270531,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"server","name":"http","req":{"id":"sbv4Xm, sbv4Xm","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.58","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a00d84e-385bc2e23d8d5fc702f35ead","content-length":"23255","user-agent":"GitHub-Hookshot/2ce616c","accept":"*/*","content-type":"application/json","x-github-delivery":"00b07d70-4ca4-11f1-8108-82dddb631c33","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=a43ea90e12f33ae8e36047bcf060f019398fa6f5","x-hub-signature-256":"sha256=eac2c596beb3f139f54024f309fe013712c726695dc9cc9fe751d0707d7ec810","x-request-id":"sbv4Xm, sbv4Xm","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNTgiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NDQwMzMwfQ.XCEMOd88_qvohwUYD9fYOo9ojET6CSo5IUMIUsnhS1Y","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/fllgp"},"remoteAddress":"::ffff:10.16.29.229","remotePort":42008},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":19,"msg":"POST / 200 - 19ms"}
-{"level":30,"time":1778440273869,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","msg":"Received pull_request.reopened for PR #87"}
-[ANALYTICS] {"timestamp":"2026-05-10T19:11:13.869Z","event":"PR_REVIEW_STARTED","prNumber":87,"repo":"Rachit-Tiwari-7/TEST-PRIX","action":"reopened"}
+{"level":30,"time":1778237486042,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"SfgvJA, SfgvJA","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.47","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc02d-3d544c10263f8e78011448ff","content-length":"23197","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"dba02c80-4acb-11f1-9cc4-f54249d122f6","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=d017629be9f2b8a386d57affeae7dd42b4bf94e5","x-hub-signature-256":"sha256=250dd3a0a0336e5a5480043a5c7da427248c4cac4d72d94b44db6273de7a0ad0","x-request-id":"SfgvJA, SfgvJA","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDciLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTQ1fQ.tZr4vcfNpalvgknmuYXP01cmWJTWoUGXzZb8xN-u8Qk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.229","remotePort":2357},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":105,"msg":"POST / 200 - 105ms"}
+{"level":30,"time":1778237489335,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Received pull_request.reopened for PR #86"}
+[ANALYTICS] {"timestamp":"2026-05-08T10:51:29.335Z","event":"PR_REVIEW_STARTED","prNumber":86,"repo":"Rachit-Tiwari-7/TEST-PRIX","action":"reopened"}
 [WEBHOOK RECEIVED] {
   event: 'pull_request',
   action: 'reopened',
   repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-10T19:11:13.875Z'
+  timestamp: '2026-05-08T10:51:29.384Z'
 }
-{"level":30,"time":1778440275373,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","msg":"Eligibility verified for Rachit-Tiwari-7/TEST-PRIX (Plan: pro)"}
+{"level":30,"time":1778237491065,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Eligibility verified for Rachit-Tiwari-7/TEST-PRIX (Plan: pro)"}
 Cloning Rachit-Tiwari-7/TEST-PRIX (shallow)...
-{"level":30,"time":1778440275866,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","msg":"PRIX Audit for PR #87 queued in background"}
-{"level":30,"time":1778440275866,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"server","name":"http","req":{"id":"jM2hUK, jM2hUK","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.150","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a00d851-3bf424e74b7725e60d6070d3","content-length":"23199","user-agent":"GitHub-Hookshot/2ce616c","accept":"*/*","content-type":"application/json","x-github-delivery":"02b85b60-4ca4-11f1-9b04-78c62a35488d","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=3f9333402a089ca8d9b65f5ff181020d56793fc4","x-hub-signature-256":"sha256=c6ac9015902f57919b14f5cb34dd7e8beab20a3faff729e50913152cc92b4448","x-request-id":"jM2hUK, jM2hUK","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTUwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODQ0MDMzM30.Uz3S7iojIJWmAazPD285dveZdBDkFwWKPoWS84L8z0g","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/fllgp"},"remoteAddress":"::ffff:10.16.42.153","remotePort":1188},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":2009,"msg":"POST / 200 - 2009ms"}
-Initialized AI client with model: google/gemma-4-26b-a4b-it:free
-Initialized AI client with model: google/gemma-4-26b-a4b-it:free
-{"level":30,"time":1778440275868,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"PRIX Audit starting for PR #87"}
-[CONCURRENCY] Initialized global AI queue with limit: 1
-[CONCURRENCY] Initialized global GitHub queue with limit: 3
-{"level":30,"time":1778440276566,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Will review from the base commit: 136795cc20e35ffa9a345771e8eeaaf4bce69ae2"}
+Initialized AI client with model: groq/compound
+Initialized AI client with model: llama-3.3-70b-versatile
+{"level":30,"time":1778237492075,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"PRIX Audit starting for PR #86"}
+{"level":30,"time":1778237493057,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Will review from the base commit: 136795cc20e35ffa9a345771e8eeaaf4bce69ae2"}
+IGNORED_GENERATED_FILE { filePath: 'package-lock.json', charsSkipped: 0 }
 REVIEW_OPTIMIZATION {
   skippedFiles: 0,
   skippedTokensEstimate: 0,
   reason: 'File classification filtering',
   categories: {}
 }
-checking path: README_ARCHITECTURE.md => true
 checking path: calc.py => true
-checking path: core/engine.ts => true
-checking path: core/queue.ts => true
-checking path: core/storage.ts => true
-checking path: core/storage/CloudAdapter.ts => true
-checking path: core/storage/MockAdapter.ts => true
-checking path: core/storage/NoSQLAdapter.ts => true
-checking path: core/storage/RedisAdapter.ts => true
-checking path: core/utils.ts => true
-checking path: interfaces/IEngine.ts => true
-checking path: scripts/migrate.ts => true
-checking path: tests/heavy_integration.test.ts => true
-checking path: types/global.ts => true
-{"level":40,"time":1778440277150,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277168,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277247,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277253,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277267,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277333,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277344,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277351,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277415,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277437,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277457,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277497,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778440277528,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":30,"time":1778440277529,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing README_ARCHITECTURE.md"}
-MESSAGE_SIZE_CHARS 1481
-MESSAGE_SIZE_KB 1.4462890625
+checking path: e.js => true
+checking path: package-lock.json => true
+{"level":40,"time":1778237494203,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
+{"level":40,"time":1778237494226,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
+{"level":30,"time":1778237494233,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"reviewing calc.py"}
+MESSAGE_SIZE_CHARS 2699
+MESSAGE_SIZE_KB 2.6357421875
 HAS_PARENT_MESSAGE_ID false
 HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (README_ARCHITECTURE.md).
-Patches:
+MESSAGE_PREVIEW Review this code change. Be strict and concise.
 
+File: calc.py
 
----new_hunk---
-```
-1: # Core Architecture V2
-2: 
-3: ## Overview
-4: This document outlines the design decisions for the 2026 Core Engine refactor.
-5: 
-6: ### Key Changes
-7: 1. **Multi-threaded Workers**: Leveraging Node.js worker_threads for heavy CPU tasks.
-8: 2. **Abstract Storage Layer**: Decoupled engine from specific database implementations.
-9: 3. **Reactive Task Queue**: Event-driven task distribution.
-10: 
-11: ### Sequence Diagram
-12:
-Initialized AI client with model: google/gemma-4-26b-a4b-it:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (472 tokens) {
-  max_tokens: 600,
-  model: 'google/gemma-4-26b-a4b-it:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (README_ARCHITECTURE.md).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: # Core Architecture V2\n' +
-        '2: \n' +
-        '3: ## Overview\n' +
-        '4: This document outlines the design decisions for the 2026 Core Engine refactor.\n' +
-        '5: \n' +
-        '6: ### Key Changes\n' +
-        '7: 1. **Multi-threaded Workers**: Leveraging Node.js worker_threads for heavy CPU tasks.\n' +
-        '8: 2. **Abstract Storage Layer**: Decoupled engine from specific database implementations.\n' +
-        '9: 3. **Reactive Task Queue**: Event-driven task distribution.\n' +
-        '10: \n' +
-        '11: ### Sequence Diagram\n' +
-        '12: 1. Client -> Engine: Start\n' +
-        '13: 2. Engine -> Storage: Load Snapshot\n' +
-        '14: 3. Engine -> Workers: Initialize\n' +
-        '15: 4. Workers -> Queue: Pull Task\n' +
-        '16: 5. Workers -> Storage: Commit Result\n' +
-        '17: \n' +
-        '18: ### Scalability Notes\n' +
-        '19: - Max worker threads: 16\n' +
-        '20: - Max queue depth: 10,000\n' +
-        '21: - Throughput: ~5,000 events/sec\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
-}
-API Error (network) for google/gemma-4-26b-a4b-it:free. Switching to fallback: google/gemma-4-31b-it:free
-Initialized AI client with model: google/gemma-4-31b-it:free
-Attempt 1 failed. 3 retries left.
-sendMessage (472 tokens) {
-  max_tokens: 600,
-  model: 'google/gemma-4-31b-it:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (README_ARCHITECTURE.md).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: # Core Architecture V2\n' +
-        '2: \n' +
-        '3: ## Overview\n' +
-        '4: This document outlines the design decisions for the 2026 Core Engine refactor.\n' +
-        '5: \n' +
-        '6: ### Key Changes\n' +
-        '7: 1. **Multi-threaded Workers**: Leveraging Node.js worker_threads for heavy CPU tasks.\n' +
-        '8: 2. **Abstract Storage Layer**: Decoupled engine from specific database implementations.\n' +
-        '9: 3. **Reactive Task Queue**: Event-driven task distribution.\n' +
-        '10: \n' +
-        '11: ### Sequence Diagram\n' +
-        '12: 1. Client -> Engine: Start\n' +
-        '13: 2. Engine -> Storage: Load Snapshot\n' +
-        '14: 3. Engine -> Workers: Initialize\n' +
-        '15: 4. Workers -> Queue: Pull Task\n' +
-        '16: 5. Workers -> Storage: Commit Result\n' +
-        '17: \n' +
-        '18: ### Scalability Notes\n' +
-        '19: - Max worker threads: 16\n' +
-        '20: - Max queue depth: 10,000\n' +
-        '21: - Throughput: ~5,000 events/sec\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
-}
-API Error (network) for google/gemma-4-31b-it:free. Switching to fallback: nvidia/nemotron-3-super-120b-a12b:free
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-Attempt 2 failed. 2 retries left.
-sendMessage (472 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (README_ARCHITECTURE.md).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: # Core Architecture V2\n' +
-        '2: \n' +
-        '3: ## Overview\n' +
-        '4: This document outlines the design decisions for the 2026 Core Engine refactor.\n' +
-        '5: \n' +
-        '6: ### Key Changes\n' +
-        '7: 1. **Multi-threaded Workers**: Leveraging Node.js worker_threads for heavy CPU tasks.\n' +
-        '8: 2. **Abstract Storage Layer**: Decoupled engine from specific database implementations.\n' +
-        '9: 3. **Reactive Task Queue**: Event-driven task distribution.\n' +
-        '10: \n' +
-        '11: ### Sequence Diagram\n' +
-        '12: 1. Client -> Engine: Start\n' +
-        '13: 2. Engine -> Storage: Load Snapshot\n' +
-        '14: 3. Engine -> Workers: Initialize\n' +
-        '15: 4. Workers -> Queue: Pull Task\n' +
-        '16: 5. Workers -> Storage: Commit Result\n' +
-        '17: \n' +
-        '18: ### Scalability Notes\n' +
-        '19: - Max worker threads: 16\n' +
-        '20: - Max queue depth: 10,000\n' +
-        '21: - Throughput: ~5,000 events/sec\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
-}
-{
-  id: 'gen-1778440281-iKNKvqgk3c9iFgoULYFA',
-  object: 'chat.completion',
-  created: 1778440281,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 530,
-    completion_tokens: 600,
-    total_tokens: 1130,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 591, image_tokens: 0, audio_tokens: 0 }
-  }
-}
-AI response time: 19306 ms
-{"level":30,"time":1778440297030,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe are given a change to a file: README_ARCHITECTURE.md (new file, since old_hunk is empty)\n The new content is:\n\n ```\n 1: # Core Architecture V2\n 2: \n 3: ## Overview\n 4: This document outlines the design decisions for the 2026 Core Engine refactor.\n 5: \n 6: ### Key Changes\n 7: 1. **Multi-threaded Workers**: Leveraging Node.js worker_threads for heavy CPU tasks.\n 8: 2. **Abstract Storage Layer**: Decoupled engine from specific database implementations.\n 9: 3. **Reactive Task Queue**: Event-driven task distribution.\n 10: \n 11: ### Sequence Diagram\n 12: 1. Client -> Engine: Start\n 13: 2. Engine -> Storage: Load Snapshot\n 14: 3. Engine -> Workers: Initialize\n 15: 4. Workers -> Queue: Pull Task\n 16: 5. Workers -> Storage: Commit Result\n 17: \n 18: ### Scalability Notes\n 19: - Max worker threads: 16\n 20: - Max queue depth: 10,000\n 21: - Throughput: ~5,000 events/sec\n ```\n\n We are to audit this change for bugs, security, and logic issues.\n\n Since this is a documentation file (Markdown), we are looking for:\n   - Inaccuracies or inconsistencies in the described architecture.\n   - Potential issues that might arise from the described design (if we were to implement it).\n\n However, note that the task is to audit the change (the patch) and we are only given the new content (since it's a new file).\n\n Let's go through the content:\n\n Line 7: \"Multi-threaded Workers: Leveraging Node.js worker_threads for heavy CPU tasks.\"\n   - This is acceptable. Node.js worker_threads is the way to do CPU-bound tasks in Node.js.\n\n Line 8: \"Abstract Storage Layer: Decoupled engine from specific database implementations.\"\n   - This is a good practice.\n\n Line 9: \"Reactive Task Queue: Event-driven task distribution.\"\n   - This is vague but acceptable for a high-level doc.\n\n Sequence Diagram (lines 12-16):\n   Step 1: Client -> Engine: Start\n   Step 2: Engine -> Storage: Load Snapshot\n   Step 3: Engine -> Workers: Initialize\n   Step 4: Workers -> Queue: Pull Task\n   Step 5: Workers -> Storage: Commit Res..."}
-PARSER: Attempting to parse response, length: 2194
-PARSER: Response preview: We are given a change to a file: README_ARCHITECTURE.md (new file, since old_hunk is empty)
- The new content is:
-
- ```
- 1: # Core Architecture V2
- 2: 
- 3: ## Overview
- 4: This document outlines the de
-PARSER: Extracted from markdown block
-PARSER: Cleaned JSON string length: 752
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected non-whitespace character after JSON at position 1
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected non-whitespace character after JSON at position 1
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440297032,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440297032,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing calc.py"}
-MESSAGE_SIZE_CHARS 1572
-MESSAGE_SIZE_KB 1.53515625
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (calc.py).
-Patches:
+## Diff:
 
 
 ---new_hunk---
@@ -466,11 +72,12 @@ Patches:
      if b == 0:
          raise ValueError("Cannot divide by zero.")
      return a / b
-10: dedd
+10: ded()
 11:  if __name__ == "__main__":
 12:      print(f"Addition: {add(10, 5)}")
 \ No newline at end of file
 14:     print(f"Division: {divide(10, 5)}")
+15:     ded
 ```
 
 ---old_hunk---
@@ -480,28 +87,30 @@ Patches:
      return a / b
 
  if __name__ == "__main__":
-     print(f"Addition: {add(10, 5)}")
-    print(f"Division: {
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
+     print(f"
+Initialized AI client with model: llama-3.3-70b-versatile
 REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (536 tokens) {
+sendMessage (738 tokens) {
   max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
+  model: 'llama-3.3-70b-versatile',
   temperature: 0,
   top_p: 1,
   presence_penalty: 1,
   messages: [
     {
       role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
+      content: '\n' +
         'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
+        'Current date: 2026-05-08\n' +
         'IMPORTANT: Entire response must be in ISO code: en-US\n'
     },
     {
       role: 'user',
-      content: 'Audit this change (calc.py).\n' +
-        'Patches:\n' +
+      content: 'Review this code change. Be strict and concise.\n' +
+        '\n' +
+        'File: calc.py\n' +
+        '\n' +
+        '## Diff:\n' +
         '\n' +
         '\n' +
         '---new_hunk---\n' +
@@ -509,11 +118,12 @@ sendMessage (536 tokens) {
         '     if b == 0:\n' +
         '         raise ValueError("Cannot divide by zero.")\n' +
         '     return a / b\n' +
-        '10: dedd\n' +
+        '10: ded()\n' +
         '11:  if __name__ == "__main__":\n' +
         '12:      print(f"Addition: {add(10, 5)}")\n' +
         '\\ No newline at end of file\n' +
         '14:     print(f"Division: {divide(10, 5)}")\n' +
+        '15:     ded\n' +
         '```\n' +
         '\n' +
         '---old_hunk---\n' +
@@ -532,7 +142,7 @@ sendMessage (536 tokens) {
         '---end_change_section---\n' +
         '\n' +
         '\n' +
-        'Context:\n' +
+        '## Context:\n' +
         '...\n' +
         '1: def add(a, b):\n' +
         '2:     """Returns the sum of two numbers."""\n' +
@@ -550,1647 +160,908 @@ sendMessage (536 tokens) {
         '\n' +
         '$static_analysis\n' +
         '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
+        '## Instructions:\n' +
+        '- Identify real bugs only (security, logic errors, performance issues)\n' +
+        '- DO NOT suggest fixes or code changes\n' +
+        '- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"\n' +
+        '- No issues: respond "LGTM"\n' +
         '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
+        '## TIERED SEVERITY APPROACH:\n' +
         '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
+        '### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):\n' +
+        'These MUST be caught. Report even with small suspicion.\n' +
+        '- Syntax errors\n' +
+        '- Runtime failures\n' +
+        '- Invalid references/imports\n' +
+        '- Undefined variables\n' +
+        '- Disconnected logic\n' +
+        '- Crashes\n' +
+        '- Security vulnerabilities\n' +
+        '- AST failures\n' +
+        '- Type mismatches causing execution failure\n' +
         '\n' +
-        'If no issues: "LGTM"',
+        '### IMPORTANT ENGINEERING ISSUES (BALANCED):\n' +
+        '- Bad null handling\n' +
+        '- Missing validation\n' +
+        '- Race conditions\n' +
+        '- Risky assumptions\n' +
+        '- Unsafe mutations\n' +
+        '- Auth/security concerns\n' +
+        '- Performance traps\n' +
+        '\n' +
+        '### STYLE/SPECULATIVE ISSUES (CONSERVATIVE):\n' +
+        '- Theoretical performance concerns\n' +
+        '- Hypothetical edge cases\n' +
+        '- Stylistic opinions\n' +
+        '- "Could maybe" issues\n' +
+        '- Overengineering concerns\n' +
+        '\n' +
+        '## CRITICAL QUALITY RULES:\n' +
+        '- PRIORITIZE blocking issues above all else\n' +
+        '- Be moderately strict on important engineering issues\n' +
+        '- Be conservative on style/speculative issues\n' +
+        '- Prefer catching real breaking issues over avoiding false positives\n' +
+        '- If code may fail at runtime, report it\n' +
+        '- ONLY report issues directly caused by the changed code\n' +
+        '- DO NOT mention hypothetical edge cases unless clearly relevant\n' +
+        '- DO NOT suggest speculative performance concerns\n' +
+        '- DO NOT mention integer overflow for Python integers\n' +
+        '- Ignore missing type validation unless the project already enforces strict typing\n' +
+        '\n' +
+        'Levels: Critical, Major, Minor, Info\n' +
+        'Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory\n',
       name: undefined
     }
   ],
   stream: false
 }
+[ISSUE COMMENT EVENT RECEIVED] {
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  issueNumber: 86,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX AI Review\n' +
+    '\n' +
+    '⚠️ Generated dependency file skipped: package-lock.json\n' +
+    '\n' +
+    'Large generated dependency files are excluded from AI review to reduce token usage and avoid noisy analysis.\n' +
+    '\n' +
+    'Recommendation:\n' +
+    '- Only commit lockfile changes when dependencies intentionally changed.\n' +
+    '- Avoid unnecessary lockfile churn.\n' +
+    '\n' +
+    'Suggested AI agent prompt:\n' +
+    '"Review package.json changes and regenerate lockfile only if dependency versions were intentionally updated."\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '💡 Fixed or reviewed by **PRIX AI**  \n' +
+    '🚀 https://prixai.xyz\n' +
+    '\n' +
+    'GENERATED_FILE_NOTICE',
+  isPR: true,
+  timestamp: '2026-05-08T10:51:35.620Z'
+}
+[ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'issue_comment',
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:35.621Z'
+}
+{"level":30,"time":1778237495623,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"m9s80j, m9s80j","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.43","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc037-0a8aa61f6a8e03bd4d346f33","content-length":"13013","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e18348d0-4acb-11f1-81cd-d9c3dbb0b9c3","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=4a20742d7b242b05be18ad72dce09e6ac12f379a","x-hub-signature-256":"sha256=b7ec298dbfbc2eee3cdabc11ad816d28e651a8ad54be5323a88e1397740fc490","x-request-id":"m9s80j, m9s80j","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDMiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTU1fQ.a9lEP9Cb-vQg0CaggPsgfNvnm_muKgMZYgufJrTbk-w","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":64958},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":53,"msg":"POST / 200 - 53ms"}
 {
-  id: 'gen-1778440297-3ZhEcnJeM2jZUmfEJK4o',
+  id: 'chatcmpl-983dd50b-d47a-4dc2-841b-b88549cb8998',
   object: 'chat.completion',
-  created: 1778440297,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
+  created: 1778237495,
+  model: 'llama-3.3-70b-versatile',
   choices: [
     {
       index: 0,
+      message: [Object],
       logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
+      finish_reason: 'stop'
     }
   ],
   usage: {
-    prompt_tokens: 588,
-    completion_tokens: 600,
-    total_tokens: 1188,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 548, image_tokens: 0, audio_tokens: 0 }
-  }
+    queue_time: 0.087604029,
+    prompt_tokens: 768,
+    prompt_time: 0.156065531,
+    completion_tokens: 97,
+    completion_time: 0.50096912,
+    total_tokens: 865,
+    total_time: 0.657034651
+  },
+  usage_breakdown: null,
+  system_fingerprint: 'fp_43d97c5965',
+  x_groq: { id: 'req_01kr3kdneyfpgrz1sbj2xh04hx', seed: 1211813542 },
+  service_tier: 'on_demand'
 }
-AI response time: 17938 ms
-{"level":30,"time":1778440314972,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe need to audit the change. The change shows a diff: new_hunk lines: after the divide function, they removed a blank line? Let's parse.\n\nOld code lines (from context) after line 9: line 10 blank, line 11 if __name__ == \"__main__\": line 12 print addition, line 13 print division.\n\nNew code: after line 9 (return a / b) they have line 10: dedd (???). Actually the new_hunk shows:\n\n```\n     if b == 0:\n         raise ValueError(\"Cannot divide by zero.\")\n     return a / b\n10: dedd\n11:  if __name__ == \"__main__\":\n12:      print(f\"Addition: {add(10, 5)}\")\n\\ No newline at end of file\n14:     print(f\"Division: {divide(10, 5)}\")\n```\n\nThis seems garbled. Possibly the diff is misaligned. Let's interpret: The new version seems to have inserted a line \"dedd\" at line 10? Then line 11 is \"if __name__ == \"__main__\":\" but with two spaces? Actually line 11 shows two spaces before if? The old had no leading spaces? Actually old had no indentation for if __name__ block (since it's at module level). In new, line 11 shows two spaces before if? It shows \"  if __name__ == \"__main__\":\" (two spaces). Then line 12 shows 6 spaces? Actually \"      print(f\"Addition: {add(10, 5)}\")\" (6 spaces). Then line 14 shows \"     print(f\"Division: {divide(10, 5)}\")\" (5 spaces?). This seems messed up.\n\nProbably the change inadvertently introduced indentation errors: the if __name__ block got indented, making it inside the divide function? Actually the new_hunk shows after return a / b, line 10: dedd (maybe a typo). Then line 11: two spaces then if __name__... So the if block is now inside the divide function? Because the divide function ends at line 9? Actually divide function lines: 5-9. After that, line 10 is dedd (some garbage). Then line 11 is indented two spaces, making it still at module level? Actually if there is a stray line, the indentation resets? In Python, indentation is significant; any statement at module level must have no leading whitespace. If we have a line with two spaces, that's a syntax er..."}
-PARSER: Attempting to parse response, length: 2132
-PARSER: Response preview: We need to audit the change. The change shows a diff: new_hunk lines: after the divide function, they removed a blank line? Let's parse.
-
-Old code lines (from context) after line 9: line 10 blank, lin
-PARSER: Extracted from markdown block
-PARSER: Cleaned JSON string length: 236
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'i', "if b == 0:"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'i', "if b == 0:"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440314973,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440314973,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing core/engine.ts"}
-MESSAGE_SIZE_CHARS 3266
-MESSAGE_SIZE_KB 3.189453125
+AI response time: 1016 ms
+{"level":30,"time":1778237495630,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"RAW AI RESPONSE:\n10-15: Critical | Bug - Undefined function 'ded' is referenced. \n10-15: Critical | Bug - 'ded' is called without parentheses, which will cause a syntax error if 'ded' is a function. \n14-15: Critical | Syntax - Missing parentheses when calling 'ded'. \n11-15: Major | Bug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters."}
+{"level":30,"time":1778237495631,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Structured parsing failed, falling back to legacy regex"}
+{"level":30,"time":1778237495633,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 10-15"}
+{"level":30,"time":1778237495634,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 10-15"}
+{"level":30,"time":1778237495635,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 14-15"}
+{"level":30,"time":1778237495635,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 11-15"}
+{"level":30,"time":1778237495635,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: fallbackParse = 1 (total: 1)"}
+{"level":30,"time":1778237495643,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Legacy fallback extracted 4 review(s)"}
+{"level":30,"time":1778237495645,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 1 (total: 2)"}
+{"level":30,"time":1778237495658,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 2 (total: 3)"}
+{"level":30,"time":1778237495668,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 3 (total: 4)"}
+{"level":30,"time":1778237495671,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 4 (total: 5)"}
+{"level":30,"time":1778237495674,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"reviewing e.js"}
+MESSAGE_SIZE_CHARS 2222
+MESSAGE_SIZE_KB 2.169921875
 HAS_PARENT_MESSAGE_ID false
 HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (core/engine.ts).
-Patches:
+MESSAGE_PREVIEW Review this code change. Be strict and concise.
+
+File: e.js
+
+## Diff:
 
 
 ---new_hunk---
 ```
-1: import { IEngine, EngineConfig, EngineState } from '../interfaces/IEngine';
-2: import { IStorage } from '../interfaces/IStorage';
-3: import { TaskQueue } from './queue';
-4: import { Logger } from '../logger';
-5: 
-6: /**
-7:  * Core Processing Engine V2
-8:  * 
-9:  * This engine handles multi-tenant data streams, orchestration of background workers,
-10:  * and maintains the global state machine for all asynchronous operations.
-11:
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (881 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (core/engine.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        "1: import { IEngine, EngineConfig, EngineState } from '../interfaces/IEngine';\n" +
-        "2: import { IStorage } from '../interfaces/IStorage';\n" +
-        "3: import { TaskQueue } from './queue';\n" +
-        "4: import { Logger } from '../logger';\n" +
-        '5: \n' +
-        '6: /**\n' +
-        '7:  * Core Processing Engine V2\n' +
-        '8:  * \n' +
-        '9:  * This engine handles multi-tenant data streams, orchestration of background workers,\n' +
-        '10:  * and maintains the global state machine for all asynchronous operations.\n' +
-        '11:  * \n' +
-        '12:  * Re-architected in April 2026 to support high-concurrency event loops.\n' +
-        '13:  */\n' +
-        '14: export class CoreEngine implements IEngine {\n' +
-        '15:     private state: EngineState = EngineState.IDLE;\n' +
-        '16:     private queue: TaskQueue;\n' +
-        '17:     private storage: IStorage;\n' +
-        '18:     private logger: Logger;\n' +
-        '19:     private workers: Set<Worker> = new Set();\n' +
-        '20: \n' +
-        '21:     constructor(config: EngineConfig, storage: IStorage, logger: Logger) {\n' +
-        '22:         this.storage = storage;\n' +
-        '23:         this.logger = logger;\n' +
-        '24:         this.queue = new TaskQueue(config.queueSize);\n' +
-        '25:         this.initializeWorkers(config.workerCount);\n' +
-        '26:     }\n' +
-        '27: \n' +
-        '28:     public async start(): Promise<void> {\n' +
-        '29:         if (this.state === EngineState.RUNNING) return;\n' +
-        '30:         \n' +
-        "31:         this.logger.log('INFO', 'Starting Core Engine V2...');\n" +
-        '32:         this.state = EngineState.RUNNING;\n' +
-        '33:         \n' +
-        '34:         await this.syncState();\n' +
-        '35:         this.processLoop();\n' +
-        '36:     }\n' +
-        '37: \n' +
-        '38:     private async syncState(): Promise<void> {\n' +
-        '39:         const lastSnapshot = await this.storage.getLatestSnapshot();\n' +
-        '40:         if (lastSnapshot) {\n' +
-        "41:             this.logger.log('DEBUG', `Restoring from snapshot: ${lastSnapshot.id}`);\n" +
-        '42:             // Complex restoration logic...\n' +
-        '43:         }\n' +
-        '44:     }\n' +
-        '45: \n' +
-        '46:     private async processLoop(): Promise<void> {\n' +
-        '47:         while (this.state === EngineState.RUNNING) {\n' +
-        '48:             const task = await this.queue.pop();\n' +
-        '49:             if (task) {\n' +
-        '50:                 await this.dispatch(task);\n' +
-        '51:             }\n' +
-        '52:             // CPU yielding\n' +
-        '53:             await new Promise(resolve => setTimeout(resolve, 10));\n' +
-        '54:         }\n' +
-        '55:     }\n' +
-        '56: \n' +
-        '57:     private async dispatch(task: any): Promise<void> {\n' +
-        '58:         // Multi-tenant dispatch logic\n' +
-        '59:         // ... (100+ lines of logic planned)\n' +
-        '60:     }\n' +
-        '61: \n' +
-        '62:     public stop(): void {\n' +
-        '63:         this.state = EngineState.IDLE;\n' +
-        '64:         this.workers.forEach(w => w.terminate());\n' +
-        '65:     }\n' +
-        '66: }\n' +
-        '67: // Adding more boilerplate to reach target line counts...\n' +
-        '68: // [Repeated pattern for demonstration]\n' +
-        '69: // ...\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
-}
-{
-  id: 'gen-1778440315-VcxyWJ0MMgeSkovALVJZ',
-  object: 'chat.completion',
-  created: 1778440315,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 1003,
-    completion_tokens: 600,
-    total_tokens: 1603,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 656, image_tokens: 0, audio_tokens: 0 }
-  }
-}
-AI response time: 11231 ms
-{"level":30,"time":1778440326206,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe are given a patch for a new file `core/engine.ts` (since the old hunk is empty, it's a new file).\n We are to audit the code for bugs, security issues, and logic errors.\n\n Let's break down the code:\n\n 1. Imports: \n    - IEngine, EngineConfig, EngineState from '../interfaces/IEngine'\n    - IStorage from '../interfaces/IStorage'\n    - TaskQueue from './queue'\n    - Logger from '../logger'\n\n 2. Class: CoreEngine implements IEngine\n\n 3. Properties:\n    - state: EngineState (initialized to EngineState.IDLE)\n    - queue: TaskQueue\n    - storage: IStorage\n    - logger: Logger\n    - workers: Set<Worker> (initialized as empty set)\n\n 4. Constructor:\n    - Takes config: EngineConfig, storage: IStorage, logger: Logger\n    - Assigns storage and logger\n    - Initializes queue with config.queueSize\n    - Calls initializeWorkers(config.workerCount) [Note: This method is not defined in the provided code]\n\n 5. Methods:\n    - start(): async\n        - If state is RUNNING, return early.\n        - Logs \"Starting Core Engine V2...\"\n        - Sets state to RUNNING\n        - awaits syncState()\n        - calls processLoop() [Note: processLoop is async but not awaited?]\n\n    - syncState(): async\n        - Gets latest snapshot from storage\n        - If exists, logs and does restoration (placeholder)\n\n    - processLoop(): async\n        - While state is RUNNING:\n            - pops a task from the queue (await)\n            - if task exists, dispatches it (await)\n            - then yields CPU by waiting 10ms (via setTimeout in a promise)\n\n    - dispatch(task: any): async\n        - Placeholder for multi-tenant dispatch logic (100+ lines planned)\n\n    - stop(): void\n        - Sets state to IDLE\n        - Terminates each worker in the workers set\n\n 6. There are some comments about adding boilerplate to reach line counts, but we ignore that as it's not code.\n\n Now, let's look for issues:\n\n a) In the `start` method:\n      - We set state to RUNNING and then call `syncState()` (awaited) and then `proce..."}
-PARSER: Attempting to parse response, length: 2439
-PARSER: Response preview: We are given a patch for a new file `core/engine.ts` (since the old hunk is empty, it's a new file).
- We are to audit the code for bugs, security issues, and logic errors.
-
- Let's break down the code:
-PARSER: Cleaned JSON string length: 2439
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'W', "We are giv"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'W', "We are giv"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440326206,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440326206,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing core/queue.ts"}
-MESSAGE_SIZE_CHARS 1308
-MESSAGE_SIZE_KB 1.27734375
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (core/queue.ts).
-Patches:
-
-
----new_hunk---
-```
-1: export class TaskQueue {
-2:     private items: any[] = [];
-3:     private maxSize: number;
-4: 
-5:     constructor(maxSize: number) {
-6:         this.maxSize = maxSize;
-7:     }
-8: 
-9:     public async push(item: any): Promise<boolean> {
-10:         if (this.items.length >= this.maxSize) return false;
-11:         this.items.push(item);
-12:         return true;
-13:     }
-14: 
-15:     public async pop(): Promise<any> {
-16:         
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (414 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (core/queue.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: export class TaskQueue {\n' +
-        '2:     private items: any[] = [];\n' +
-        '3:     private maxSize: number;\n' +
-        '4: \n' +
-        '5:     constructor(maxSize: number) {\n' +
-        '6:         this.maxSize = maxSize;\n' +
-        '7:     }\n' +
-        '8: \n' +
-        '9:     public async push(item: any): Promise<boolean> {\n' +
-        '10:         if (this.items.length >= this.maxSize) return false;\n' +
-        '11:         this.items.push(item);\n' +
-        '12:         return true;\n' +
-        '13:     }\n' +
-        '14: \n' +
-        '15:     public async pop(): Promise<any> {\n' +
-        '16:         return this.items.shift();\n' +
-        '17:     }\n' +
-        '18: \n' +
-        '19:     public get length(): number {\n' +
-        '20:         return this.items.length;\n' +
-        '21:     }\n' +
-        '22: }\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
-}
-{
-  id: 'gen-1778440326-mNZboTTMMcxIHHjlZD5R',
-  object: 'chat.completion',
-  created: 1778440326,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 463,
-    completion_tokens: 600,
-    total_tokens: 1063,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 709, image_tokens: 0, audio_tokens: 0 }
-  }
-}
-AI response time: 15153 ms
-{"level":30,"time":1778440341361,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe need to audit the change: new file core/queue.ts with class TaskQueue. The old hunk is empty (new file). We need to find bugs, security, logic issues.\n\nLet's examine the code:\n\n```\nexport class TaskQueue {\n    private items: any[] = [];\n    private maxSize: number;\n\n    constructor(maxSize: number) {\n        this.maxSize = maxSize;\n    }\n\n    public async push(item: any): Promise<boolean> {\n        if (this.items.length >= this.maxSize) return false;\n        this.items.push(item);\n        return true;\n    }\n\n    public async pop(): Promise<any> {\n        return this.items.shift();\n    }\n\n    public get length(): number {\n        return this.items.length;\n    }\n}\n```\n\nPotential issues:\n\n1. The push method is async but does not await anything. It's unnecessary async; could be sync. Not a bug but could be performance overhead. Might be considered \"async\" type issue.\n\n2. The pop method returns undefined when queue empty (shift returns undefined). Might be okay but could cause confusion; maybe they expect null or throw? Not necessarily a bug.\n\n3. No validation on maxSize: could be negative or zero. If maxSize <=0, push will always return false because items.length >= maxSize (0) true at start. Might be intended? Could be a bug: should validate maxSize >0.\n\n4. No thread safety: In a single-threaded JS environment, but if used with async operations and multiple awaits, there could be race conditions: e.g., two concurrent pushes could both check length < maxSize and both push, exceeding maxSize. Since push is async but no await inside, the function is not yielding, but if called from async context without await, they run sequentially? Actually if you call push without awaiting, you get a promise; but if you have multiple calls like queue.push(item1); queue.push(item2); without await, they both start synchronously, run to the first await (none), so they run synchronously until they hit an await. Since there is no await, they run to completion synchronously, so no race. Ho..."}
-PARSER: Attempting to parse response, length: 2689
-PARSER: Response preview: We need to audit the change: new file core/queue.ts with class TaskQueue. The old hunk is empty (new file). We need to find bugs, security, logic issues.
-
-Let's examine the code:
-
-```
-export class Tas
-PARSER: Extracted from markdown block
-PARSER: Cleaned JSON string length: 489
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'e', "export cla"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'e', "export cla"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440341362,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440341362,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing core/storage.ts"}
-MESSAGE_SIZE_CHARS 1676
-MESSAGE_SIZE_KB 1.63671875
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (core/storage.ts).
-Patches:
-
-
----new_hunk---
-```
-1: export interface IStorage {
-2:     getLatestSnapshot(): Promise<any>;
-3:     saveSnapshot(data: any): Promise<void>;
-4:     query(filter: any): Promise<any[]>;
+1: function updateSettings(user, newTheme) {
+2:     const updatedUser = user;
+3:     updatedUser.settings.theme = newTheme;
+4:     return updatedUser;
 5: }
 6: 
-7: export class SQLAdapter implements IStorage {
-8:     public async getLatestSnapshot(): Promise<any> {
-9:         // SQL query logic...
-10:         return null;
-11:     }
-12:     public async saveSnapshot(data: any): Promise<void> {
-13:         // INSERT logi
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
+7: const account = { id: 1, settings: { theme: 'dark' } };
+8: const newAccount = updateSettings(account, 'light');
+9: console.log(account.settings.theme);
+\ No newline at end of file
+```
+
+---old_hunk---
+```
+\ No newline at end of file
+```
+
+
+
+Initialized AI client with model: llama-3.3-70b-versatile
 REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (495 tokens) {
+sendMessage (557 tokens) {
   max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
+  model: 'llama-3.3-70b-versatile',
   temperature: 0,
   top_p: 1,
   presence_penalty: 1,
   messages: [
     {
       role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
+      content: '\n' +
         'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
+        'Current date: 2026-05-08\n' +
         'IMPORTANT: Entire response must be in ISO code: en-US\n'
     },
     {
       role: 'user',
-      content: 'Audit this change (core/storage.ts).\n' +
-        'Patches:\n' +
+      content: 'Review this code change. Be strict and concise.\n' +
+        '\n' +
+        'File: e.js\n' +
+        '\n' +
+        '## Diff:\n' +
         '\n' +
         '\n' +
         '---new_hunk---\n' +
         '```\n' +
-        '1: export interface IStorage {\n' +
-        '2:     getLatestSnapshot(): Promise<any>;\n' +
-        '3:     saveSnapshot(data: any): Promise<void>;\n' +
-        '4:     query(filter: any): Promise<any[]>;\n' +
-        '5: }\n' +
-        '6: \n' +
-        '7: export class SQLAdapter implements IStorage {\n' +
-        '8:     public async getLatestSnapshot(): Promise<any> {\n' +
-        '9:         // SQL query logic...\n' +
-        '10:         return null;\n' +
-        '11:     }\n' +
-        '12:     public async saveSnapshot(data: any): Promise<void> {\n' +
-        '13:         // INSERT logic...\n' +
-        '14:     }\n' +
-        '15:     public async query(filter: any): Promise<any[]> {\n' +
-        '16:         return [];\n' +
-        '17:     }\n' +
-        '18: }\n' +
-        '19: \n' +
-        '20: export class FileAdapter implements IStorage {\n' +
-        '21:     public async getLatestSnapshot(): Promise<any> {\n' +
-        '22:         // fs.readFile logic...\n' +
-        '23:         return null;\n' +
-        '24:     }\n' +
-        '25:     public async saveSnapshot(data: any): Promise<void> {\n' +
-        '26:         // fs.writeFile logic...\n' +
-        '27:     }\n' +
-        '28:     public async query(filter: any): Promise<any[]> {\n' +
-        '29:         return [];\n' +
-        '30:     }\n' +
-        '31: }\n' +
+        '1: function updateSettings(user, newTheme) {\r\n' +
+        '2:     const updatedUser = user;\r\n' +
+        '3:     updatedUser.settings.theme = newTheme;\r\n' +
+        '4:     return updatedUser;\r\n' +
+        '5: }\r\n' +
+        '6: \r\n' +
+        "7: const account = { id: 1, settings: { theme: 'dark' } };\r\n" +
+        "8: const newAccount = updateSettings(account, 'light');\r\n" +
+        '9: console.log(account.settings.theme);\n' +
+        '\\ No newline at end of file\n' +
         '```\n' +
         '\n' +
         '---old_hunk---\n' +
         '```\n' +
-        '\n' +
+        '\\ No newline at end of file\n' +
         '```\n' +
         '\n' +
         '\n' +
         '---end_change_section---\n' +
         '\n' +
         '\n' +
-        'Context:\n' +
+        '## Context:\n' +
         '$file_content\n' +
         '\n' +
         '$static_analysis\n' +
         '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
+        '## Instructions:\n' +
+        '- Identify real bugs only (security, logic errors, performance issues)\n' +
+        '- DO NOT suggest fixes or code changes\n' +
+        '- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"\n' +
+        '- No issues: respond "LGTM"\n' +
         '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
+        '## TIERED SEVERITY APPROACH:\n' +
         '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
+        '### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):\n' +
+        'These MUST be caught. Report even with small suspicion.\n' +
+        '- Syntax errors\n' +
+        '- Runtime failures\n' +
+        '- Invalid references/imports\n' +
+        '- Undefined variables\n' +
+        '- Disconnected logic\n' +
+        '- Crashes\n' +
+        '- Security vulnerabilities\n' +
+        '- AST failures\n' +
+        '- Type mismatches causing execution failure\n' +
         '\n' +
-        'If no issues: "LGTM"',
+        '### IMPORTANT ENGINEERING ISSUES (BALANCED):\n' +
+        '- Bad null handling\n' +
+        '- Missing validation\n' +
+        '- Race conditions\n' +
+        '- Risky assumptions\n' +
+        '- Unsafe mutations\n' +
+        '- Auth/security concerns\n' +
+        '- Performance traps\n' +
+        '\n' +
+        '### STYLE/SPECULATIVE ISSUES (CONSERVATIVE):\n' +
+        '- Theoretical performance concerns\n' +
+        '- Hypothetical edge cases\n' +
+        '- Stylistic opinions\n' +
+        '- "Could maybe" issues\n' +
+        '- Overengineering concerns\n' +
+        '\n' +
+        '## CRITICAL QUALITY RULES:\n' +
+        '- PRIORITIZE blocking issues above all else\n' +
+        '- Be moderately strict on important engineering issues\n' +
+        '- Be conservative on style/speculative issues\n' +
+        '- Prefer catching real breaking issues over avoiding false positives\n' +
+        '- If code may fail at runtime, report it\n' +
+        '- ONLY report issues directly caused by the changed code\n' +
+        '- DO NOT mention hypothetical edge cases unless clearly relevant\n' +
+        '- DO NOT suggest speculative performance concerns\n' +
+        '- DO NOT mention integer overflow for Python integers\n' +
+        '- Ignore missing type validation unless the project already enforces strict typing\n' +
+        '\n' +
+        'Levels: Critical, Major, Minor, Info\n' +
+        'Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory\n',
       name: undefined
     }
   ],
   stream: false
 }
 {
-  id: 'gen-1778440341-Y93We3KMWK0nwr1UfMgF',
+  id: 'chatcmpl-75746018-590f-412a-9d8a-e709a64b5916',
   object: 'chat.completion',
-  created: 1778440341,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
+  created: 1778237495,
+  model: 'llama-3.3-70b-versatile',
   choices: [
     {
       index: 0,
+      message: [Object],
       logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
+      finish_reason: 'stop'
     }
   ],
   usage: {
-    prompt_tokens: 551,
-    completion_tokens: 600,
-    total_tokens: 1151,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 690, image_tokens: 0, audio_tokens: 0 }
-  }
+    queue_time: 0.037157543,
+    prompt_tokens: 587,
+    prompt_time: 0.033150919,
+    completion_tokens: 35,
+    completion_time: 0.16048988,
+    total_tokens: 622,
+    total_time: 0.193640799
+  },
+  usage_breakdown: null,
+  system_fingerprint: 'fp_43d97c5965',
+  x_groq: { id: 'req_01kr3kdpe5fpr9gm3etwsagjf3', seed: 1180868597 },
+  service_tier: 'on_demand'
 }
-AI response time: 19849 ms
-{"level":30,"time":1778440361212,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe are given a change that adds a new file (core/storage.ts) with two classes: SQLAdapter and FileAdapter, both implementing the IStorage interface.\n\nLet's analyze the code:\n\n1. The interface IStorage has three methods:\n   - getLatestSnapshot(): Promise<any>\n   - saveSnapshot(data: any): Promise<void>\n   - query(filter: any): Promise<any[]>\n\n2. Both adapters (SQLAdapter and FileAdapter) implement these methods.\n\nNow, let's look for issues:\n\n- **Type Safety**: The methods use `any` for parameters and return types. This is a common issue in TypeScript because it defeats the purpose of static typing. However, note that the context might be that the data is truly generic (e.g., snapshots could be any JSON object). But using `any` can lead to runtime errors if the caller expects a specific structure and the adapter returns something else. However, without more context, we cannot say if this is a bug. But it is a code smell and might lead to issues.\n\n  However, note that the task is to find bugs, security, and logic issues. Using `any` is not a bug per se, but it can lead to bugs. Since the problem says to focus on syntax, crashes, null/undefined, logic errors, etc., we might consider this as a minor issue because it reduces type safety.\n\n- **Null Returns**: In `getLatestSnapshot`, both adapters return `null`. The return type is `Promise<any>`, so returning `null` is acceptable. However, note that the interface expects a promise that resolves to any value. Returning `null` is fine, but the caller might not expect null and might try to access properties on it, leading to a runtime error. But again, without knowing the contract, we cannot say for sure. However, it is common for such methods to return null when there is no snapshot. So this might be by design.\n\n- **Empty Array in query**: Both adapters return an empty array for `query`. This might be a placeholder, but if the adapter is supposed to actually query the storage and return results, then returning an empty array ..."}
-PARSER: Attempting to parse response, length: 2697
-PARSER: Response preview: We are given a change that adds a new file (core/storage.ts) with two classes: SQLAdapter and FileAdapter, both implementing the IStorage interface.
-
-Let's analyze the code:
-
-1. The interface IStorage
-PARSER: Cleaned JSON string length: 2697
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'W', "We are giv"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'W', "We are giv"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440361212,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440361212,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing core/utils.ts"}
-MESSAGE_SIZE_CHARS 1157
-MESSAGE_SIZE_KB 1.1298828125
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (core/utils.ts).
-Patches:
-
-
----new_hunk---
-```
-1: export const validateConfig = (config: any): boolean => {
-2:     return !!(config && config.workerCount > 0 && config.queueSize > 0);
-3: };
-4: 
-5: export const parseRawPayload = (payload: string): any => {
-6:     try {
-7:         return JSON.parse(payload);
-8:     } catch (e) {
-9:         return null;
-10:     }
-11: };
-12: 
-13: export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-```
-
----old_hunk-
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (376 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (core/utils.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: export const validateConfig = (config: any): boolean => {\n' +
-        '2:     return !!(config && config.workerCount > 0 && config.queueSize > 0);\n' +
-        '3: };\n' +
-        '4: \n' +
-        '5: export const parseRawPayload = (payload: string): any => {\n' +
-        '6:     try {\n' +
-        '7:         return JSON.parse(payload);\n' +
-        '8:     } catch (e) {\n' +
-        '9:         return null;\n' +
-        '10:     }\n' +
-        '11: };\n' +
-        '12: \n' +
-        '13: export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
+AI response time: 313 ms
+{"level":30,"time":1778237495999,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"RAW AI RESPONSE:\n1-5: Critical | Bug - Mutable object modification: The `updateSettings` function modifies the original `user` object, which could lead to unintended side effects."}
+{"level":30,"time":1778237496001,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Structured parsing failed, falling back to legacy regex"}
+{"level":30,"time":1778237496004,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 1-5"}
+{"level":30,"time":1778237496004,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: fallbackParse = 2 (total: 6)"}
+{"level":30,"time":1778237496016,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Legacy fallback extracted 1 review(s)"}
+{"level":30,"time":1778237496016,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 5 (total: 7)"}
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'deleted',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:37.210Z'
 }
-{
-  id: 'gen-1778440361-nijUKkkHpE6AWeCuz55C',
-  object: 'chat.completion',
-  created: 1778440361,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 416,
-    completion_tokens: 600,
-    total_tokens: 1016,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 654, image_tokens: 0, audio_tokens: 0 }
-  }
+{"level":30,"time":1778237497213,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"cj3DXC, cj3DXC","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.154","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc039-4aab758d10f2f25369bbf829","content-length":"26907","user-agent":"GitHub-Hookshot/8cdced8","accept":"*/*","content-type":"application/json","x-github-delivery":"e295af10-4acb-11f1-8f03-69654bcfa022","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=7930b726ffa7b7bd0752a2b9d3e7adc6adb4f16d","x-hub-signature-256":"sha256=f865fa739f113f4fe53d6e64b17b8a06ccf1762f74926300efad322d4f1e35ea","x-request-id":"cj3DXC, cj3DXC","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTU0IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU1N30.6dItoNwq3BNhPShvKD3FI0e41xEeXDWVrp4q0QsbA7E","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":64958},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":28,"msg":"POST / 200 - 28ms"}
+{"level":30,"time":1778237498281,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"o6Yp1x, o6Yp1x","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.93","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc031-277482726c31ae8d6d6e7ab5","content-length":"23141","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=86b9b8fed33744ef65633ea138c3036f9b7386b5","x-hub-signature-256":"sha256=17ab5d69502485217513805a6b256116c7bbb9b664e3c28de757681db8f24cfa","x-request-id":"o6Yp1x, o6Yp1x","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuOTMiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTQ5fQ.e46ry9po7PjVCq1ceGo55JolEyrmVejCZArbKFqHZsU","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":38515},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9002,"msg":"POST / 202 - 9003ms"}
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'deleted',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:38.394Z'
 }
-AI response time: 16238 ms
-{"level":30,"time":1778440377452,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe need to audit the change: new file core/utils.ts with three functions: validateConfig, parseRawPayload, sleep.\n\nWe need to find bugs, security, logic issues.\n\nLet's examine each.\n\nvalidateConfig: takes config: any, returns boolean. It returns !! (config && config.workerCount > 0 && config.queueSize > 0). So it checks config is truthy, workerCount > 0, queueSize > 0. If config is null/undefined, returns false. If config exists but missing workerCount or queueSize, then config.workerCount is undefined, >0? undefined > 0 is false? Actually undefined > 0 yields false? In JS, undefined > 0 is false? Let's recall: comparison with undefined yields false? Actually undefined > 0 is false because undefined is converted to NaN, and any comparison with NaN is false. So returns false. So it's fine. However, if config.workerCount is a string \"5\", >0 works? string \"5\" > 0 => true? Actually \"5\" > 0 => true because string converted to number. So okay. If workerCount is negative, returns false. If zero, false. So validation ensures positive numbers.\n\nPotential issue: config may have extra properties, but not validated. Not a bug.\n\nPotential issue: using any type loses type safety. Could be improved but not a bug.\n\nparseRawPayload: tries JSON.parse, returns null on error. That's fine. However, returning null may be ambiguous if payload is valid JSON null. JSON.parse('null') returns null, which is a valid value. The function would return null, but caller may not distinguish between parse error and actual null payload. That's a logic issue: cannot differentiate. Could throw or return optional with a flag. So it's a bug/design flaw.\n\nsleep: returns new Promise(resolve => setTimeout(resolve, ms)). That's fine. However, ms could be negative? setTimeout with negative delay is treated as 0? Actually setTimeout delay is converted to unsigned 32-bit integer, negative becomes large positive? Let's recall: setTimeout delay is converted to a 32-bit signed integer? Actually spec: delay is conve..."}
-PARSER: Attempting to parse response, length: 2544
-PARSER: Response preview: We need to audit the change: new file core/utils.ts with three functions: validateConfig, parseRawPayload, sleep.
-
-We need to find bugs, security, logic issues.
-
-Let's examine each.
-
-validateConfig: t
-PARSER: Cleaned JSON string length: 2542
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'W', "We need to"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'W', "We need to"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440377453,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440377453,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing interfaces/IEngine.ts"}
-MESSAGE_SIZE_CHARS 1172
-MESSAGE_SIZE_KB 1.14453125
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (interfaces/IEngine.ts).
-Patches:
-
-
----new_hunk---
-```
-1: export enum EngineState {
-2:     IDLE = 'IDLE',
-3:     STARTING = 'STARTING',
-4:     RUNNING = 'RUNNING',
-5:     STOPPING = 'STOPPING',
-6:     ERROR = 'ERROR'
-7: }
-8: 
-9: export interface EngineConfig {
-10:     workerCount: number;
-11:     queueSize: number;
-12:     debugMode?: boolean;
-13:     timeout?: number;
-14: }
-15: {;dedd
-16: export interface IEngine {
-17:     start(): Promise<void>;
-18:     stop(): void;
-19: }
-``
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (392 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (interfaces/IEngine.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: export enum EngineState {\n' +
-        "2:     IDLE = 'IDLE',\n" +
-        "3:     STARTING = 'STARTING',\n" +
-        "4:     RUNNING = 'RUNNING',\n" +
-        "5:     STOPPING = 'STOPPING',\n" +
-        "6:     ERROR = 'ERROR'\n" +
-        '7: }\n' +
-        '8: \n' +
-        '9: export interface EngineConfig {\n' +
-        '10:     workerCount: number;\n' +
-        '11:     queueSize: number;\n' +
-        '12:     debugMode?: boolean;\n' +
-        '13:     timeout?: number;\n' +
-        '14: }\n' +
-        '15: {;dedd\n' +
-        '16: export interface IEngine {\n' +
-        '17:     start(): Promise<void>;\n' +
-        '18:     stop(): void;\n' +
-        '19: }\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
+{"level":30,"time":1778237498401,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"nhoSBJ, nhoSBJ","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.242","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc03a-5a04b90968873b3a21bcd5f5","content-length":"26866","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e332e8fc-4acb-11f1-9c6b-19786ba614f7","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=bfd2bef44e64d17eeb588413e7ef7153487086c0","x-hub-signature-256":"sha256=99d71e0f94e99ce6e76bab67ff358ec5e3f69a55938fb80a68b169c4f5bef8f5","x-request-id":"nhoSBJ, nhoSBJ","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjQyIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU1OH0.aELSuzSoZoXNrf_hZjHmFQjypMoUypS0QFSUfqnv-Uk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":38515},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":18,"msg":"POST / 200 - 18ms"}
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'deleted',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:39.361Z'
 }
-{
-  id: 'gen-1778440377-9071gUrQuiSju3QvNrHH',
-  object: 'chat.completion',
-  created: 1778440377,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 439,
-    completion_tokens: 600,
-    total_tokens: 1039,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 681, image_tokens: 0, audio_tokens: 0 }
-  }
+{"level":30,"time":1778237499366,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"ugahhe, ugahhe","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.108","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc03b-14ab127a34b9391238e99b98","content-length":"26751","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e3c8e122-4acb-11f1-8868-e065cb8deb89","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=31904ca639efd472590ab4af73a20811f74d2793","x-hub-signature-256":"sha256=144dd722ed8b8af7b321aac7444e6737aa4208eec6e68376e9fd36679bc6de81","x-request-id":"ugahhe, ugahhe","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTA4IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU1OX0.PmSS7MdSffBwkUnIeIaavyLIyG8Uwnvmx6YsV4OFH8o","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":64958},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":31,"msg":"POST / 200 - 31ms"}
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'deleted',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:40.517Z'
 }
-AI response time: 30525 ms
-{"level":30,"time":1778440407979,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe need to audit the change: new file interfaces/IEngine.ts with enum EngineState and interfaces EngineConfig and IEngine.\n\nWe need to find bugs, security, logic issues.\n\nLet's examine the code:\n\n```\nexport enum EngineState {\n    IDLE = 'IDLE',\n    STARTING = 'STARTING',\n    RUNNING = 'RUNNING',\n    STOPPING = 'STOPPING',\n    ERROR = 'ERROR'\n}\n\nexport interface EngineConfig {\n    workerCount: number;\n    queueSize: number;\n    debugMode?: boolean;\n    timeout?: number;\n}\n\nexport interface IEngine {\n    start(): Promise<void>;\n    stop(): void;\n}\n```\n\nPotential issues:\n\n- The enum values are strings; that's fine.\n\n- EngineConfig: workerCount and queueSize are numbers, but no validation that they are positive integers. Could be negative or zero leading to issues. Not a bug per se but could be a logic issue if used incorrectly. Might be considered a minor issue.\n\n- timeout?: number: could be negative or zero; again validation missing.\n\n- debugMode?: boolean: fine.\n\n- IEngine: start returns Promise<void>, stop returns void (synchronous). Might be inconsistent: stop could also be async if it needs to await cleanup. But not necessarily a bug.\n\n- There's a stray line: line 15: `{;dedd` appears to be garbage. Look at the patch: after line 14 there is a line `{;dedd` then line 15? Actually the patch shows:\n\n```\n14: }\n15: {;dedd\n16: export interface IEngine {\n...\n```\n\nSo there is an erroneous line `{;dedd` between the EngineConfig closing brace and IEngine declaration. That is a syntax error. Indeed line 15 is invalid TypeScript. That will cause a compile error. So that's a bug (syntax). Also maybe it's a leftover from a merge.\n\nThus we have a syntax error.\n\nAlso note that the file starts with no preceding content; the old hunk is empty (new file). So the syntax error is present.\n\nThus we should report an issue: startLine 15, endLine 15, severity critical (since it prevents compilation), type syntax, title \"Invalid syntax token\", description \"Line contains `{;dedd` which is n..."}
-PARSER: Attempting to parse response, length: 2521
-PARSER: Response preview: We need to audit the change: new file interfaces/IEngine.ts with enum EngineState and interfaces EngineConfig and IEngine.
-
-We need to find bugs, security, logic issues.
-
-Let's examine the code:
-
-```
-
-PARSER: Extracted from markdown block
-PARSER: Cleaned JSON string length: 351
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'e', "export enu"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'e', "export enu"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440407979,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440407979,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing scripts/migrate.ts"}
-MESSAGE_SIZE_CHARS 1160
-MESSAGE_SIZE_KB 1.1328125
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (scripts/migrate.ts).
-Patches:
-
-
----new_hunk---
-```
-1: import { SQLAdapter } from './core/storage';
-2: 
-3: async function migrate() {
-4:     console.log('Running schema migrations for V2...');
-5:     const adapter = new SQLAdapter();
-6:     
-7:     // Step 1: Create tenants table
-8:     // Step 2: Create tasks table
-9:     // Step 3: Seed initial data
-10:     
-11:     console.log('Migration completed successfully.');
-12: }
-13: 
-14: migrate().catch(console.error);
-```
-
----old_hu
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (370 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (scripts/migrate.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        "1: import { SQLAdapter } from './core/storage';\n" +
-        '2: \n' +
-        '3: async function migrate() {\n' +
-        "4:     console.log('Running schema migrations for V2...');\n" +
-        '5:     const adapter = new SQLAdapter();\n' +
-        '6:     \n' +
-        '7:     // Step 1: Create tenants table\n' +
-        '8:     // Step 2: Create tasks table\n' +
-        '9:     // Step 3: Seed initial data\n' +
-        '10:     \n' +
-        "11:     console.log('Migration completed successfully.');\n" +
-        '12: }\n' +
-        '13: \n' +
-        '14: migrate().catch(console.error);\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
+{"level":30,"time":1778237500518,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"DylXt8, DylXt8","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.158","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc03c-22a6fc1603a49b677f6d3634","content-length":"26882","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e4642b5a-4acb-11f1-8885-d99942231f82","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=88ee07349b11f4dffeefa90c115cda8cb0033822","x-hub-signature-256":"sha256=99ed7d3b1da5cca9e74e3216cf0470291985c354ac545ac545aa5a7e9862309d","x-request-id":"DylXt8, DylXt8","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTU4IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU2MH0.OJ5i9uCKrvWAaJlWwIzQkGujRqSs-1fVY6asZ86PTgE","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":38515},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":10,"msg":"POST / 200 - 10ms"}
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+Failed to delete review comment: HttpError: Not Found
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'deleted',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:53.361Z'
 }
-{
-  id: 'gen-1778440408-fTTxCy9XjqoGaH6Af8lQ',
-  object: 'chat.completion',
-  created: 1778440408,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 411,
-    completion_tokens: 600,
-    total_tokens: 1011,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 697, image_tokens: 0, audio_tokens: 0 }
-  }
+{"level":30,"time":1778237513362,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"4MsoEB, 4MsoEB","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.110","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc049-04047f6c0383bf507f5df9f9","content-length":"26684","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ec1e2af8-4acb-11f1-859d-675407d2c4af","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=77e8aec1a0cd36418005e8d9b3223d7d42a7a8e0","x-hub-signature-256":"sha256=4fb940c1c8a70cdb0ebae48d47d73204b3e77a7569c23e89be7f968e0987c9bd","x-request-id":"4MsoEB, 4MsoEB","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTEwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3M30.7nIvGvfGEN8kV2pr_HqbdcZytbwKKGIqifsSmHtLBlY","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.14.160","remotePort":10536},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":12,"msg":"POST / 200 - 12ms"}
+Submitting review for PR #86, total comments: 5, review id: 4251670612
+{"level":30,"time":1778237516561,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"PRIX Audit completed for PR #86"}
+[ANALYTICS] {"timestamp":"2026-05-08T10:51:56.562Z","event":"PR_REVIEW_COMPLETED","prNumber":86,"repo":"Rachit-Tiwari-7/TEST-PRIX"}
+[PR REVIEW COMMENT RECEIVED] {
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  prNumber: 86,
+  commentId: 3208164163,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX AI Review\n' +
+    '\n' +
+    '🔴 Critical issue | 🔴 Critical\n' +
+    '\n' +
+    '*Syntax error in this code*\n' +
+    '\n' +
+    '`calc.py`: this code contains invalid syntax that prevents execution.\n' +
+    '\n' +
+    '**Confidence:** High\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '### 💡 Why this matters\n' +
+    '\n' +
+    '- **Execution blocked:** Code cannot run\n' +
+    '- **Parse error:** Invalid syntax prevents compilation, making future changes harder\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '### 🤖 AI Assistant\n' +
+    '\n' +
+    '<details>\n' +
+    '<summary>🤖 Prompt for AI</summary>\n' +
+    '\n' +
+    '```txt\n' +
+    'In `calc.py`, fix the syntax error in this code.\n' +
+    '\n' +
+    'Requirements:\n' +
+    '- Correct invalid tokens or incomplete statements\n' +
+    '- Verify all brackets, quotes, and semicolons are balanced\n' +
+    '- Ensure the code can parse and execute\n' +
+    '- Preserve the intended logic\n' +
+    '```\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '<details>\n' +
+    '<summary>⚙️ Validation</summary>\n' +
+    '\n' +
+    '- **AST:** Passed\n' +
+    '- **Auto-fix:** Not available\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '💡 Fixed or reviewed by **PRIX AI**  \n' +
+    '🚀 https://prixai.xyz\n' +
+    '\n' +
+    '<!-- This is an auto-generated comment by PRIX AI -->',
+  timestamp: '2026-05-08T10:51:56.917Z'
 }
-AI response time: 19594 ms
-{"level":30,"time":1778440427575,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe are given a change that adds a new file `scripts/migrate.ts` with the following content:\n\n```typescript\nimport { SQLAdapter } from './core/storage';\n\nasync function migrate() {\n    console.log('Running schema migrations for V2...');\n    const adapter = new SQLAdapter();\n    \n    // Step 1: Create tenants table\n    // Step 2: Create tasks table\n    // Step 3: Seed initial data\n    \n    console.log('Migration completed successfully.');\n}\n\nmigrate().catch(console.error);\n```\n\nWe are to audit this change for bugs, security issues, and logic errors.\n\nLet's break down the code:\n\n1. The file imports `SQLAdapter` from `./core/storage`.\n2. It defines an async function `migrate` that:\n   - Logs a message.\n   - Creates an instance of `SQLAdapter`.\n   - Has three commented steps (which are not implemented).\n   - Logs a success message.\n3. It then calls `migrate()` and catches any error, logging it to the console.\n\nIssues to look for:\n\n- **Syntax**: The code appears syntactically correct TypeScript.\n- **Crashes, null/undefined**: \n  - The `SQLAdapter` constructor might throw if it fails to initialize (e.g., database connection issues). However, the error is caught by the `.catch(console.error)` at the bottom, so it would be logged and the process would exit with an error (but not crash unhandled). \n  - However, note that the `migrate` function is async and we are using `.catch` on the promise returned by `migrate()`. This is acceptable.\n\n- **Logic errors**:\n  - The function does not actually perform any migration steps. The steps are only commented out. This means that when the migration script is run, it will log that it's running and then immediately log that it completed successfully without doing anything. This is a logic error because the migration is not actually migrating the database.\n\n- **Security & vulnerabilities**:\n  - There is no obvious security issue in the code as written. However, note that if the `SQLAdapter` is connecting to a database with hardcoded creden..."}
-PARSER: Attempting to parse response, length: 2650
-PARSER: Response preview: We are given a change that adds a new file `scripts/migrate.ts` with the following content:
-
-```typescript
-import { SQLAdapter } from './core/storage';
-
-async function migrate() {
-    console.log('Run
-PARSER: Extracted from markdown block
-PARSER: Cleaned JSON string length: 379
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'y', "typescript
-"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'y', "typescript
-"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440427576,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440427576,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing tests/heavy_integration.test.ts"}
-MESSAGE_SIZE_CHARS 1927
-MESSAGE_SIZE_KB 1.8818359375
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (tests/heavy_integration.test.ts).
-Patches:
-
-
----new_hunk---
-```
-1: /**
-2:  * Comprehensive Integration Tests for Core V2
-3:  * 
-4:  * Covering:
-5:  * - Engine startup/shutdown
-6:  * - Queue overflow handling
-7:  * - Worker race conditions
-8:  * - Snapshot recovery
-9:  * - Multi-tenant isolation
-10:  */
-11: import { CoreEngine } from '../core/engine';
-12: import { SQLAdapter } from '../core/storage';
-13: import { Logger } from '../logger';
-14: 
-15: describe('Core Integration', 
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (576 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (tests/heavy_integration.test.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: /**\n' +
-        '2:  * Comprehensive Integration Tests for Core V2\n' +
-        '3:  * \n' +
-        '4:  * Covering:\n' +
-        '5:  * - Engine startup/shutdown\n' +
-        '6:  * - Queue overflow handling\n' +
-        '7:  * - Worker race conditions\n' +
-        '8:  * - Snapshot recovery\n' +
-        '9:  * - Multi-tenant isolation\n' +
-        '10:  */\n' +
-        "11: import { CoreEngine } from '../core/engine';\n" +
-        "12: import { SQLAdapter } from '../core/storage';\n" +
-        "13: import { Logger } from '../logger';\n" +
-        '14: \n' +
-        "15: describe('Core Integration', () => {\n" +
-        '16:     let engine: CoreEngine;\n' +
-        '17:     \n' +
-        '18:     beforeEach(() => {\n' +
-        '19:         const logger = new Logger();\n' +
-        '20:         const storage = new SQLAdapter();\n' +
-        '21:         engine = new CoreEngine({ workerCount: 4, queueSize: 100 }, storage, logger);\n' +
-        '22:     });\n' +
-        '23: \n' +
-        "24:     test('Engine should process tasks sequentially', async () => {\n" +
-        '25:         await engine.start();\n' +
-        '26:         // Simulating tasks...\n' +
-        '27:         // ... (100 lines of test logic)\n' +
-        '28:     });\n' +
-        '29: \n' +
-        "30:     test('Engine should recover from storage failure', async () => {\n" +
-        '31:         // ... (100 lines of test logic)\n' +
-        '32:     });\n' +
-        '33: \n' +
-        "34:     test('Worker pool management should be stable under load', async () => {\n" +
-        '35:         // ... (100 lines of test logic)\n' +
-        '36:     });\n' +
-        '37: });\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
+[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:56.918Z'
 }
-{
-  id: 'gen-1778440427-XTqODKC9mHHAlKM8BI9R',
-  object: 'chat.completion',
-  created: 1778440427,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 653,
-    completion_tokens: 600,
-    total_tokens: 1253,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 647, image_tokens: 0, audio_tokens: 0 }
-  }
+{"level":30,"time":1778237516930,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"LozJBB, LozJBB","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.151","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-2f704467643e0f9202ca9fbe","content-length":"26875","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ee373cd0-4acb-11f1-9c76-011ecd66d324","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=07b6448a7ce34bfa0e3af3ff8ec7657a56c6309b","x-hub-signature-256":"sha256=17acbf7c55c3865086d54527de041b0fba383a791fa2a5ceee9a639c3fa601b6","x-request-id":"LozJBB, LozJBB","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTUxIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3Nn0.LREIiIWVw6k8vCxawP5gQ3PzlfIv6DOVsrbOmfnRQg8","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.14.160","remotePort":16441},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":53,"msg":"POST / 200 - 53ms"}
+[PR REVIEW COMMENT RECEIVED] {
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  prNumber: 86,
+  commentId: 3208164158,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX AI Review\n' +
+    '\n' +
+    '🔴 Critical issue | 🔴 Critical\n' +
+    '\n' +
+    '*Undefined `ded` referenced in this code*\n' +
+    '\n' +
+    '`calc.py`: this code accesses this value without validation. This throws a runtime error.\n' +
+    '\n' +
+    '**Confidence:** High\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '### 💡 Why this matters\n' +
+    '\n' +
+    '- **Runtime error:** This will likely trigger error at runtime or crash the UI\n' +
+    '- **Execution failure:** Code will not run as intended\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '### 🤖 AI Assistant\n' +
+    '\n' +
+    '<details>\n' +
+    '<summary>🤖 Prompt for AI</summary>\n' +
+    '\n' +
+    '```txt\n' +
+    'In `calc.py`, remove or correctly define the undefined `ded` reference.\n' +
+    '\n' +
+    'Requirements:\n' +
+    '- Ensure the file executes without runtime errors\n' +
+    '- Remove disconnected statements\n' +
+    '- Preserve existing arithmetic behavior\n' +
+    '- Keep main execution flow intact\n' +
+    '```\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '<details>\n' +
+    '<summary>⚙️ Validation</summary>\n' +
+    '\n' +
+    '- **AST:** Passed\n' +
+    '- **Auto-fix:** Not available\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '💡 Fixed or reviewed by **PRIX AI**  \n' +
+    '🚀 https://prixai.xyz\n' +
+    '\n' +
+    '<!-- This is an auto-generated comment by PRIX AI -->',
+  timestamp: '2026-05-08T10:51:56.964Z'
 }
-AI response time: 22957 ms
-{"level":30,"time":1778440450534,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe are given a new test file: tests/heavy_integration.test.ts\n The old hunk is empty (meaning this is a new file) and the new hunk is the entire content.\n\n Let's analyze the provided code:\n\n 1. The file is a test file for Core Integration.\n 2. It imports CoreEngine, SQLAdapter, and Logger.\n 3. It sets up a beforeEach that creates a new Logger, SQLAdapter, and CoreEngine with workerCount:4 and queueSize:100.\n 4. There are three test cases:\n    a. 'Engine should process tasks sequentially'\n    b. 'Engine should recover from storage failure'\n    c. 'Worker pool management should be stable under load'\n\n Now, we look for issues:\n\n - Syntax: The code looks syntactically correct (TypeScript).\n - However, note that the test file is missing the actual test logic (the comments say \"... (100 lines of test logic)\" but we don't see it). \n   But since we are only given the structure, we must assume that the test logic is present in the actual file (but not shown in the diff). \n   Therefore, we cannot comment on the test logic itself.\n\n Potential issues:\n\n 1. The `beforeEach` hook creates a new engine for each test, but note that the engine is started in the first test (line 25: `await engine.start();`).\n    However, the other tests do not start the engine? Let's see:\n\n    - In the first test: engine is started.\n    - In the second test: there's no start? (we don't see the logic, but the comment says \"... (100 lines of test logic)\")\n    - In the third test: same.\n\n    This could be a problem because the engine might need to be started for the tests to work. However, without seeing the test logic, we cannot be sure.\n\n    But note: the first test starts the engine, and then the test ends. The engine is not stopped. Then the next test runs in a new `beforeEach` (so a new engine is created). \n    So each test gets a fresh engine. However, the first test starts the engine and leaves it running? Then the test ends and the engine is not stopped. \n    This might cause resource leaks (like..."}
-PARSER: Attempting to parse response, length: 2468
-PARSER: Response preview: We are given a new test file: tests/heavy_integration.test.ts
- The old hunk is empty (meaning this is a new file) and the new hunk is the entire content.
-
- Let's analyze the provided code:
-
- 1. The fi
-PARSER: Cleaned JSON string length: 2468
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected token 'W', "We are giv"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected token 'W', "We are giv"... is not valid JSON
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440450534,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-{"level":30,"time":1778440450534,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"reviewing types/global.ts"}
-MESSAGE_SIZE_CHARS 1265
-MESSAGE_SIZE_KB 1.2353515625
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Audit this change (types/global.ts).
-Patches:
-
-
----new_hunk---
-```
-1: /**
-2:  * Global Type Definitions for the 2026 Ecosystem
-3:  */
-4: declare namespace Core {
-5:     type ID = string | number;
-6:     
-7:     interface Tenant {
-8:         id: ID;
-9:         name: string;
-10:         quota: number;
-11:     }
-12: ded::
-13:     interface AuditLog {
-14:         id: ID;
-15:         actor: string;
-16:         action: string;
-17:         timestamp: string;
-18:         meta: any;
-19:     }
-20: }
-21: 
-
-Initialized AI client with model: nvidia/nemotron-3-super-120b-a12b:free
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (413 tokens) {
-  max_tokens: 600,
-  model: 'nvidia/nemotron-3-super-120b-a12b:free',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: 'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-10\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Audit this change (types/global.ts).\n' +
-        'Patches:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '1: /**\n' +
-        '2:  * Global Type Definitions for the 2026 Ecosystem\n' +
-        '3:  */\n' +
-        '4: declare namespace Core {\n' +
-        '5:     type ID = string | number;\n' +
-        '6:     \n' +
-        '7:     interface Tenant {\n' +
-        '8:         id: ID;\n' +
-        '9:         name: string;\n' +
-        '10:         quota: number;\n' +
-        '11:     }\n' +
-        '12: ded::\n' +
-        '13:     interface AuditLog {\n' +
-        '14:         id: ID;\n' +
-        '15:         actor: string;\n' +
-        '16:         action: string;\n' +
-        '17:         timestamp: string;\n' +
-        '18:         meta: any;\n' +
-        '19:     }\n' +
-        '20: }\n' +
-        '21: \n' +
-        '22: export type Result<T> = { success: true; data: T } | { success: false; error: Error };\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        'Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        'Task: Find bugs, security, and logic issues.\n' +
-        'Response: JSON with "issues" array or "LGTM".\n' +
-        '\n' +
-        'Format:\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": number,\n' +
-        '      "endLine": number,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "bug|security|performance|syntax|async",\n' +
-        '      "title": "string",\n' +
-        '      "description": "string",\n' +
-        '      "impact": "string",\n' +
-        '      "confidence": number\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": number\n' +
-        '}\n' +
-        '\n' +
-        'Focus:\n' +
-        '- Syntax, crashes, null/undefined\n' +
-        '- Logic errors, race conditions\n' +
-        '- Security & vulnerabilities\n' +
-        '- Performance & memory leaks\n' +
-        '\n' +
-        'If no issues: "LGTM"',
-      name: undefined
-    }
-  ],
-  stream: false
+[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:56.967Z'
 }
-{
-  id: 'gen-1778440450-23u8Nzg1lvFbjdOmiRYU',
-  object: 'chat.completion',
-  created: 1778440450,
-  model: 'nvidia/nemotron-3-super-120b-a12b-20230311:free',
-  provider: 'Nvidia',
-  system_fingerprint: null,
-  choices: [
-    {
-      index: 0,
-      logprobs: null,
-      finish_reason: 'length',
-      native_finish_reason: 'length',
-      message: [Object]
-    }
-  ],
-  usage: {
-    prompt_tokens: 463,
-    completion_tokens: 600,
-    total_tokens: 1063,
-    cost: 0,
-    is_byok: false,
-    prompt_tokens_details: {
-      cached_tokens: 0,
-      cache_write_tokens: 0,
-      audio_tokens: 0,
-      video_tokens: 0
-    },
-    cost_details: {
-      upstream_inference_cost: 0,
-      upstream_inference_prompt_cost: 0,
-      upstream_inference_completions_cost: 0
-    },
-    completion_tokens_details: { reasoning_tokens: 585, image_tokens: 0, audio_tokens: 0 }
-  }
+{"level":30,"time":1778237516968,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"ePRhlD, ePRhlD","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.58","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-4362e2e65444f4e92d4e6d10","content-length":"26918","user-agent":"GitHub-Hookshot/8cdced8","accept":"*/*","content-type":"application/json","x-github-delivery":"ee2f74a0-4acb-11f1-983d-e9f39f9c841b","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=d2a478c3876acb9e8b86d9a5317d6aedb2f81d34","x-hub-signature-256":"sha256=1af61fa1d5d73f25292a63c4873738373ea5515b427d7cbe16a71fd01f7779c9","x-request-id":"ePRhlD, ePRhlD","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNTgiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTc2fQ.4gDEGy6GNYaomZ93NVjwKG5zFqtH9_oS893Nqb-N1-M","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.229","remotePort":38103},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":36,"msg":"POST / 200 - 36ms"}
+[PR REVIEW COMMENT RECEIVED] {
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  prNumber: 86,
+  commentId: 3208164172,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX AI Review\n' +
+    '\n' +
+    '🔴 Critical issue | 🔴 Critical\n' +
+    '\n' +
+    '*B in `e.js`*\n' +
+    '\n' +
+    'ug - Mutable object modification: The updateSettings function modifies the original user object, which could lead to ...\n' +
+    '\n' +
+    '**Confidence:** High\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '### 🤖 AI Assistant\n' +
+    '\n' +
+    '<details>\n' +
+    '<summary>🤖 Prompt for AI</summary>\n' +
+    '\n' +
+    '```txt\n' +
+    'In `e.js`, fix the B in `updateSettings`: ug - Mutable object modification: The `updateSettings` function modifies the original `user` object, which could lead to unintended side effects..\n' +
+    '\n' +
+    'Requirements:\n' +
+    '- Address the specific issue described above\n' +
+    '- Preserve existing functionality\n' +
+    '- Ensure no regressions\n' +
+    '```\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '<details>\n' +
+    '<summary>⚙️ Validation</summary>\n' +
+    '\n' +
+    '- **AST:** Passed\n' +
+    '- **Auto-fix:** Not available\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '💡 Fixed or reviewed by **PRIX AI**  \n' +
+    '🚀 https://prixai.xyz\n' +
+    '\n' +
+    '<!-- This is an auto-generated comment by PRIX AI -->',
+  timestamp: '2026-05-08T10:51:57.017Z'
 }
-AI response time: 13204 ms
-{"level":30,"time":1778440463739,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"RAW AI RESPONSE:\nWe are given a change to the file `types/global.ts`. The change is a new hunk (since the old hunk is empty) that adds a namespace `Core` and an exported type `Result<T>`.\n\nLet's break down the change:\n\nNew code:\n```\n1: /**\n2:  * Global Type Definitions for the 2026 Ecosystem\n3:  */\n4: declare namespace Core {\n5:     type ID = string | number;\n6:     \n7:     interface Tenant {\n8:         id: ID;\n9:         name: string;\n10:        quota: number;\n11:     }\n12: ded::\n13:     interface AuditLog {\n14:         id: ID;\n15:         actor: string;\n16:         action: string;\n17:         timestamp: string;\n18:         meta: any;\n19:     }\n20: }\n21: \n22: export type Result<T> = { success: true; data: T } | { success: false; error: Error };\n```\n\nWe note that there is a typo on line 12: `ded::` which is not valid TypeScript.\n\nAlso, note that the `Result` type uses `Error` (the built-in Error class) but we are not importing it. However, in a global type definition file, it is common to rely on the built-in types. But note: the `Error` type is available in the global scope in TypeScript (as part of lib.dom.d.ts or lib.es5.d.ts, etc.). So that should be okay.\n\nBut let's check for other issues:\n\n1. Line 12: `ded::` is invalid. This will cause a syntax error.\n\n2. The `meta` property in `AuditLog` is of type `any`. While `any` is allowed, it is generally discouraged because it defeats the purpose of TypeScript. However, in a global type definition, if the metadata can be arbitrary, then `any` might be acceptable. But note: the issue is about bugs, security, and logic. Using `any` is not a bug per se, but it might lead to runtime errors if the consumer expects a specific structure and doesn't check. However, the task is to find bugs, security, and logic issues. We might consider this as a minor issue (type safety) but note that the severity levels we have are: critical, major, minor, info.\n\n   Since the task is about auditing for bugs, security, and logic, and `any` is more of a type s..."}
-PARSER: Attempting to parse response, length: 2214
-PARSER: Response preview: We are given a change to the file `types/global.ts`. The change is a new hunk (since the old hunk is empty) that adds a namespace `Core` and an exported type `Result<T>`.
+[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:57.020Z'
+}
+{"level":30,"time":1778237517022,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"itRJGC, itRJGC","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.110","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-4fd8013b5448169654d113e6","content-length":"26643","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ee3c6cf0-4acb-11f1-8e40-c2ed4d983d86","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=9136c63c640c6ef8bb2223813a5429eaf6ca250e","x-hub-signature-256":"sha256=2c38de59ae66ac1e94e0ab578861b2494f3f93e704c347f19db56c8f8141941a","x-request-id":"itRJGC, itRJGC","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTEwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3Nn0.ez4DiT4mbzvw0Qt1ILNDTS6n96Vdbl2q_V9fqx0xZ5w","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.42.153","remotePort":48962},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":51,"msg":"POST / 200 - 51ms"}
+[PR REVIEW COMMENT RECEIVED] {
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  prNumber: 86,
+  commentId: 3208164174,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX AI Review\n' +
+    '\n' +
+    '⚠️ Suggestion | 🟢 Info\n' +
+    '\n' +
+    "*Yntax - Missing parentheses when calling 'ded'*\n" +
+    '\n' +
+    "yntax - Missing parentheses when calling 'ded'\n" +
+    '\n' +
+    '**Confidence:** Low\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '### 🤖 AI Assistant\n' +
+    '\n' +
+    '<details>\n' +
+    '<summary>🤖 Prompt for AI</summary>\n' +
+    '\n' +
+    '```txt\n' +
+    "In `calc.py`, fix the S in this code: yntax - Missing parentheses when calling 'ded'..\n" +
+    '\n' +
+    'Requirements:\n' +
+    '- Address the specific issue described above\n' +
+    '- Preserve existing functionality\n' +
+    '- Ensure no regressions\n' +
+    '```\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '<details>\n' +
+    '<summary>⚙️ Validation</summary>\n' +
+    '\n' +
+    '- **AST:** Passed\n' +
+    '- **Auto-fix:** Not available\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '💡 Fixed or reviewed by **PRIX AI**  \n' +
+    '🚀 https://prixai.xyz\n' +
+    '\n' +
+    '<!-- This is an auto-generated comment by PRIX AI -->',
+  timestamp: '2026-05-08T10:51:57.063Z'
+}
+[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:57.066Z'
+}
+{"level":30,"time":1778237517069,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"-va_g0, -va_g0","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.46","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-78ec784c2d092b8546d3c5b5","content-length":"26661","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ee426060-4acb-11f1-9b47-61daeecc0a32","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=04395f099cda2d183feea64ab62e32b9250c73aa","x-hub-signature-256":"sha256=4656a506d3e31f6019d67b9b9b345aae999dbb1b532e8baa4658d25daef30327","x-request-id":"-va_g0, -va_g0","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDYiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTc2fQ.SpLagA_4X7fvTWrzLA3z5fsCZZ5v5-P6reDr1AV6YqE","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":43328},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":39,"msg":"POST / 200 - 39ms"}
+[PR REVIEW COMMENT RECEIVED] {
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  prNumber: 86,
+  commentId: 3208164179,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX AI Review\n' +
+    '\n' +
+    '⚠️ Suggestion | 🟢 Info\n' +
+    '\n' +
+    '*B in `calc.py`*\n' +
+    '\n' +
+    'ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters\n' +
+    '\n' +
+    '**Confidence:** Low\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '\n' +
+    '\n' +
+    '### 🤖 AI Assistant\n' +
+    '\n' +
+    '<details>\n' +
+    '<summary>🤖 Prompt for AI</summary>\n' +
+    '\n' +
+    '```txt\n' +
+    'In `calc.py`, fix the B in this code: ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters..\n' +
+    '\n' +
+    'Requirements:\n' +
+    '- Address the specific issue described above\n' +
+    '- Preserve existing functionality\n' +
+    '- Ensure no regressions\n' +
+    '```\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '<details>\n' +
+    '<summary>⚙️ Validation</summary>\n' +
+    '\n' +
+    '- **AST:** Passed\n' +
+    '- **Auto-fix:** Not available\n' +
+    '\n' +
+    '</details>\n' +
+    '\n' +
+    '---\n' +
+    '\n' +
+    '💡 Fixed or reviewed by **PRIX AI**  \n' +
+    '🚀 https://prixai.xyz\n' +
+    '\n' +
+    '<!-- This is an auto-generated comment by PRIX AI -->',
+  timestamp: '2026-05-08T10:51:57.171Z'
+}
+[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'pull_request_review_comment',
+  action: 'created',
+  repo: 'Rachit-Tiwari-7/TEST-PRIX',
+  timestamp: '2026-05-08T10:51:57.173Z'
+}
+{"level":30,"time":1778237517175,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"N6bI2D, N6bI2D","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.115","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04d-3135b87c58bda33177d6702f","content-length":"26763","user-agent":"GitHub-Hookshot/8cdced8","accept":"*/*","content-type":"application/json","x-github-delivery":"ee46cd30-4acb-11f1-8df6-b5c86717c532","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=1b62a3df8c07c7c192edc373cdb8d8f5538a9ab7","x-hub-signature-256":"sha256=1d61209edadc19122a671b9e252948900cdfa6ca75662b4134edcacd0ab97b55","x-request-id":"N6bI2D, N6bI2D","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTE1IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3N30.Hug8LQKWGsMrHfLzd-Y5AvZp31wplN74xvzCYJnTqDw","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":30427},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":40,"msg":"POST / 200 - 40ms"}
+{"level":30,"time":1778237518765,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Successfully logged audit completion for Rachit-Tiwari-7/TEST-PRIX PR #86"}
+{"level":30,"time":1778237518796,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Successfully processed audit for PR #86"}
 
-Let's break down the change:
-PARSER: Extracted from markdown block
-PARSER: Cleaned JSON string length: 522
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Unexpected non-whitespace character after JSON at position 1
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:104:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Unexpected non-whitespace character after JSON at position 1
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:122:29)
-    at parseReview (/app/lib/src/review.js:1658:68)
-    at doReview (/app/lib/src/review.js:1126:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1393:21
-PARSER: Attempting partial extraction...
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778440463739,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"Parser: Structured parsing failed or returned no data"}
-Submitting empty review for PR #87
-{"level":30,"time":1778440464586,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","name":"event","id":"02b85b60-4ca4-11f1-9b04-78c62a35488d","msg":"PRIX Audit completed for PR #87"}
-[ANALYTICS] {"timestamp":"2026-05-10T19:14:24.586Z","event":"PR_REVIEW_COMPLETED","prNumber":87,"repo":"Rachit-Tiwari-7/TEST-PRIX"}
-{"level":30,"time":1778440466767,"pid":26,"hostname":"r-rachit-tw-prininit-4513qnfx-6105a-fllgp","name":"probot","name":"probot","msg":"Successfully logged audit completion for Rachit-Tiwari-7/TEST-PRIX PR #87"}
+
+prix-ai-automation Bot
+left a comment
+🤖 PRIX AI Review
+Reviewing 2 files...
+
+⚠️ Issues detected: 5
+5 issues need attention
+🛠 Fix all issues instantly
+calc.py
+e.js
+📂 Files affected
+calc.py
+e.js
+💡 Use !prix fix to automatically generate fixes for the issues above.
+
+🤖 Master AI Prompt
+Review and fix all issues identified in this PR.
+
+Requirements:
+- Preserve existing functionality
+- Maintain project coding style
+- Avoid modifying unrelated logic
+- Handle edge cases safely
+- Ensure tests continue passing
+
+Files requiring attention:
+- calc.py
+- e.js
+
+Issues:
+1. [Critical] Undefined `ded` referenced in this code (calc.py)
+2. [Critical] Syntax error in this code (calc.py)
+3. [💡 related to nearby change (original lines 14–15)
+
+critical] Yntax - Missing parentheses when calling 'ded' (calc.py)
+4. [💡 related to nearby change (original lines 11–15)
+
+major] B in `calc.py` (calc.py)
+5. [Critical] B in `e.js` (e.js)
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz
+
+calc.py
+Comment on lines 7 to +14
+    if b == 0:
+        raise ValueError("Cannot divide by zero.")
+    return a / b
+
+ded()
+if __name__ == "__main__":
+    print(f"Addition: {add(10, 5)}")
+    print(f"Division: {divide(10, 5)}") No newline at end of file
+    print(f"Division: {divide(10, 5)}")
+    ded
+@prix-ai-automation
+prix-ai-automation Bot
+1 hour ago
+🤖 PRIX AI Review
+🔴 Critical issue | 🔴 Critical
+
+Undefined ded referenced in this code
+
+calc.py: this code accesses this value without validation. This throws a runtime error.
+
+Confidence: High
+
+💡 Why this matters
+Runtime error: This will likely trigger error at runtime or crash the UI
+Execution failure: Code will not run as intended
+🤖 AI Assistant
+🤖 Prompt for AI
+In `calc.py`, remove or correctly define the undefined `ded` reference.
+
+Requirements:
+- Ensure the file executes without runtime errors
+- Remove disconnected statements
+- Preserve existing arithmetic behavior
+- Keep main execution flow intact
+⚙️ Validation
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz
+
+@ShaikhWarsi	Reply...
+calc.py
+Comment on lines 7 to +14
+    if b == 0:
+        raise ValueError("Cannot divide by zero.")
+    return a / b
+
+ded()
+if __name__ == "__main__":
+    print(f"Addition: {add(10, 5)}")
+    print(f"Division: {divide(10, 5)}") No newline at end of file
+    print(f"Division: {divide(10, 5)}")
+    ded
+@prix-ai-automation
+prix-ai-automation Bot
+1 hour ago
+🤖 PRIX AI Review
+🔴 Critical issue | 🔴 Critical
+
+Syntax error in this code
+
+calc.py: this code contains invalid syntax that prevents execution.
+
+Confidence: High
+
+💡 Why this matters
+Execution blocked: Code cannot run
+Parse error: Invalid syntax prevents compilation, making future changes harder
+🤖 AI Assistant
+🤖 Prompt for AI
+In `calc.py`, fix the syntax error in this code.
+
+Requirements:
+- Correct invalid tokens or incomplete statements
+- Verify all brackets, quotes, and semicolons are balanced
+- Ensure the code can parse and execute
+- Preserve the intended logic
+⚙️ Validation
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz
+
+@ShaikhWarsi	Reply...
+e.js
+Comment on lines +1 to +5
+function updateSettings(user, newTheme) {
+    const updatedUser = user;
+    updatedUser.settings.theme = newTheme;
+    return updatedUser;
+}
+@prix-ai-automation
+prix-ai-automation Bot
+1 hour ago
+🤖 PRIX AI Review
+🔴 Critical issue | 🔴 Critical
+
+B in e.js
+
+ug - Mutable object modification: The updateSettings function modifies the original user object, which could lead to ...
+
+Confidence: High
+
+🤖 AI Assistant
+🤖 Prompt for AI
+In `e.js`, fix the B in `updateSettings`: ug - Mutable object modification: The `updateSettings` function modifies the original `user` object, which could lead to unintended side effects..
+
+Requirements:
+- Address the specific issue described above
+- Preserve existing functionality
+- Ensure no regressions
+⚙️ Validation
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz
+
+@ShaikhWarsi	Reply...
+calc.py
+Comment on lines 7 to +14
+    if b == 0:
+        raise ValueError("Cannot divide by zero.")
+    return a / b
+
+ded()
+if __name__ == "__main__":
+    print(f"Addition: {add(10, 5)}")
+    print(f"Division: {divide(10, 5)}") No newline at end of file
+    print(f"Division: {divide(10, 5)}")
+    ded
+@prix-ai-automation
+prix-ai-automation Bot
+1 hour ago
+🤖 PRIX AI Review
+⚠️ Suggestion | 🟢 Info
+
+Yntax - Missing parentheses when calling 'ded'
+
+yntax - Missing parentheses when calling 'ded'
+
+Confidence: Low
+
+🤖 AI Assistant
+🤖 Prompt for AI
+In `calc.py`, fix the S in this code: yntax - Missing parentheses when calling 'ded'..
+
+Requirements:
+- Address the specific issue described above
+- Preserve existing functionality
+- Ensure no regressions
+⚙️ Validation
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz
+
+@ShaikhWarsi	Reply...
+calc.py
+Comment on lines 7 to +14
+    if b == 0:
+        raise ValueError("Cannot divide by zero.")
+    return a / b
+
+ded()
+if __name__ == "__main__":
+    print(f"Addition: {add(10, 5)}")
+    print(f"Division: {divide(10, 5)}") No newline at end of file
+    print(f"Division: {divide(10, 5)}")
+    ded
+@prix-ai-automation
+prix-ai-automation Bot
+1 hour ago
+🤖 PRIX AI Review
+⚠️ Suggestion | 🟢 Info
+
+B in calc.py
+
+ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters
+
+Confidence: Low
+
+🤖 AI Assistant
+🤖 Prompt for AI
+In `calc.py`, fix the B in this code: ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters..
+
+Requirements:
+- Address the specific issue described above
+- Preserve existing functionality
+- Ensure no regressions
+⚙️ Validation
+💡 Fixed or reviewed by PRIX AI
+🚀 https://prixai.xyz
+

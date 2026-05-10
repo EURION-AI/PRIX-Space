@@ -14,7 +14,6 @@ import {type Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Bot} from './bot'
 import {type Prompts} from './prompts'
-import {getAiLimit} from './concurrency'
 
 import {getTokenCount} from './tokenizer'
 
@@ -187,8 +186,7 @@ export const handleReviewComment = async (
         }
       }
 
-      const aiLimit = getAiLimit(options.concurrencyLimit)
-      const [reply] = await aiLimit(async () => await heavyBot.chat(prompts.renderComment(inputs), {}))
+      const [reply] = await heavyBot.chat(prompts.renderComment(inputs), {})
 
       await commenter.reviewCommentReply(pullNumber, topLevelComment, reply)
     }

@@ -1,6 +1,4 @@
 import {Probot, ApplicationFunctionOptions} from 'probot'
-// SILENCE HTTP ACCESS LOGS: Set log level to warn to hide noisy web server traffic (GET /... 304)
-process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'warn'
 import * as express from 'express'
 import {json, Request, Response, NextFunction} from 'express'
 
@@ -101,16 +99,6 @@ function getPRContext(context: any): PRContext {
  * Probot Service Entry Point
  */
 export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
-  // Force log level to warn for the app and its sub-loggers (silences HTTP noise)
-  ;(app.log as any).level = 'warn'
-  
-  // Override landing page to stop asset requests (robot.svg, primer.css, etc.)
-  if (getRouter) {
-    const router = getRouter()
-    router.get('/', (req, res) => res.status(200).send('PRIX AI Auditor is active.'))
-    router.get('/probot', (req, res) => res.status(200).send('PRIX AI Auditor is active.'))
-  }
-
   // 0. GitHub App Configuration Validation
   console.log('[GITHUB APP CONFIG] Validating configuration...')
   console.log('[GITHUB APP CONFIG] Required webhook subscriptions:')
@@ -212,14 +200,14 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       false, // Hardcoded REVIEW_SIMPLE_CHANGES
       false, // Hardcoded REVIEW_COMMENT_LGTM
       null, // Hardcoded PATH_FILTERS
-      'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.', // Optimized SYSTEM_MESSAGE
-      process.env.LIGHT_MODEL || 'google/gemma-4-26b-a4b-it:free', // Use LIGHT_MODEL from env
-      process.env.HEAVY_MODEL || 'google/gemma-4-26b-a4b-it:free', // Use HEAVY_MODEL from env
+      '', // Hardcoded SYSTEM_MESSAGE
+      'openrouter/free', // Hardcoded LIGHT_MODEL
+      'openrouter/free', // Hardcoded HEAVY_MODEL
       '0.0', // Hardcoded MODEL_TEMPERATURE
       '3', // Hardcoded RETRIES
       '120000', // Hardcoded TIMEOUT_MS
-      process.env.CONCURRENCY_LIMIT || '1', // Use CONCURRENCY_LIMIT from env
-      process.env.GITHUB_CONCURRENCY_LIMIT || '3', // Use GITHUB_CONCURRENCY_LIMIT from env
+      '1', // Hardcoded CONCURRENCY_LIMIT
+      '3', // Hardcoded GITHUB_CONCURRENCY_LIMIT
       process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // Use API_BASE_URL from env
       'en-US', // Hardcoded LANGUAGE
       process.env.CREATE_REMEDY_PR === 'true', // Use CREATE_REMEDY_PR from env
@@ -314,74 +302,63 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               setOctokit(context.octokit)
 
               // Trigger the main PRIX Audit
-              // 3. BACKGROUND THE AUDIT: Acknowledge webhook immediately, run audit in background
-              // This prevents GitHub 10s timeouts and allows queuing to work reliably
-              setTimeout(async () => {
-                try {
-                  await runAudit(context, options, prompts)
-                  
-                  // Track completion
-                  trackEvent('PR_REVIEW_COMPLETED', {
-                    prNumber,
-                    repo: `${repo.owner}/${repo.repo}`
-                  })
+              await runAudit(context, options, prompts)
 
-                  // Log audit completion to Supabase
-                  try {
-                    const githubId = payload.repository.owner.id
-                    const repoFullName = payload.repository.full_name
-                    await logAuditCompletion(githubId, repoFullName, prNumber)
-                    app.log.info(
-                      `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
-                    )
-                  } catch (logErr: any) {
-                    app.log.error(
-                      `Failed to log audit completion: ${logErr.message}`
-                    )
-                  }
-                } catch (e: any) {
-                  app.log.error(`Background audit failed: ${e.message}`)
-                  
-                  // ELITE: Post an apology message to the PR if the audit fails
-                  try {
-                    await context.octokit.issues.createComment({
-                      owner: repo.owner,
-                      repo: repo.repo,
-                      issue_number: prNumber,
-                      body: `🤖 **PRIX AI: Audit Notification**\n\nApologies! I encountered an unexpected issue while auditing this PR. This can happen due to AI provider rate limits or temporary connectivity issues.\n\n**Details:** \`${e.message}\`\n\nI'll be ready to try again if you push a new commit or trigger me manually. Sorry for the interruption! 🙏`
-                    });
-                  } catch (commentErr) {
-                    app.log.error(`Failed to post apology comment: ${commentErr}`)
-                  }
+              trackEvent('PR_REVIEW_COMPLETED', {
+                prNumber,
+                repo: `${repo.owner}/${repo.repo}`
+              })
 
-                  Sentry?.captureException?.(e, {
-                    extra: {prNumber, repo, tempDir}
-                  })
-                  trackError(e, {prNumber, repo, flow: 'audit'})
-                } finally {
-                  // Cleanup temp directory
-                  try {
-                    rmSync(tempDir, {recursive: true, force: true})
-                  } catch (cleanupErr: any) {
-                    app.log.error(
-                      `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
-                    )
-                  }
-                }
-              }, 0)
-
-              app.log.info(`PRIX Audit for PR #${prNumber} queued in background`)
+              // Log audit completion to Supabase
+              try {
+                const githubId = payload.repository.owner.id
+                const repoFullName = payload.repository.full_name
+                await logAuditCompletion(githubId, repoFullName, prNumber)
+                app.log.info(
+                  `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
+                )
+              } catch (logErr: any) {
+                app.log.error(
+                  `Failed to log audit completion: ${logErr.message}`
+                )
+                // Don't throw here, the audit itself was successful
+              }
             } catch (auditErr: any) {
+              Sentry?.captureException?.(auditErr, {
+                extra: {prNumber, repo, tempDir}
+              })
+              trackError(auditErr, {prNumber, repo, flow: 'audit'})
               throw auditErr
+            } finally {
+              // Cleanup temp directory
+              try {
+                rmSync(tempDir, {recursive: true, force: true})
+              } catch (cleanupErr: any) {
+                app.log.error(
+                  `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
+                )
+                console.error('Cleanup failed', {
+                  tempDir,
+                  error: cleanupErr.message
+                })
+              }
             }
           }
         )
+
+        app.log.info(`Successfully processed audit for PR #${prNumber}`)
       } catch (err: any) {
         Sentry?.captureException?.(err, {extra: {prNumber, repo}})
         trackError(err, {prNumber, repo, flow: 'pr_review'})
 
         const errorMessage = err.message || 'Unknown error'
         app.log.error(`PR audit failed — PR #${prNumber}: ${errorMessage}`)
+        console.error('PR_REVIEW_FAILED', {
+          prNumber,
+          repo,
+          error: errorMessage
+        })
+        // Log specific reason without crashing as per requirements
       }
     }
   )

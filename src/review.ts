@@ -27,6 +27,7 @@ let error: (msg: string) => void = console.error
 let info: (msg: string) => void = console.log
 let warning: (msg: string) => void = console.warn
 
+import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
 import {
   Commenter,
@@ -64,8 +65,6 @@ import {
   getAutoFixQuota,
   type PlanTier as AutoFixTier
 } from './auto-fix-quota'
-
-import {getAiLimit, getGithubLimit} from './concurrency'
 
 /**
  * Helper to safely extract PR number from both pull_request and issue_comment events
@@ -106,7 +105,7 @@ const ignoreKeyword = '@ai-pr-reviewer: ignore'
 // =============================================================================
 
 // Token budget constants
-const MAX_PROMPT_TOKENS = 800
+const MAX_PROMPT_TOKENS = 1200
 const MAX_RESPONSE_TOKENS = 600
 
 // Model routing thresholds
@@ -909,9 +908,8 @@ export const codeReview = async (
     info(`Failed to read architectural rules: ${e}`)
   }
 
-  // Use global concurrency queues
-  const aiConcurrencyLimit = getAiLimit(options.concurrencyLimit)
-  const githubConcurrencyLimit = getGithubLimit(options.githubConcurrencyLimit)
+  const aiConcurrencyLimit = pLimit(options.concurrencyLimit)
+  const githubConcurrencyLimit = pLimit(options.githubConcurrencyLimit)
 
   if (
     context.name !== 'pull_request' &&
@@ -1697,20 +1695,13 @@ ${hunks.oldHunk}
               )
               recordConfidenceAction('commentOnly')
 
-              // COLLAPSE LOGIC: Only collapse truly low-confidence info-level issues
-              // NEVER collapse critical, major, or bug-type issues
-              const isCritical = 
-                review.severity === 'critical' || 
-                review.severity === 'major' || 
-                review.type === 'bug' || 
-                review.type === 'security'
+              // Mark as collapsed suggestion instead of skipping
+              review.isCollapsed = true
+              review.label = '⚪ Low Confidence Suggestion'
+              review.confidence = 'low'
 
-              if (semanticConfidence === 'low' && !isCritical) {
-                review.isCollapsed = true
-                review.label = '⚪ Low Confidence Suggestion'
-                review.confidence = 'low'
-                ;(review as any).autoPREligible = false
-              }
+              // Do NOT mark as auto-PR eligible
+              ;(review as any).autoPREligible = false
             } else {
               // CONFIDENCE-BASED ACTION: Check auto-PR eligibility with size guard
               let eligibleForAutoPR = isAutoPREligible(
@@ -2217,14 +2208,13 @@ interface Review {
  * - Adds visual indicator
  */
 const formatRawResponse = (response: string, maxLines = 10): string => {
-  const responseStr = response || ''
-  const lines = responseStr
+  const lines = response
     .split('\n')
     .map(line => line.trim())
     .filter(line => line.length > 0)
     .slice(0, maxLines)
 
-  if (responseStr.split('\n').filter(l => l.trim()).length > maxLines) {
+  if (response.split('\n').filter(l => l.trim()).length > maxLines) {
     lines.push('... (truncated)')
   }
 
@@ -2236,36 +2226,25 @@ const formatRawResponse = (response: string, maxLines = 10): string => {
  * Uses JSON schema validation with fallback to legacy regex parsing
  */
 function parseReview(
-  response: string | null | undefined,
+  response: string,
   patches: Array<[number, number, string]>,
   debug = false
 ): Review[] {
-  let responseText = ''
-  if (typeof response === 'string') {
-    responseText = response
-  } else if (response != null && typeof (response as any).text === 'string') {
-    responseText = (response as any).text
-  }
-
-  if (!responseText) {
-    console.warn('Parser: Received null or undefined response from AI')
-    return []
-  }
-
-  info(`PARSER: Attempting to parse response, length: ${responseText.length}`)
-  
   // DEBUG: Always log raw response for troubleshooting
-  const preview = responseText.length > 2000 ? responseText.substring(0, 2000) + '...' : responseText
-  info(`RAW AI RESPONSE:\n${preview}`)
+  info(
+    `RAW AI RESPONSE:\n${response.substring(0, 2000)}${
+      response.length > 2000 ? '...' : ''
+    }`
+  )
 
   // Handle LGTM/no-issues case
-  const normalizedResponse = responseText.trim().toLowerCase()
+  const normalizedResponse = response.trim().toLowerCase()
   if (
     normalizedResponse === 'lgtm' ||
     normalizedResponse.includes('lgtm!') ||
     normalizedResponse.includes('no issues') ||
     normalizedResponse.includes('looks good') ||
-    responseText.trim() === ''
+    response.trim() === ''
   ) {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
@@ -2273,7 +2252,7 @@ function parseReview(
   }
 
   // Try structured JSON parsing first
-  const structuredResult = parseStructuredResponse(responseText)
+  const structuredResult = parseStructuredResponse(response)
   
   if (structuredResult.success && structuredResult.data) {
     info('Parser: Structured JSON parsing successful')
@@ -4064,7 +4043,7 @@ const getFileContext = (
   fileContent: string,
   patches: Array<[number, number, string]>,
   project: Project,
-  maxContextTokens = 800
+  maxContextTokens = 4000
 ): string => {
   if (!fileContent) return ''
   const lines = fileContent.split('\n')
