@@ -1349,6 +1349,52 @@ ${hunks.oldHunk}
 
           const reviews = parseReview(response, batch, options.debug)
 
+          // FALLBACK: If parsing returned empty but response isn't LGTM, submit raw comment
+          if (reviews.length === 0 && response.trim().length > 0) {
+            const normalizedResponse = response.trim().toLowerCase()
+            const isLGTM =
+              normalizedResponse === 'lgtm' ||
+              normalizedResponse.includes('lgtm!') ||
+              normalizedResponse.includes('no issues') ||
+              normalizedResponse.includes('looks good')
+
+            if (!isLGTM) {
+              warning(
+                `Parser returned no reviews for ${filename}, submitting raw response as general comment`
+              )
+              recordParserMetric('rawFallback', 'low')
+
+              // Format raw response for clean UX (truncate, filter empty lines)
+              const formattedResponse = formatRawResponse(response, 10)
+              info(
+                `RAW FALLBACK RESPONSE: ${formattedResponse.substring(
+                  0,
+                  200
+                )}...`
+              )
+
+              // Submit as general file-level comment
+              try {
+                if (context.payload.pull_request) {
+                  // Use first patch line as anchor point
+                  const [firstPatchStart, firstPatchEnd] = batch[0] || [1, 1]
+                  await commenter.bufferReviewComment(
+                    filename,
+                    firstPatchStart,
+                    firstPatchEnd,
+                    `**AI Review (Unparsed):**\n\n${formattedResponse}\n\n> _Note: This review could not be structured. Confidence: **LOW**_`,
+                    undefined,
+                    undefined,
+                    undefined
+                  )
+                  reviewCount += 1
+                }
+              } catch (e: any) {
+                warning(`Failed to submit raw comment: ${e as string}`)
+              }
+            }
+          }
+
           for (const review of reviews) {
             // CI Feedback Loop: If remedy is provided, try to lint it
             // --- AGENTIC REMEDY LOOP (Self-Correction) ---
@@ -1626,12 +1672,6 @@ ${hunks.oldHunk}
 
             let enhancedComment = review.comment
 
-            // Add related-to-original-lines prefix if this review was moved to nearby lines
-            if ((review as any).relatedToOriginalLines) {
-              const orig = (review as any).relatedToOriginalLines
-              enhancedComment = `> 💡 Related to nearby change (original lines ${orig.start}–${orig.end})\n\n${enhancedComment}`
-            }
-
             // Add confidence badge
             enhancedComment = `**Confidence: ${semanticConfidence.toUpperCase()}** | ${enhancedComment}`
 
@@ -1712,14 +1752,7 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode,
-                  review.impact,
-                  review.severity && review.type && review.title && review.description ? {
-                    severity: review.severity,
-                    type: review.type,
-                    title: review.title,
-                    description: review.description
-                  } : undefined
+                  originalCode
                 )
               } else {
                 await commenter.bufferReviewComment(
@@ -1730,14 +1763,7 @@ ${hunks.oldHunk}
                   astValid,
                   remedy,
                   validationConfidence,
-                  originalCode,
-                  review.impact,
-                  review.severity && review.type && review.title && review.description ? {
-                    severity: review.severity,
-                    type: review.type,
-                    title: review.title,
-                    description: review.description
-                  } : undefined
+                  originalCode
                 )
               }
             } catch (e: any) {
@@ -2051,19 +2077,13 @@ interface Review {
   startLine: number
   endLine: number
   comment: string
-  severity?: string
-  type?: string
-  title?: string
-  description?: string
   remedy?: string
-  impact?: string
   confidence?: Confidence
   isRawFallback?: boolean
   isCollapsed?: boolean
   label?: string
   autoPREligible?: boolean
   reason?: string
-  relatedToOriginalLines?: { start: number; end: number }
 }
 
 // =============================================================================
@@ -2165,12 +2185,7 @@ function parseReview(
       const review: Review = {
         startLine,
         endLine,
-        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix, skipImpact: true }),
-        severity: issue.severity,
-        type: issue.type,
-        title: issue.title,
-        description: issue.description,
-        impact: issue.impact,
+        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix }),
         confidence: issue.confidence >= 0.8 ? 'high' : issue.confidence >= 0.5 ? 'medium' : 'low'
       }
 
@@ -2187,9 +2202,135 @@ function parseReview(
     return reviews
   }
 
-  // FAIL FAST: No more legacy regex fallback for review diffs
-  info('Parser: Structured parsing failed or returned no data')
-  return []
+  // Fallback to legacy regex parsing if structured parsing fails
+  info('Parser: Structured parsing failed, falling back to legacy regex')
+  return parseReviewLegacy(response, patches, debug)
+}
+
+/**
+ * Legacy regex-based parsing as fallback
+ */
+function parseReviewLegacy(
+  response: string,
+  patches: Array<[number, number, string]>,
+  debug = false
+): Review[] {
+  const reviews: Review[] = []
+  const lines = response.split('\n')
+
+  const lineNumberRangeRegex = /(?:^|\s)(?:[Ll]ines?\s*)?(\d+)[-\s]+(\d+)[:\-\s]*/
+  const singleLineRegex = /(?:^|\s)(?:[Ll]ine\s*)?(\d+)[:\-\s]+/
+  const commentSeparator = '---'
+
+  let currentStartLine: number | null = null
+  let currentEndLine: number | null = null
+  let currentComment = ''
+  let usedStrictParsing = false
+
+  function storeReview(confidence: Confidence = 'medium'): void {
+    if (currentStartLine !== null && currentEndLine !== null) {
+      const review: Review = {
+        startLine: currentStartLine,
+        endLine: currentEndLine,
+        comment: currentComment,
+        confidence
+      }
+
+      let withinPatch = false
+      let bestPatchStartLine = -1
+      let bestPatchEndLine = -1
+      let maxIntersection = 0
+
+      for (const [startLine, endLine] of patches) {
+        const intersectionStart = Math.max(review.startLine, startLine)
+        const intersectionEnd = Math.min(review.endLine, endLine)
+        const intersectionLength = Math.max(0, intersectionEnd - intersectionStart + 1)
+
+        if (intersectionLength > maxIntersection) {
+          maxIntersection = intersectionLength
+          bestPatchStartLine = startLine
+          bestPatchEndLine = endLine
+          withinPatch = intersectionLength === review.endLine - review.startLine + 1
+        }
+
+        if (withinPatch) break
+      }
+
+      if (!withinPatch) {
+        if (bestPatchStartLine !== -1 && bestPatchEndLine !== -1) {
+          review.comment = `> 💡 Related to nearby change (original lines ${review.startLine}–${review.endLine})\n\n${review.comment}`
+          review.startLine = bestPatchStartLine
+          review.endLine = bestPatchEndLine
+        } else {
+          info(`Skipping review outside patch: lines ${review.startLine}-${review.endLine}`)
+          return
+        }
+      }
+
+      reviews.push(review)
+      info(`Stored legacy comment for line range ${currentStartLine}-${currentEndLine}`)
+    }
+  }
+
+  for (const line of lines) {
+    let lineNumberRangeMatch = line.match(lineNumberRangeRegex)
+
+    if (!lineNumberRangeMatch) {
+      const singleLineMatch = line.match(singleLineRegex)
+      if (singleLineMatch) {
+        const lineNum = parseInt(singleLineMatch[1], 10)
+        lineNumberRangeMatch = [line, lineNum.toString(), lineNum.toString()] as any
+      }
+    }
+
+    if (lineNumberRangeMatch != null) {
+      usedStrictParsing = true
+      storeReview('high')
+      currentStartLine = parseInt(lineNumberRangeMatch[1], 10)
+      currentEndLine = parseInt(lineNumberRangeMatch[2], 10)
+      const lineContent = line.substring(lineNumberRangeMatch[0].length).trim()
+      currentComment = lineContent ? lineContent + '\n' : ''
+      continue
+    }
+
+    if (line.trim() === commentSeparator) {
+      storeReview(usedStrictParsing ? 'high' : 'medium')
+      currentStartLine = null
+      currentEndLine = null
+      currentComment = ''
+      continue
+    }
+
+    if (currentStartLine !== null && currentEndLine !== null) {
+      currentComment += line + '\n'
+    }
+  }
+
+  storeReview(usedStrictParsing ? 'high' : 'medium')
+
+  if (reviews.length > 0) {
+    recordParserMetric('fallbackParse', 'medium')
+  }
+
+  // Safe fallback for unparsed responses
+  if (reviews.length === 0 && response.trim().length > 0) {
+    const hasReviewIndicators = /\b(bug|issue|error|fix|problem|warning|critical|major|minor)\b/i.test(response)
+    
+    if (hasReviewIndicators && patches.length > 0) {
+      const [firstPatchStart, firstPatchEnd] = patches[0]
+      reviews.push({
+        startLine: firstPatchStart,
+        endLine: firstPatchEnd,
+        comment: response.trim(),
+        confidence: 'medium'
+      })
+      recordParserMetric('rawFallback', 'low')
+    }
+  }
+
+  const summary = `Parser: Legacy fallback extracted ${reviews.length} review(s)`
+  info(summary)
+  return reviews
 }
 
 /**

@@ -310,9 +310,7 @@ ${tag}`
     astValid?: boolean,
     remedy?: string,
     validationConfidence?: 'strong' | 'partial' | 'failed',
-    originalCode?: string,
-    aiImpact?: string,
-    parsedIssue?: { severity: string; type: string; title: string; description: string }
+    originalCode?: string
   ) {
     // QUALITY FILTER: Skip low-confidence comments
     if (validationConfidence === 'failed' && !remedy) {
@@ -320,59 +318,71 @@ ${tag}`
       return
     }
 
-    // ARCHITECTURAL ENFORCEMENT: Only allow parsed issues from structured JSON
-    if (!parsedIssue) {
-      warning(`Commenter: Skipping unparsed comment for ${path}:${startLine} - JSON parsing failed or was bypassed`)
-      return
-    }
+    // Parse "[LEVEL] | [TYPE] - description" format
+    const levelTypeRegex = /^(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/s
+    const match = message.match(levelTypeRegex)
 
-    let level = parsedIssue.severity || 'minor'
-    let type = parsedIssue.type || 'issue'
-    let description = parsedIssue.description || ''
-    let issueTitle = parsedIssue.title || ''
-
+    let level = 'minor'
+    let type = 'issue'
+    let description = message
     let severityEmoji = '⚠️'
     let severityLabel = 'Minor'
 
-    // FIX: Force critical level for runtime-blocking issues
-    const descLower = description.toLowerCase()
-    if (
-      /undefined|syntax error|runtime error|invalid token|import error|cannot find|nameerror|typeerror|referenceerror/i.test(
-        descLower
-      )
-    ) {
-      level = 'critical'
-    }
+    if (match != null) {
+      level = match[1].toLowerCase()
+      type = match[2]
+      description = match[3].trim()
 
-    if (level === 'critical') {
-      severityEmoji = '🔴'
-      severityLabel = 'Critical Runtime Issue'
-    } else if (level === 'major') {
-      severityEmoji = '🟠'
-      severityLabel = 'Major'
-    } else if (level === 'minor') {
-      severityEmoji = '🟡'
-      severityLabel = 'Minor'
-    } else if (level === 'info') {
-      severityEmoji = '🔵'
-      severityLabel = 'Info'
+      // FIX: Force critical level for runtime-blocking issues
+      const descLower = description.toLowerCase()
+      if (/undefined|syntax error|runtime error|invalid token|import error|cannot find|nameerror|typeerror|referenceerror/i.test(descLower)) {
+        level = 'critical'
+      }
+
+      if (level === 'critical') {
+        severityEmoji = '🔴'
+        severityLabel = 'Critical Runtime Issue'
+      } else if (level === 'major') {
+        severityEmoji = '🟠'
+        severityLabel = 'Major'
+      } else if (level === 'minor') {
+        severityEmoji = '🟡'
+        severityLabel = 'Minor'
+      } else if (level === 'info') {
+        severityEmoji = '🔵'
+        severityLabel = 'Info'
+      }
     }
 
     // Extract function name and variable names for context
     const functionName = this.extractFunctionName(description, remedy)
     const context = this.extractCodeContext(description, remedy, type)
 
-    // Clean up description
-    const cleanDescription = description
+    // Clean up description using consolidated normalizer
+    let cleanDescription = normalizeReviewLanguage(description)
+    cleanDescription = stripMarkdown(cleanDescription)
+    cleanDescription = cleanDescription.replace(/confidence\s*:\s*(high|medium|low)/gi, '').trim()
 
-    // Generate issue title - Capitalize it
-    issueTitle = issueTitle.trim()
-    issueTitle = issueTitle.charAt(0).toUpperCase() + issueTitle.slice(1)
+    if (!cleanDescription) {
+      cleanDescription = description.replace(/```[\s\S]*?```/g, '').trim()
+    }
 
-    // Generate short description - Basic cleanup for AI description
-    let shortDesc = description.trim()
-    shortDesc = shortDesc.charAt(0).toUpperCase() + shortDesc.slice(1)
-    if (!shortDesc.endsWith('.')) shortDesc += '.'
+    // Generate issue title (italic, specific) - FIX 1: Clean header
+    const issueTitle = this.generateIssueTitle(
+      cleanDescription,
+      type,
+      functionName,
+      path
+    )
+
+    // Generate short description (1-2 lines, no may/might)
+    const shortDesc = this.generateShortDescriptionV2(
+      cleanDescription,
+      type,
+      path,
+      functionName,
+      context
+    )
 
     // Format confidence (High/Medium/Low)
     const confidence = this.mapConfidence(level, astValid, validationConfidence)
@@ -401,13 +411,10 @@ ${tag}`
 
     // PART 2 & 3: Reordered structure - Always show Suggested Fix if remedy exists
     // PART 3: Only show Why this matters if impact is specific (not generic)
-    // PRIORITIZE: AI-provided impact over hardcoded patterns
-    const impactText = aiImpact 
-      ? (aiImpact.startsWith('-') ? aiImpact : `- ${aiImpact}`)
-      : this.generateCleanImpact(type, level, {
-          ...context,
-          rawDescription: description
-        })
+    const impactText = this.generateCleanImpact(type, level, {
+      ...context,
+      rawDescription: description
+    })
     const hasSpecificImpact =
       impactText && !impactText.includes('Code quality: can be improved')
 

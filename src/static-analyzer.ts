@@ -35,7 +35,7 @@ function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
     if (openBrackets !== closeBrackets) {
       findings.push({
         line: lineNum,
-        severity: 'error',
+        severity: 'warning',
         message: 'Unmatched parentheses detected',
         rule: 'syntax-balance'
       })
@@ -47,7 +47,7 @@ function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
     if (openBraces !== closeBraces) {
       findings.push({
         line: lineNum,
-        severity: 'error',
+        severity: 'warning',
         message: 'Unmatched braces detected',
         rule: 'syntax-balance'
       })
@@ -75,7 +75,7 @@ function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
     if (openBrackets !== closeBrackets) {
       findings.push({
         line: lineNum,
-        severity: 'error',
+        severity: 'warning',
         message: 'Unmatched parentheses detected',
         rule: 'syntax-balance'
       })
@@ -87,7 +87,7 @@ function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
     if (openBraces !== closeBraces) {
       findings.push({
         line: lineNum,
-        severity: 'error',
+        severity: 'warning',
         message: 'Unmatched braces detected',
         rule: 'syntax-balance'
       })
@@ -99,7 +99,7 @@ function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
     if (openSquare !== closeSquare) {
       findings.push({
         line: lineNum,
-        severity: 'error',
+        severity: 'warning',
         message: 'Unmatched brackets detected',
         rule: 'syntax-balance'
       })
