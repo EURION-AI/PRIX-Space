@@ -254,8 +254,10 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
     }
 
     let responseText = ''
-    if (response != null) {
+    if (response != null && typeof response.text === 'string') {
       responseText = response.text
+    } else if (response != null && (response as any).text === null) {
+      warning('AI provider returned null text in response object')
     }
 
     const newIds: Ids = {

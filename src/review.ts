@@ -27,7 +27,6 @@ let error: (msg: string) => void = console.error
 let info: (msg: string) => void = console.log
 let warning: (msg: string) => void = console.warn
 
-import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
 import {
   Commenter,
@@ -65,6 +64,8 @@ import {
   getAutoFixQuota,
   type PlanTier as AutoFixTier
 } from './auto-fix-quota'
+
+import {getAiLimit, getGithubLimit} from './concurrency'
 
 /**
  * Helper to safely extract PR number from both pull_request and issue_comment events
@@ -908,8 +909,9 @@ export const codeReview = async (
     info(`Failed to read architectural rules: ${e}`)
   }
 
-  const aiConcurrencyLimit = pLimit(options.concurrencyLimit)
-  const githubConcurrencyLimit = pLimit(options.githubConcurrencyLimit)
+  // Use global concurrency queues
+  const aiConcurrencyLimit = getAiLimit(options.concurrencyLimit)
+  const githubConcurrencyLimit = getGithubLimit(options.githubConcurrencyLimit)
 
   if (
     context.name !== 'pull_request' &&
@@ -2226,10 +2228,15 @@ const formatRawResponse = (response: string, maxLines = 10): string => {
  * Uses JSON schema validation with fallback to legacy regex parsing
  */
 function parseReview(
-  response: string,
+  response: string | null | undefined,
   patches: Array<[number, number, string]>,
   debug = false
 ): Review[] {
+  // SAFETY: Handle null/undefined response to prevent crashes
+  if (response == null) {
+    console.warn('Parser: Received null or undefined response from AI')
+    return []
+  }
   // DEBUG: Always log raw response for troubleshooting
   info(
     `RAW AI RESPONSE:\n${response.substring(0, 2000)}${

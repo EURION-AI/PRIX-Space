@@ -201,13 +201,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       false, // Hardcoded REVIEW_COMMENT_LGTM
       null, // Hardcoded PATH_FILTERS
       '', // Hardcoded SYSTEM_MESSAGE
-      'openrouter/free', // Hardcoded LIGHT_MODEL
-      'openrouter/free', // Hardcoded HEAVY_MODEL
+      process.env.LIGHT_MODEL || 'openrouter/free', // Use LIGHT_MODEL from env
+      process.env.HEAVY_MODEL || 'openrouter/free', // Use HEAVY_MODEL from env
       '0.0', // Hardcoded MODEL_TEMPERATURE
       '3', // Hardcoded RETRIES
       '120000', // Hardcoded TIMEOUT_MS
-      '1', // Hardcoded CONCURRENCY_LIMIT
-      '3', // Hardcoded GITHUB_CONCURRENCY_LIMIT
+      process.env.CONCURRENCY_LIMIT || '1', // Use CONCURRENCY_LIMIT from env
+      process.env.GITHUB_CONCURRENCY_LIMIT || '3', // Use GITHUB_CONCURRENCY_LIMIT from env
       process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // Use API_BASE_URL from env
       'en-US', // Hardcoded LANGUAGE
       process.env.CREATE_REMEDY_PR === 'true', // Use CREATE_REMEDY_PR from env
@@ -302,63 +302,74 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               setOctokit(context.octokit)
 
               // Trigger the main PRIX Audit
-              await runAudit(context, options, prompts)
+              // 3. BACKGROUND THE AUDIT: Acknowledge webhook immediately, run audit in background
+              // This prevents GitHub 10s timeouts and allows queuing to work reliably
+              setTimeout(async () => {
+                try {
+                  await runAudit(context, options, prompts)
+                  
+                  // Track completion
+                  trackEvent('PR_REVIEW_COMPLETED', {
+                    prNumber,
+                    repo: `${repo.owner}/${repo.repo}`
+                  })
 
-              trackEvent('PR_REVIEW_COMPLETED', {
-                prNumber,
-                repo: `${repo.owner}/${repo.repo}`
-              })
+                  // Log audit completion to Supabase
+                  try {
+                    const githubId = payload.repository.owner.id
+                    const repoFullName = payload.repository.full_name
+                    await logAuditCompletion(githubId, repoFullName, prNumber)
+                    app.log.info(
+                      `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
+                    )
+                  } catch (logErr: any) {
+                    app.log.error(
+                      `Failed to log audit completion: ${logErr.message}`
+                    )
+                  }
+                } catch (e: any) {
+                  app.log.error(`Background audit failed: ${e.message}`)
+                  
+                  // ELITE: Post an apology message to the PR if the audit fails
+                  try {
+                    await context.octokit.issues.createComment({
+                      owner: repo.owner,
+                      repo: repo.repo,
+                      issue_number: prNumber,
+                      body: `🤖 **PRIX AI: Audit Notification**\n\nApologies! I encountered an unexpected issue while auditing this PR. This can happen due to AI provider rate limits or temporary connectivity issues.\n\n**Details:** \`${e.message}\`\n\nI'll be ready to try again if you push a new commit or trigger me manually. Sorry for the interruption! 🙏`
+                    });
+                  } catch (commentErr) {
+                    app.log.error(`Failed to post apology comment: ${commentErr}`)
+                  }
 
-              // Log audit completion to Supabase
-              try {
-                const githubId = payload.repository.owner.id
-                const repoFullName = payload.repository.full_name
-                await logAuditCompletion(githubId, repoFullName, prNumber)
-                app.log.info(
-                  `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
-                )
-              } catch (logErr: any) {
-                app.log.error(
-                  `Failed to log audit completion: ${logErr.message}`
-                )
-                // Don't throw here, the audit itself was successful
-              }
+                  Sentry?.captureException?.(e, {
+                    extra: {prNumber, repo, tempDir}
+                  })
+                  trackError(e, {prNumber, repo, flow: 'audit'})
+                } finally {
+                  // Cleanup temp directory
+                  try {
+                    rmSync(tempDir, {recursive: true, force: true})
+                  } catch (cleanupErr: any) {
+                    app.log.error(
+                      `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
+                    )
+                  }
+                }
+              }, 0)
+
+              app.log.info(`PRIX Audit for PR #${prNumber} queued in background`)
             } catch (auditErr: any) {
-              Sentry?.captureException?.(auditErr, {
-                extra: {prNumber, repo, tempDir}
-              })
-              trackError(auditErr, {prNumber, repo, flow: 'audit'})
               throw auditErr
-            } finally {
-              // Cleanup temp directory
-              try {
-                rmSync(tempDir, {recursive: true, force: true})
-              } catch (cleanupErr: any) {
-                app.log.error(
-                  `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
-                )
-                console.error('Cleanup failed', {
-                  tempDir,
-                  error: cleanupErr.message
-                })
-              }
             }
           }
         )
-
-        app.log.info(`Successfully processed audit for PR #${prNumber}`)
       } catch (err: any) {
         Sentry?.captureException?.(err, {extra: {prNumber, repo}})
         trackError(err, {prNumber, repo, flow: 'pr_review'})
 
         const errorMessage = err.message || 'Unknown error'
         app.log.error(`PR audit failed — PR #${prNumber}: ${errorMessage}`)
-        console.error('PR_REVIEW_FAILED', {
-          prNumber,
-          repo,
-          error: errorMessage
-        })
-        // Log specific reason without crashing as per requirements
       }
     }
   )
