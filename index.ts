@@ -1,4 +1,6 @@
 import {Probot, ApplicationFunctionOptions} from 'probot'
+// SILENCE HTTP ACCESS LOGS: Set log level to warn to hide noisy web server traffic (GET /... 304)
+process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'warn'
 import * as express from 'express'
 import {json, Request, Response, NextFunction} from 'express'
 
