@@ -113,6 +113,12 @@ function validateReviewIssue(issue: any): string | null {
  * This is CRITICAL - many valid detections are lost due to parser strictness
  */
 export function parseStructuredResponse(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
+  // CRITICAL: Add null check to prevent substring error
+  if (!raw) {
+    console.log('PARSER: Null or empty response received')
+    return { success: false, error: 'Null or empty response' }
+  }
+  
   console.log('PARSER: Attempting to parse response, length:', raw.length)
   console.log('PARSER: Response preview:', raw.substring(0, 200))
   

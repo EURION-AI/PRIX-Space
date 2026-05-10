@@ -1701,6 +1701,19 @@ const generateImplementationPlanWithPrompt = async (
   const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
 
   // CRITICAL: Log raw AI response before any processing
+  if (!response) {
+    console.log('RAW_AI_RESPONSE: Null response received')
+    return {
+      understanding: 'Failed to generate plan due to null response',
+      phases: [],
+      estimatedScope: { filesAffected: 0, effort: 'Unknown', riskLevel: 'Low' },
+      complexity: 'Medium',
+      relevantAreas: [],
+      testingChecklist: [],
+      aiPrompts: []
+    }
+  }
+  
   console.log('RAW_AI_RESPONSE', { length: response.length, preview: response.substring(0, 500) })
   console.log('RAW_RESPONSE_FULL', response)
 

@@ -747,30 +747,15 @@ const clearAllCaches = async (): Promise<void> => {
 // =============================================================================
 
 /**
- * Determine which bot to use based on diff characteristics
+ * Simplified model selection - always use heavy bot to prevent multi-model chaos
  */
 const selectBotForDiff = (
   lightBot: Bot,
   heavyBot: Bot,
   patches: Array<[number, number, string]>
 ): {bot: Bot; reason: string} => {
-  const totalLines = patches.reduce((sum, [, , patch]) => {
-    return sum + patch.split('\n').length
-  }, 0)
-
-  // Small, simple diffs -> light model
-  if (totalLines <= SMALL_DIFF_THRESHOLD_LINES) {
-    return {bot: lightBot, reason: 'small_diff'}
-  }
-
-  // Check if trivial -> light model
-  const allPatches = patches.map(([, , p]) => p).join('\n')
-  if (isTrivialDiff(allPatches)) {
-    return {bot: lightBot, reason: 'trivial_diff'}
-  }
-
-  // Default to heavy model for complex changes
-  return {bot: heavyBot, reason: 'complex_diff'}
+  // ALWAYS use heavy bot to ensure consistent model usage across session
+  return {bot: heavyBot, reason: 'consistent_model'}
 }
 
 // Helper to generate cache key for a fix attempt
@@ -2250,6 +2235,12 @@ function parseReview(
   patches: Array<[number, number, string]>,
   debug = false
 ): Review[] {
+  // CRITICAL: Add null check to prevent substring error
+  if (!response) {
+    warning('Parser: Null response received')
+    return []
+  }
+  
   // DEBUG: Always log raw response for troubleshooting
   info(
     `RAW AI RESPONSE:\n${response.substring(0, 2000)}${
