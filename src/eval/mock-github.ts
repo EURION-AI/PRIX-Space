@@ -198,7 +198,6 @@ export class MockGitHubLayer {
  */
 export function suppressGitHubCalls(): void {
   // Set environment variable to disable actual GitHub integration
-  process.env.PRIX_EVAL_MODE = 'true'
   process.env.ENABLE_AUTO_PR = 'false' // Disable auto-PR in eval mode by default
 }
 
@@ -206,5 +205,5 @@ export function suppressGitHubCalls(): void {
  * Restore GitHub calls (clear eval mode)
  */
 export function restoreGitHubCalls(): void {
-  delete process.env.PRIX_EVAL_MODE
+  // No eval mode to clear since PRIX_EVAL_MODE is not allowed
 }

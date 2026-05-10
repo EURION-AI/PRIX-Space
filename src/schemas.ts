@@ -126,53 +126,7 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
       return { success: false, error: validation.error }
     }
   } catch (e) {
-    // If JSON parsing fails, try to parse legacy format as fallback
-    return parseLegacyFormat(raw)
-  }
-}
-
-/**
- * Legacy format parser as fallback
- * Parses "[startLine-endLine]: [LEVEL] | [TYPE] - [description]" format
- */
-function parseLegacyFormat(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
-  try {
-    const lines = raw.split('\n').filter(l => l.trim())
-    const issues: ReviewIssue[] = []
-    
-    // Regex for legacy format: "[start-end]: LEVEL | TYPE - description"
-    const legacyRegex = /^\[(\d+)-(\d+)\]:\s*(\w+)\s*\|\s*(\w+)\s*-?\s*(.+)$/i
-    
-    for (const line of lines) {
-      const match = line.match(legacyRegex)
-      if (match) {
-        const [, start, end, level, type, desc] = match
-        issues.push({
-          severity: level.toLowerCase() as any,
-          type: type.toLowerCase() as any,
-          title: desc.trim(),
-          description: desc.trim(),
-          impact: 'Potential issue detected',
-          confidence: 0.7, // Default confidence for legacy format
-          startLine: parseInt(start, 10),
-          endLine: parseInt(end, 10)
-        })
-      }
-    }
-    
-    if (issues.length > 0) {
-      return { 
-        success: true, 
-        data: { 
-          issues, 
-          confidence: 0.7 
-        } 
-      }
-    }
-    
-    return { success: false, error: 'Could not parse legacy format' }
-  } catch (e) {
-    return { success: false, error: `Legacy parse error: ${e}` }
+    return { success: false, error: `JSON parse error: ${e}` }
   }
 }
 
@@ -219,7 +173,7 @@ function generateFixDirection(issue: ReviewIssue): string | null {
 /**
  * Render ReviewResponse to markdown comment with PROMINENT confidence display
  */
-export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string }): string {
+export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string; skipImpact?: boolean }): string {
   const severityEmoji = {
     critical: '🔴',
     major: '🟠',
@@ -254,7 +208,7 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
     markdown += `**Validated:** ${validationStatus}\n\n`
   }
 
-  if (issue.impact) {
+  if (issue.impact && !validationInfo?.skipImpact) {
     markdown += `---\n\n### 💡 Why this matters\n\n${issue.impact}\n\n---\n\n`
   }
 

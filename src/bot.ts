@@ -1,6 +1,6 @@
 // Node 20 includes native fetch support
 
-// AI Client for Groq with Failover Support
+// AI Client with Failover Support
 // Fallback shims for Probot runtime
 const info = console.log
 const warning = console.warn
@@ -33,8 +33,12 @@ export interface Ids {
 class TokenThrottler {
   private static usage: {timestamp: number; tokens: number}[] = []
   private static readonly WINDOW_MS = 60000
-  private static readonly LIMIT = 11000 // 11k safe limit for 12k TPM
   private static readonly mutex = new Mutex()
+
+  // Hardcoded TPM limit for OpenRouter free tier
+  private static get LIMIT(): number {
+    return 30000
+  }
 
   static async throttle(estimatedTokens: number): Promise<void> {
     // CRITICAL: Wrap all state mutation in mutex to prevent race conditions
@@ -43,15 +47,16 @@ class TokenThrottler {
       this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
 
       const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
+      const limit = this.LIMIT
 
-      if (currentTokens + estimatedTokens > this.LIMIT) {
+      if (currentTokens + estimatedTokens > limit) {
         // Calculate wait time based on oldest entry
         const oldestTimestamp =
           this.usage.length > 0 ? this.usage[0].timestamp : now
         const waitTime = this.WINDOW_MS - (now - oldestTimestamp) + 1000
         info(
           `TPM Limit approaching (${currentTokens}/${
-            this.LIMIT
+            limit
           } tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`
         )
 
@@ -98,7 +103,7 @@ export class Bot {
   }
 
   private initClient(): void {
-    const apiKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY
+    const apiKey = process.env.OPENROUTER_API_KEY || process.env.AI_API_KEY
     if (apiKey) {
       const currentDate = new Date().toISOString().split('T')[0]
       const limits = new TokenLimits(this.currentModel)
@@ -123,7 +128,7 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
       })
       info(`Initialized AI client with model: ${this.currentModel}`)
     } else {
-      throw new Error("Missing 'GROQ_API_KEY' or 'AI_API_KEY'")
+      throw new Error("Missing 'OPENROUTER_API_KEY' or 'AI_API_KEY'")
     }
   }
 

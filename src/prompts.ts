@@ -47,8 +47,28 @@ $static_analysis
 ## Instructions:
 - Identify real bugs only (security, logic errors, performance issues)
 - DO NOT suggest fixes or code changes
-- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"
-- No issues: respond "LGTM"
+- Respond with a JSON object containing a list of issues.
+- Each issue MUST include: startLine, endLine, severity, type, title, description, and impact (why it matters).
+- If no issues are found, respond with "LGTM".
+
+## JSON Format:
+\`\`\`json
+{
+  "issues": [
+    {
+      "startLine": 10,
+      "endLine": 12,
+      "severity": "critical",
+      "type": "bug",
+      "title": "Short title",
+      "description": "Detailed description",
+      "impact": "Why this matters: specific consequence of this bug",
+      "confidence": 0.9
+    }
+  ],
+  "confidence": 0.9
+}
+\`\`\`
 
 ## TIERED SEVERITY APPROACH:
 
@@ -93,7 +113,7 @@ These MUST be caught. Report even with small suspicion.
 - Ignore missing type validation unless the project already enforces strict typing
 
 Levels: Critical, Major, Minor, Info
-Types: Security, Bug, Performance
+Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory
 `
 
   // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT

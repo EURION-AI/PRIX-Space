@@ -37,7 +37,8 @@ class Database {
     const res = await Database.getPool().query(text, params)
     const duration = Date.now() - start
 
-    if (process.env.DEBUG === 'true') {
+    // Debug logging disabled
+    if (false) {
       console.log('[DB_QUERY]', {text, duration, rows: res.rowCount})
     }
 

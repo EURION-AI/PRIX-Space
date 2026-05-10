@@ -4,7 +4,7 @@ export class TokenLimits {
   responseTokens: number
   knowledgeCutOff: string
 
-  constructor(model = 'groq/compound') {
+  constructor(model = 'openrouter/free') {
     this.knowledgeCutOff = '2023-12-01'
 
     // Default for modern large context models
@@ -13,8 +13,8 @@ export class TokenLimits {
 
     if (model.includes('kimi-k2')) {
       this.maxTokens = 256000
-    } else if (model.includes('groq') || model.includes('llama-3.3')) {
-      // Groq 'On Demand' tier has strict TPM limits (e.g. 12k-16k)
+    } else if (model.includes('llama-3.3')) {
+      // Models with strict TPM limits
       // We must cap the context to avoid 'Request too large' 413 errors
       this.maxTokens = 12000
       this.responseTokens = 3000 // Leave more room for input

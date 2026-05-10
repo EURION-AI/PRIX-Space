@@ -193,26 +193,25 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   // Helper to initialize options from environment variables
   const getOptions = () => {
     return new Options(
-      true, // Hardcoded DEBUG to true
-      process.env.DISABLE_REVIEW === 'true',
-      process.env.DISABLE_RELEASE_NOTES === 'true',
-      process.env.MAX_FILES || '0',
-      process.env.REVIEW_SIMPLE_CHANGES === 'true',
-      process.env.REVIEW_COMMENT_LGTM === 'true',
-      process.env.PATH_FILTERS ? process.env.PATH_FILTERS.split(',') : null,
-      process.env.SYSTEM_MESSAGE || '',
-      'groq/compound', // Hardcoded LIGHT_MODEL
-      'llama-3.3-70b-versatile', // Hardcoded HEAVY_MODEL
-      process.env.MODEL_TEMPERATURE || '0.0',
-      process.env.RETRIES || '3',
-      process.env.TIMEOUT_MS || '120000',
-      // Bug #4 Fix: concurrency of 1 ensures TokenThrottler works correctly.
-      process.env.CONCURRENCY_LIMIT || '1',
-      process.env.GITHUB_CONCURRENCY_LIMIT || '3',
-      'https://api.groq.com/openai/v1', // Hardcoded API_BASE_URL
-      process.env.LANGUAGE || 'en-US',
-      true, // Hardcoded for autonomous fix PRs
-      process.env.ENABLE_AUTO_PR === 'true' // SECURITY: explicit opt-in required
+      true, // Hardcoded DEBUG
+      false, // Hardcoded DISABLE_REVIEW
+      false, // Hardcoded DISABLE_RELEASE_NOTES
+      '0', // Hardcoded MAX_FILES
+      false, // Hardcoded REVIEW_SIMPLE_CHANGES
+      false, // Hardcoded REVIEW_COMMENT_LGTM
+      null, // Hardcoded PATH_FILTERS
+      '', // Hardcoded SYSTEM_MESSAGE
+      'openrouter/free', // Hardcoded LIGHT_MODEL
+      'openrouter/free', // Hardcoded HEAVY_MODEL
+      '0.0', // Hardcoded MODEL_TEMPERATURE
+      '3', // Hardcoded RETRIES
+      '120000', // Hardcoded TIMEOUT_MS
+      '1', // Hardcoded CONCURRENCY_LIMIT
+      '3', // Hardcoded GITHUB_CONCURRENCY_LIMIT
+      process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // Use API_BASE_URL from env
+      'en-US', // Hardcoded LANGUAGE
+      process.env.CREATE_REMEDY_PR === 'true', // Use CREATE_REMEDY_PR from env
+      process.env.ENABLE_AUTO_PR === 'true' // Use ENABLE_AUTO_PR from env
     )
   }
 

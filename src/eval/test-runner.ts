@@ -164,14 +164,14 @@ export class TestRunner {
           false, // reviewCommentLGTM
           null, // pathFilters
           '', // systemMessage
-          'groq/compound', // lightModel
-          'llama-3.3-70b-versatile', // heavyModel
+          'openrouter/free', // lightModel
+          'openrouter/free', // heavyModel
           '0.0', // modelTemperature
           '3', // retries
           '120000', // timeoutMS
           '6', // concurrencyLimit
           '6', // githubConcurrencyLimit
-          'https://api.groq.com/openai/v1', // apiBaseUrl
+          'https://openrouter.ai/api/v1', // apiBaseUrl
           'en-US', // language
           false, // createRemedyPR
           !this.options.skipAutoPR // enableAutoPR

@@ -26,19 +26,10 @@ export class Options {
   enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
 
   static readonly HEAVY_MODELS = [
-    'openai/gpt-oss-120b',
-    'moonshotai/kimi-k2-instruct-0905',
-    'qwen/qwen3-32b',
-    'deepseek-r1-distill-llama-70b',
-    'llama-3.3-70b-versatile',
-    'openai/gpt-oss-20b',
-    'meta-llama/llama-4-scout-17b-16e-instruct'
+    'openrouter/free'
   ]
   static readonly LIGHT_MODELS = [
-    'llama-3.1-8b-instant',
-    'groq/compound',
-    'groq/compound-mini',
-    'llama-3.2-11b-vision-preview'
+    'openrouter/free'
   ]
   static readonly SECURITY_MODELS = [
     'openai/gpt-oss-safeguard-20b',
@@ -56,14 +47,14 @@ export class Options {
     reviewCommentLGTM = false,
     pathFilters: string[] | null = null,
     systemMessage = '',
-    lightModel = 'groq/compound',
-    heavyModel = 'llama-3.3-70b-versatile',
+    lightModel = 'openrouter/free',
+    heavyModel = 'openrouter/free',
     modelTemperature = '0.0',
     retries = '3',
     timeoutMS = '120000',
     concurrencyLimit = '6',
     githubConcurrencyLimit = '6',
-    apiBaseUrl = 'https://api.groq.com/openai/v1',
+    apiBaseUrl = 'https://openrouter.ai/api/v1',
     language = 'en-US',
     createRemedyPR = false,
     enableAutoPR = false
@@ -173,7 +164,7 @@ export class AIOptions {
   model: string
   tokenLimits: TokenLimits
 
-  constructor(model = 'groq/compound', tokenLimits: TokenLimits | null = null) {
+  constructor(model = 'openrouter/free', tokenLimits: TokenLimits | null = null) {
     this.model = model
     if (tokenLimits != null) {
       this.tokenLimits = tokenLimits

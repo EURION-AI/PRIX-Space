@@ -5,17 +5,17 @@
 ### 1. Environment Variables
 
 ```bash
-# Required
-WEBHOOK_SECRET=your_github_webhook_secret
-PRIVATE_KEY=your_github_app_private_key
+# Public Variables
+CREATE_REMEDY_PR=false
+ENABLE_AUTO_PR=false
+API_BASE_URL=https://openrouter.ai/api/v1
+
+# Private Secrets
+OPENROUTER_API_KEY=your_openrouter_api_key
 APP_ID=your_github_app_id
-
-# LLM Provider
-GROQ_API_KEY=your_groq_api_key
-
-# Optional but Recommended
-SENTRY_DSN=your_sentry_dsn_for_error_tracking
-ENABLE_AUTO_PR=true  # Explicit opt-in for auto-PR feature
+PRIVATE_KEY=your_github_app_private_key
+WEBHOOK_SECRET=your_github_webhook_secret
+DATABASE_URL=your_database_url
 ```
 
 ### 2. Deploy to Cloud (Railway/Render)
@@ -78,7 +78,7 @@ Configure alerts for:
 |-------|----------|
 | "Webhook verification failed" | Check `WEBHOOK_SECRET` matches GitHub App settings |
 | "PR creation failed" | Ensure GitHub App has `contents:write` and `pull_requests:write` permissions |
-| "LLM API error" | Verify `GROQ_API_KEY` is valid and has quota |
+| "LLM API error" | Verify `OPENROUTER_API_KEY` is valid and has quota |
 | High error rate | Check Sentry for stack traces |
 
 ---
