@@ -106,7 +106,7 @@ const ignoreKeyword = '@ai-pr-reviewer: ignore'
 // =============================================================================
 
 // Token budget constants
-const MAX_PROMPT_TOKENS = 1200
+const MAX_PROMPT_TOKENS = 800
 const MAX_RESPONSE_TOKENS = 600
 
 // Model routing thresholds
@@ -4050,7 +4050,7 @@ const getFileContext = (
   fileContent: string,
   patches: Array<[number, number, string]>,
   project: Project,
-  maxContextTokens = 4000
+  maxContextTokens = 800
 ): string => {
   if (!fileContent) return ''
   const lines = fileContent.split('\n')

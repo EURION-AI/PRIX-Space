@@ -26,10 +26,28 @@ export class Options {
   enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
 
   static readonly HEAVY_MODELS = [
-    'openrouter/free'
+    'google/gemma-4-26b-a4b-it:free',
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3-super-120b-a12b:free',
+    'minimax/minimax-m2.5:free',
+    'openai/gpt-oss-20b:free',
+    'openai/gpt-oss-120b:free',
+    'z-ai/glm-4.5-air:free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'qwen/qwen3-coder:free',
+    'qwen/qwen3-next-80b-a3b-instruct:free'
   ]
   static readonly LIGHT_MODELS = [
-    'openrouter/free'
+    'google/gemma-4-26b-a4b-it:free',
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3-super-120b-a12b:free',
+    'minimax/minimax-m2.5:free',
+    'openai/gpt-oss-20b:free',
+    'openai/gpt-oss-120b:free',
+    'z-ai/glm-4.5-air:free',
+    'meta-llama/llama-3.3-70b-instruct:free',
+    'qwen/qwen3-coder:free',
+    'qwen/qwen3-next-80b-a3b-instruct:free'
   ]
   static readonly SECURITY_MODELS = [
     'openai/gpt-oss-safeguard-20b',
@@ -47,8 +65,8 @@ export class Options {
     reviewCommentLGTM = false,
     pathFilters: string[] | null = null,
     systemMessage = '',
-    lightModel = 'openrouter/free',
-    heavyModel = 'openrouter/free',
+    lightModel = 'google/gemma-4-26b-a4b-it:free',
+    heavyModel = 'google/gemma-4-26b-a4b-it:free',
     modelTemperature = '0.0',
     retries = '3',
     timeoutMS = '120000',

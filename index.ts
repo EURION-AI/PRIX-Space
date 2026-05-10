@@ -200,9 +200,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       false, // Hardcoded REVIEW_SIMPLE_CHANGES
       false, // Hardcoded REVIEW_COMMENT_LGTM
       null, // Hardcoded PATH_FILTERS
-      '', // Hardcoded SYSTEM_MESSAGE
-      process.env.LIGHT_MODEL || 'openrouter/free', // Use LIGHT_MODEL from env
-      process.env.HEAVY_MODEL || 'openrouter/free', // Use HEAVY_MODEL from env
+      'You are PRIX AI, an elite code auditor. Be concise. Find bugs, security issues, and logic errors.', // Optimized SYSTEM_MESSAGE
+      process.env.LIGHT_MODEL || 'google/gemma-4-26b-a4b-it:free', // Use LIGHT_MODEL from env
+      process.env.HEAVY_MODEL || 'google/gemma-4-26b-a4b-it:free', // Use HEAVY_MODEL from env
       '0.0', // Hardcoded MODEL_TEMPERATURE
       '3', // Hardcoded RETRIES
       '120000', // Hardcoded TIMEOUT_MS

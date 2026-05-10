@@ -215,18 +215,22 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
                 throw e // Re-throw to fail immediately without retry
               }
 
-              // 429 Rate Limit - can retry with model fallback
-              if (e?.status === 429 && this.fallbackModels.length > 0) {
+              // Model Fallback: Switch on 429 (Rate Limit) OR any 5xx/Connectivity error
+              if (this.fallbackModels.length > 0) {
+                // Do NOT fallback on 413 (Payload too large) - that's a content issue, not a provider issue
+                if (e?.status === 413 || e?.message?.includes('Request Entity Too Large')) {
+                  throw e 
+                }
+
                 const nextModel = this.fallbackModels.shift()
                 if (nextModel) {
                   warning(
-                    `Rate limit hit for ${this.currentModel}. Switching to fallback: ${nextModel}`
+                    `API Error (${e?.status || 'network'}) for ${this.currentModel}. Switching to fallback: ${nextModel}`
                   )
                   this.currentModel = nextModel
-                  this.initClient() // Re-initialize with new model
-                  // A5 Fix: clear conversation chain — new client has no message history
+                  this.initClient() 
                   delete opts.parentMessageId
-                  throw e
+                  throw e // Trigger p-retry to try again with the new model
                 }
               }
               throw e
