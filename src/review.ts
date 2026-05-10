@@ -1697,13 +1697,20 @@ ${hunks.oldHunk}
               )
               recordConfidenceAction('commentOnly')
 
-              // Mark as collapsed suggestion instead of skipping
-              review.isCollapsed = true
-              review.label = '⚪ Low Confidence Suggestion'
-              review.confidence = 'low'
+              // COLLAPSE LOGIC: Only collapse truly low-confidence info-level issues
+              // NEVER collapse critical, major, or bug-type issues
+              const isCritical = 
+                review.severity === 'critical' || 
+                review.severity === 'major' || 
+                review.type === 'bug' || 
+                review.type === 'security'
 
-              // Do NOT mark as auto-PR eligible
-              ;(review as any).autoPREligible = false
+              if (semanticConfidence === 'low' && !isCritical) {
+                review.isCollapsed = true
+                review.label = '⚪ Low Confidence Suggestion'
+                review.confidence = 'low'
+                ;(review as any).autoPREligible = false
+              }
             } else {
               // CONFIDENCE-BASED ACTION: Check auto-PR eligibility with size guard
               let eligibleForAutoPR = isAutoPREligible(
@@ -2210,13 +2217,14 @@ interface Review {
  * - Adds visual indicator
  */
 const formatRawResponse = (response: string, maxLines = 10): string => {
-  const lines = response
+  const responseStr = response || ''
+  const lines = responseStr
     .split('\n')
     .map(line => line.trim())
     .filter(line => line.length > 0)
     .slice(0, maxLines)
 
-  if (response.split('\n').filter(l => l.trim()).length > maxLines) {
+  if (responseStr.split('\n').filter(l => l.trim()).length > maxLines) {
     lines.push('... (truncated)')
   }
 
@@ -2232,26 +2240,32 @@ function parseReview(
   patches: Array<[number, number, string]>,
   debug = false
 ): Review[] {
-  // SAFETY: Handle null/undefined response to prevent crashes
-  if (response == null) {
+  let responseText = ''
+  if (typeof response === 'string') {
+    responseText = response
+  } else if (response != null && typeof (response as any).text === 'string') {
+    responseText = (response as any).text
+  }
+
+  if (!responseText) {
     console.warn('Parser: Received null or undefined response from AI')
     return []
   }
+
+  info(`PARSER: Attempting to parse response, length: ${responseText.length}`)
+  
   // DEBUG: Always log raw response for troubleshooting
-  info(
-    `RAW AI RESPONSE:\n${response.substring(0, 2000)}${
-      response.length > 2000 ? '...' : ''
-    }`
-  )
+  const preview = responseText.length > 2000 ? responseText.substring(0, 2000) + '...' : responseText
+  info(`RAW AI RESPONSE:\n${preview}`)
 
   // Handle LGTM/no-issues case
-  const normalizedResponse = response.trim().toLowerCase()
+  const normalizedResponse = responseText.trim().toLowerCase()
   if (
     normalizedResponse === 'lgtm' ||
     normalizedResponse.includes('lgtm!') ||
     normalizedResponse.includes('no issues') ||
     normalizedResponse.includes('looks good') ||
-    response.trim() === ''
+    responseText.trim() === ''
   ) {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
@@ -2259,7 +2273,7 @@ function parseReview(
   }
 
   // Try structured JSON parsing first
-  const structuredResult = parseStructuredResponse(response)
+  const structuredResult = parseStructuredResponse(responseText)
   
   if (structuredResult.success && structuredResult.data) {
     info('Parser: Structured JSON parsing successful')

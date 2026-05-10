@@ -182,7 +182,7 @@ export class AIOptions {
   model: string
   tokenLimits: TokenLimits
 
-  constructor(model = 'openrouter/free', tokenLimits: TokenLimits | null = null) {
+  constructor(model = 'google/gemma-4-26b-a4b-it:free', tokenLimits: TokenLimits | null = null) {
     this.model = model
     if (tokenLimits != null) {
       this.tokenLimits = tokenLimits

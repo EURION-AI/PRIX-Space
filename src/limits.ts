@@ -4,7 +4,7 @@ export class TokenLimits {
   responseTokens: number
   knowledgeCutOff: string
 
-  constructor(model = 'openrouter/free') {
+  constructor(model = 'google/gemma-4-26b-a4b-it:free') {
     this.knowledgeCutOff = '2023-12-01'
 
     // Default for modern large context models
