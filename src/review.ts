@@ -911,6 +911,8 @@ export const codeReview = async (
   const aiConcurrencyLimit = pLimit(options.concurrencyLimit)
   const githubConcurrencyLimit = pLimit(options.githubConcurrencyLimit)
 
+  let lightweightRecommendations: string[] = [] // Store for later posting after reviews complete
+
   if (
     context.name !== 'pull_request' &&
     context.name !== 'pull_request_target'
@@ -1078,20 +1080,13 @@ export const codeReview = async (
     // Log token savings metrics
     logTokenSavings(metrics)
 
-    // Generate lightweight recommendations for skipped files
+    // Generate lightweight recommendations for skipped files (store for later posting)
     const skippedClassifications = classifications.filter(c => c && c.skipLLM)
-    const recommendations = generateConsolidatedRecommendations(skippedClassifications)
+    lightweightRecommendations = generateConsolidatedRecommendations(skippedClassifications)
 
-    // Post recommendations as comments if any files were skipped
-    if (recommendations.length > 0) {
-      for (const recommendation of recommendations) {
-        await commenter.comment(
-          recommendation,
-          'OPTIMIZATION_RECOMMENDATION',
-          'create'
-        )
-      }
-      info(`Posted ${recommendations.length} lightweight recommendation(s) for skipped files`)
+    // NOTE: Recommendations will be posted after all reviews complete to avoid race condition
+    if (lightweightRecommendations.length > 0) {
+      info(`Generated ${lightweightRecommendations.length} lightweight recommendation(s) for skipped files (will post after reviews)`)
     }
   } catch (error) {
     classificationsFailed = true
@@ -2057,6 +2052,19 @@ The current changes appear safe and production-ready based on static analysis.
         commits[commits.length - 1].sha,
         noIssuesMsg
       )
+      
+      // Post lightweight recommendations after main review to avoid race condition
+      if (lightweightRecommendations.length > 0) {
+        for (const recommendation of lightweightRecommendations) {
+          await commenter.comment(
+            recommendation,
+            'OPTIMIZATION_RECOMMENDATION',
+            'create'
+          )
+        }
+        info(`Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`)
+      }
+      
       return
     }
 
@@ -2065,6 +2073,18 @@ The current changes appear safe and production-ready based on static analysis.
       commits[commits.length - 1].sha,
       statusMsg
     )
+    
+    // Post lightweight recommendations after main review to avoid race condition
+    if (lightweightRecommendations.length > 0) {
+      for (const recommendation of lightweightRecommendations) {
+        await commenter.comment(
+          recommendation,
+          'OPTIMIZATION_RECOMMENDATION',
+          'create'
+        )
+      }
+      info(`Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`)
+    }
   }
 }
 

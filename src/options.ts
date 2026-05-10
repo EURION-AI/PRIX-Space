@@ -56,6 +56,8 @@ export class Options {
 
     'openai/gpt-oss-120b',
 
+    'openai/gpt-oss-120b:free',
+
     'moonshotai/kimi-k2-instruct-0905',
 
     'qwen/qwen3-32b',
