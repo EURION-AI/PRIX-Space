@@ -304,6 +304,95 @@ function normalizeIndentation(newCode: string, referenceLine: string): string {
 }
 
 /**
+ * Semantic validation after patching
+ * Runs tsc --noEmit, eslint, or npm test if available
+ */
+export interface ValidationResult {
+  passed: boolean
+  command: string
+  stdout: string
+  stderr: string
+  exitCode: number
+}
+
+export async function validatePatchSemantically(
+  workingDir: string,
+  filename: string,
+  language: string
+): Promise<ValidationResult> {
+  const {execSync} = require('child_process')
+  
+  // Try validation commands in order of preference
+  const validationCommands: Array<{cmd: string; label: string}> = []
+  
+  if (language === 'typescript') {
+    // Check for TypeScript compiler
+    validationCommands.push(
+      {cmd: `npx tsc --noEmit ${filename}`, label: 'TypeScript compiler'},
+      {cmd: 'npx tsc --noEmit', label: 'Project-wide TypeScript check'}
+    )
+  }
+  
+  // Check for ESLint
+  validationCommands.push(
+    {cmd: `npx eslint ${filename} --max-warnings=0`, label: 'ESLint'},
+    {cmd: 'npx eslint . --max-warnings=0', label: 'Project-wide ESLint'}
+  )
+  
+  // Check for npm test (if tests exist)
+  validationCommands.push(
+    {cmd: 'npm test -- --passWithNoTests --testPathPattern=' + filename, label: 'npm test'}
+  )
+  
+  for (const {cmd, label} of validationCommands) {
+    try {
+      console.log(`[VALIDATION] Running ${label}...`)
+      const stdout = execSync(cmd, {
+        cwd: workingDir,
+        encoding: 'utf8',
+        timeout: 60000,
+        stdio: ['pipe', 'pipe', 'pipe']
+      })
+      
+      console.log(`[VALIDATION] ✓ ${label} passed`)
+      return {
+        passed: true,
+        command: cmd,
+        stdout,
+        stderr: '',
+        exitCode: 0
+      }
+    } catch (err: any) {
+      // Command failed - this might be expected for missing tools
+      if (err.status === 127 || err.message?.includes('not found') || err.message?.includes('ENOENT')) {
+        console.log(`[VALIDATION] ${label} not available, skipping...`)
+        continue // Try next command
+      }
+      
+      // Validation actually failed
+      console.log(`[VALIDATION] ✗ ${label} failed (exit ${err.status})`)
+      return {
+        passed: false,
+        command: cmd,
+        stdout: err.stdout || '',
+        stderr: err.stderr || '',
+        exitCode: err.status || 1
+      }
+    }
+  }
+  
+  // No validation tools available
+  console.log(`[VALIDATION] ⚠ No semantic validation tools available`)
+  return {
+    passed: true, // Allow patch if we can't validate
+    command: 'none',
+    stdout: '',
+    stderr: 'No validation tools available',
+    exitCode: 0
+  }
+}
+
+/**
  * Quick syntax validation
  * Not comprehensive, catches obvious issues
  */

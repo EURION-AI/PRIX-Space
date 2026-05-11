@@ -33,6 +33,7 @@ import {
   processIssueForAutofix,
   parseReviewToIssue,
   extractChangedContent,
+  processGroupedIssues,
   type AutofixResult
 } from './src/autofix'
 import {
@@ -1448,11 +1449,15 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               const heavyBot = new Bot(options, aiOptions)
               const enhancedSuggestions = []
               
+              // Prepare issues for grouped processing
+              const issuesToProcess = []
+              const suggestionsWithRemedies = []
+              
               for (const suggestion of existingSuggestions) {
                 // Skip if already has a remedy from the comment
                 if (suggestion.remedy && suggestion.remedy.length > 10) {
                   console.log(`[AUTOFIX] Skipping ${suggestion.filename}:${suggestion.startLine} - already has remedy`)
-                  enhancedSuggestions.push(suggestion)
+                  suggestionsWithRemedies.push(suggestion)
                   continue
                 }
                 
@@ -1470,54 +1475,64 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 const autofixableCategories = ['performance', 'security', 'reliability', 'syntax']
                 if (!autofixableCategories.includes(issue.category)) {
                   console.log(`[AUTOFIX] Skipping ${issue.category} issue - not autofixable`)
-                  enhancedSuggestions.push(suggestion)
+                  suggestionsWithRemedies.push(suggestion)
                   continue
                 }
                 
-                // Generate fix via LLM
-                console.log(`[AUTOFIX] Calling LLM for ${suggestion.filename}:${suggestion.startLine}`)
-                const autofixResult = await processIssueForAutofix(
+                issuesToProcess.push({
                   issue,
-                  { 
-                    filename: suggestion.filename, 
-                    startLine: suggestion.startLine, 
-                    endLine: suggestion.endLine 
+                  location: {
+                    filename: suggestion.filename,
+                    startLine: suggestion.startLine,
+                    endLine: suggestion.endLine
                   },
-                  { 
-                    workingDir,
-                    enabledCategories: autofixableCategories,
-                    maxSeverity: 'major'
-                  },
-                  heavyBot
-                )
+                  originalSuggestion: suggestion
+                })
+              }
+              
+              // Process issues GROUPED BY FUNCTION (prevents patching conflicts!)
+              console.log(`[AUTOFIX] Processing ${issuesToProcess.length} issues in function groups...`)
+              const autofixResults = await processGroupedIssues(
+                issuesToProcess.map(i => ({ issue: i.issue, location: i.location })),
+                {
+                  workingDir,
+                  enabledCategories: ['performance', 'security', 'reliability', 'syntax'],
+                  maxSeverity: 'major'
+                },
+                heavyBot
+              )
+              
+              // Map results back to suggestions
+              for (let i = 0; i < issuesToProcess.length; i++) {
+                const { originalSuggestion } = issuesToProcess[i]
+                const result = autofixResults[i]
                 
-                if (autofixResult.success && autofixResult.patchResult?.patchedCode) {
-                  const patch = autofixResult.patchResult
-                  console.log(`[AUTOFIX] ✓ Generated fix (${patch.patchedCode.length} chars)`)
+                if (result.success && result.patchResult?.patchedCode) {
+                  const patch = result.patchResult
+                  console.log(`[AUTOFIX] ✓ Generated fix for ${originalSuggestion.filename}:${originalSuggestion.startLine}`)
                   
                   // Extract the changed content as the remedy
                   const originalLines = patch.originalCode.split('\n')
                   const newLines = patch.patchedCode.split('\n')
-                  const changedContent = extractChangedContent(originalLines, newLines, suggestion.startLine, suggestion.endLine)
+                  const changedContent = extractChangedContent(originalLines, newLines, originalSuggestion.startLine, originalSuggestion.endLine)
                   
                   if (changedContent) {
                     enhancedSuggestions.push({
-                      ...suggestion,
+                      ...originalSuggestion,
                       remedy: changedContent,
-                      // Store full patched content for PR creation
                       fullPatchedContent: patch.patchedCode
                     })
                   } else {
-                    enhancedSuggestions.push(suggestion)
+                    enhancedSuggestions.push(originalSuggestion)
                   }
                 } else {
-                  console.log(`[AUTOFIX] ✗ Failed: ${autofixResult.error || 'Unknown'}`)
-                  enhancedSuggestions.push(suggestion)
+                  console.log(`[AUTOFIX] ✗ Failed: ${result.error || 'Unknown'}`)
+                  enhancedSuggestions.push(originalSuggestion)
                 }
-                
-                // Small delay to avoid rate limits
-                await new Promise(r => setTimeout(r, 300))
               }
+              
+              // Add suggestions that already had remedies
+              enhancedSuggestions.push(...suggestionsWithRemedies)
               
               console.log(`[AUTOFIX] Enhanced ${enhancedSuggestions.length} suggestions with LLM-generated fixes`)
               

@@ -336,3 +336,271 @@ export function parseReviewToIssue(
     lineEnd
   }
 }
+
+/**
+ * Group issues by their containing function
+ * This prevents patching conflicts when multiple issues affect the same function
+ */
+interface FunctionIssueGroup {
+  functionName: string
+  filename: string
+  functionStartLine: number
+  functionEndLine: number
+  functionCode: string
+  issues: Array<{issue: IssueDetails; location: IssueLocation}>
+}
+
+export function groupIssuesByFunction(
+  issues: Array<{issue: IssueDetails; location: IssueLocation}>,
+  workingDir: string
+): FunctionIssueGroup[] {
+  const groups: Map<string, FunctionIssueGroup> = new Map()
+  
+  for (const item of issues) {
+    const {issue, location} = item
+    
+    // Extract context to find containing function
+    const context = extractIssueContext(workingDir, location)
+    
+    if (!context?.containingFunction) {
+      // No function found - treat as individual issue
+      const key = `${location.filename}:${location.startLine}`
+      groups.set(key, {
+        functionName: 'unknown',
+        filename: location.filename,
+        functionStartLine: location.startLine,
+        functionEndLine: location.endLine,
+        functionCode: context?.targetLines || '',
+        issues: [item]
+      })
+      continue
+    }
+    
+    const func = context.containingFunction
+    const key = `${location.filename}:${func.startLine}-${func.endLine}`
+    
+    if (!groups.has(key)) {
+      groups.set(key, {
+        functionName: func.name,
+        filename: location.filename,
+        functionStartLine: func.startLine,
+        functionEndLine: func.endLine,
+        functionCode: func.code,
+        issues: []
+      })
+    }
+    
+    groups.get(key)!.issues.push(item)
+  }
+  
+  return Array.from(groups.values())
+}
+
+/**
+ * Build a prompt for multiple issues in the same function
+ */
+function buildMultiIssuePrompt(
+  functionCode: string,
+  functionName: string,
+  filename: string,
+  language: string,
+  issues: IssueDetails[]
+): string {
+  const parts: string[] = []
+  
+  parts.push(`You are a precise code fix generator.`)
+  parts.push(``)
+  parts.push(`TASK: Fix MULTIPLE issues in the provided function.`)
+  parts.push(``)
+  parts.push(`RULES:`)
+  parts.push(`1. Return ONLY the fixed code - no explanations, no markdown blocks`)
+  parts.push(`2. Fix ALL listed issues in a single pass`)
+  parts.push(`3. Preserve all existing behavior unless the issue requires changing it`)
+  parts.push(`4. Keep the same function signature and return type`)
+  parts.push(`5. Do not add comments explaining the fixes`)
+  parts.push(`6. Ensure all fixes work together without conflicts`)
+  parts.push(``)
+  parts.push(`OUTPUT FORMAT:`)
+  parts.push(`Return ONLY the complete, fixed function ready to be copy-pasted.`)
+  parts.push(``)
+  parts.push(`CURRENT FUNCTION: ${functionName}`)
+  parts.push(`File: ${filename}`)
+  parts.push(``)
+  parts.push(`FUNCTION CODE:`)
+  parts.push('```' + language)
+  parts.push(functionCode)
+  parts.push('```')
+  parts.push(``)
+  
+  // List all issues
+  parts.push(`ISSUES TO FIX (${issues.length}):`)
+  issues.forEach((issue, idx) => {
+    parts.push(``)
+    parts.push(`${idx + 1}. [${issue.category.toUpperCase()}] ${issue.title}`)
+    parts.push(`   Severity: ${issue.severity}`)
+    parts.push(`   Location: lines ${issue.lineStart}-${issue.lineEnd}`)
+    parts.push(`   Description: ${issue.description}`)
+  })
+  
+  parts.push(``)
+  parts.push(`REQUIREMENTS:`)
+  parts.push(`- Fix ALL ${issues.length} issues listed above`)
+  parts.push(`- Ensure fixes don't conflict with each other`)
+  parts.push(`- Preserve all existing behavior not related to the issues`)
+  parts.push(`- Return the complete fixed function`)
+  parts.push(`- NO explanations, ONLY code`)
+  parts.push(``)
+  parts.push(`RETURN THE FIXED FUNCTION NOW:`)
+  
+  return parts.join('\n')
+}
+
+/**
+ * Process multiple issues grouped by function
+ * WAY more stable than patching issues independently
+ */
+export async function processGroupedIssues(
+  issues: Array<{issue: IssueDetails; location: IssueLocation}>,
+  options: AutofixOptions,
+  llmClient: any
+): Promise<AutofixResult[]> {
+  
+  console.log(`[AUTOFIX] Grouping ${issues.length} issues by function...`)
+  
+  // Group issues by containing function
+  const groups = groupIssuesByFunction(issues, options.workingDir)
+  console.log(`[AUTOFIX] Grouped into ${groups.length} function groups`)
+  
+  const allResults: AutofixResult[] = []
+  
+  for (const group of groups) {
+    const {functionName, filename, functionStartLine, functionEndLine, functionCode, issues: groupIssues} = group
+    
+    console.log(`[AUTOFIX] Processing group: ${functionName} (${groupIssues.length} issues)`)
+    
+    // If single issue, use normal flow
+    if (groupIssues.length === 1) {
+      const result = await processIssueForAutofix(
+        groupIssues[0].issue,
+        groupIssues[0].location,
+        options,
+        llmClient
+      )
+      allResults.push(result)
+      continue
+    }
+    
+    // Multiple issues - process together
+    const issueDetails = groupIssues.map(g => g.issue)
+    const language = filename.endsWith('.ts') ? 'typescript' : 'javascript'
+    
+    // Check if all issues are autofixable
+    const enabledCategories = options.enabledCategories || [...AUTOFIXABLE_CATEGORIES]
+    const fixableIssues = issueDetails.filter(issue => {
+      const categoryEnabled = enabledCategories.includes(issue.category)
+      const severityAllowed = !options.maxSeverity || issue.severity !== 'critical'
+      return isAutofixable(issue) && categoryEnabled && severityAllowed
+    })
+    
+    if (fixableIssues.length === 0) {
+      console.log(`[AUTOFIX] No fixable issues in group ${functionName}`)
+      for (const {issue, location} of groupIssues) {
+        allResults.push({
+          success: false,
+          issue,
+          location,
+          fixable: false,
+          category: issue.category,
+          error: 'Not autofixable'
+        })
+      }
+      continue
+    }
+    
+    // Build multi-issue prompt
+    const prompt = buildMultiIssuePrompt(
+      functionCode,
+      functionName,
+      filename,
+      language,
+      fixableIssues
+    )
+    
+    console.log(`[AUTOFIX] Calling LLM for ${fixableIssues.length} issues in ${functionName}`)
+    
+    try {
+      const [response] = await llmClient.chat(prompt, {})
+      const generatedCode = cleanLLMResponse(response)
+      
+      if (!generatedCode) {
+        throw new Error('LLM returned empty response')
+      }
+      
+      console.log(`[AUTOFIX] LLM generated ${generatedCode.length} chars for multi-fix`)
+      
+      // Apply patch
+      const patchRequest: PatchRequest = {
+        filename,
+        functionName,
+        functionStartLine,
+        functionEndLine,
+        newCode: generatedCode,
+        language
+      }
+      
+      const patchResult = applyPatch(options.workingDir, patchRequest)
+      
+      if (!patchResult.success) {
+        throw new Error(`Patch failed: ${patchResult.error}`)
+      }
+      
+      console.log(`[AUTOFIX] ✓ Applied multi-fix to ${functionName}`)
+      
+      // Mark all fixable issues as success
+      for (const issue of fixableIssues) {
+        const location = groupIssues.find(g => g.issue === issue)!.location
+        allResults.push({
+          success: true,
+          issue,
+          location,
+          fixable: true,
+          category: issue.category,
+          llmResponse: generatedCode,
+          patchResult
+        })
+      }
+      
+      // Mark non-fixable issues as failed
+      for (const issue of issueDetails.filter(i => !fixableIssues.includes(i))) {
+        const location = groupIssues.find(g => g.issue === issue)!.location
+        allResults.push({
+          success: false,
+          issue,
+          location,
+          fixable: false,
+          category: issue.category,
+          error: 'Not autofixable'
+        })
+      }
+      
+    } catch (err: any) {
+      console.log(`[AUTOFIX] ✗ Multi-fix failed: ${err.message}`)
+      // All issues in group fail
+      for (const {issue, location} of groupIssues) {
+        allResults.push({
+          success: false,
+          issue,
+          location,
+          fixable: true,
+          category: issue.category,
+          error: err.message
+        })
+      }
+    }
+    
+    // Delay between groups
+    await new Promise(r => setTimeout(r, 500))
+  }
+  
+  return allResults
+}
