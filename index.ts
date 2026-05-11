@@ -1326,22 +1326,47 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               suggestions: existingSuggestions.map(s => ({ file: s.filename, line: s.startLine, severity: s.severity }))
             })
 
+            // CRITICAL FIX: Fetch full PR metadata for remedy PR creation
+            // issue_comment events don't have context.payload.pull_request
+            console.log(`[ISSUE COMMAND] Fetching PR #${prContext.prNumber} metadata...`)
+            const { data: prData } = await context.octokit.pulls.get({
+              owner: repo.owner,
+              repo: repo.repo,
+              pull_number: prContext.prNumber!
+            })
+            console.log(`[ISSUE COMMAND] PR metadata fetched: ${prData.title} (base: ${prData.base.ref}, head: ${prData.head.sha.substring(0, 7)})`)
+
             // Create remedy PR if we have suggestions
+            let prResult: { success: boolean; prNumber?: number; prUrl?: string; branchName?: string; error?: string } | undefined
+            
             if (existingSuggestions.length > 0) {
               console.log('[ISSUE COMMAND] Creating remedy PR with parsed suggestions...')
-              await createRemedyPR({
+              prResult = await createRemedyPR({
                 suggestions: existingSuggestions,
-                options
+                options,
+                prData: {
+                  number: prData.number,
+                  baseBranch: prData.base.ref,
+                  headSHA: prData.head.sha,
+                  owner: repo.owner,
+                  repo: repo.repo
+                }
               })
-              console.log('[ISSUE COMMAND] Remedy PR creation completed')
+              console.log('[ISSUE COMMAND] Remedy PR creation result:', prResult)
             } else {
               console.log('[ISSUE COMMAND] No suggestions found in existing review comments')
             }
 
-            // Update loading comment with success message
-            const finalMessage = existingSuggestions.length > 0 
-              ? `✅ Automated fixes generated from ${existingSuggestions.length} existing review issues and PR created successfully!`
-              : '✅ No fixable issues found in existing review comments'
+            // CRITICAL FIX: Proper success/failure validation
+            // Only post success if PR was actually created with html_url
+            let finalMessage: string
+            if (existingSuggestions.length === 0) {
+              finalMessage = '✅ No fixable issues found in existing review comments'
+            } else if (prResult?.success && prResult.prUrl) {
+              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${existingSuggestions.length} issues fixed from review comments*`
+            } else {
+              finalMessage = `❌ **Failed to create remedy PR**\n\n${prResult?.error || 'Unknown error during PR creation'}\n\nPlease check the logs for details.`
+            }
             
             await context.octokit.issues.updateComment({
               owner: repo.owner,

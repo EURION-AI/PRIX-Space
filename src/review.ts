@@ -3789,13 +3789,30 @@ export interface CreateRemedyPROptions {
   suggestions: VerifiedSuggestion[]
   options: Options
   forceDraft?: boolean // Force draft PR regardless of validation status
+  // ARCHITECTURE FIX: Accept PR data directly instead of relying on context
+  prData: {
+    number: number
+    baseBranch: string
+    headSHA: string
+    owner: string
+    repo: string
+  }
+}
+
+export interface CreateRemedyPRResult {
+  success: boolean
+  prNumber?: number
+  prUrl?: string
+  branchName?: string
+  error?: string
 }
 
 export const createRemedyPR = async ({
   suggestions,
   options,
-  forceDraft = false
-}: CreateRemedyPROptions): Promise<void> => {
+  forceDraft = false,
+  prData
+}: CreateRemedyPROptions): Promise<CreateRemedyPRResult> => {
   // REMOVED: ENABLE_AUTO_PR check - now command-triggered via !prix fix
 
   // CRITICAL: Filter out suggestions for generated files
@@ -3815,31 +3832,16 @@ export const createRemedyPR = async ({
   // If only generated files were changed, skip auto-fix entirely
   if (nonGeneratedSuggestions.length === 0) {
     warning('AUTO_FIX_SKIPPED: All suggestions target generated files')
-    return
+    return { success: false, error: 'All suggestions target generated files' }
   }
 
   // Use filtered suggestions for auto-fix
   const filteredSuggestions = nonGeneratedSuggestions
 
-  // Git operations setup
-  if (context.payload.pull_request == null) {
-    warning('No pull request found in context, cannot create remedy PR.')
-    return
-  }
-
-  const prNumber = getSafePRNumber(context)
-  if (prNumber === null) {
-    warning('Cannot determine PR number for remedy PR creation')
-    return
-  }
-
-  const baseBranch = context.payload.pull_request.base.ref
-  const commitSHA = context.payload.pull_request?.head?.sha
-
-  // Get correct owner/repo from webhook payload
-  const owner = context.payload.repository.owner.login
-  const repoName = context.payload.repository.name
+  // ARCHITECTURE FIX: Use passed PR data instead of context.payload.pull_request
+  const { number: prNumber, baseBranch, headSHA: commitSHA, owner, repo: repoName } = prData
   const repoFullName = `${owner}/${repoName}`
+
 
   // IDEMPOTENCY: Check if we've already processed this commit (persistent, repo-scoped)
   if (commitSHA && isAlreadyProcessed(repoFullName, commitSHA)) {
@@ -3849,7 +3851,7 @@ export const createRemedyPR = async ({
         7
       )} for ${repoFullName}, skipping duplicate work`
     )
-    return
+    return { success: false, error: 'Already processed this commit' }
   }
 
   // UNIQUE BRANCH: Add short SHA to prevent collisions
@@ -3903,7 +3905,7 @@ export const createRemedyPR = async ({
       prNumber,
       '⚠️ **No valid fixes available**\n\nAll suggested fixes failed AST validation. Please review the comments for manual fix suggestions.'
     )
-    return
+    return { success: false, error: 'No valid fixes to create PR (all failed validation)' }
   }
 
   info(
@@ -4024,7 +4026,7 @@ export const createRemedyPR = async ({
         prNumber,
         '⚠️ **No changes applied**\n\nCould not apply any fixes. Files may not exist or changes already present.'
       )
-      return
+      return { success: false, error: 'No files were modified' }
     }
 
     // ============================================================
@@ -4045,7 +4047,7 @@ export const createRemedyPR = async ({
         prNumber,
         'ℹ️ **No changes needed**\n\nThe files are already in the desired state. No PR created.'
       )
-      return
+      return { success: false, error: 'No changes to commit (files already in desired state)' }
     }
 
     // Commit changes
@@ -4188,6 +4190,7 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
           prNumber,
           `✅ **Existing PR updated**\n\nPR #${existingPR.number} has been updated with the latest fixes: ${existingPR.html_url}`
         )
+        return { success: true, prNumber: existingPR.number, prUrl: existingPR.html_url, branchName }
       } else {
         info(`ℹ️ Found closed PR #${existingPR.number}, creating new PR`)
         // Fall through to create new PR
@@ -4221,6 +4224,7 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
           prNumber,
           `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`
         )
+        return { success: true, prNumber: newPR.number, prUrl: newPR.html_url, branchName }
       } catch (err: any) {
         // Handle race condition: PR created between check and create
         if (err.message?.includes('already exist') || err.status === 422) {
@@ -4234,6 +4238,7 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
               prNumber,
               `✅ **Using existing PR**\n\nPR #${racePR.number}: ${racePR.html_url}`
             )
+            return { success: true, prNumber: racePR.number, prUrl: racePR.html_url, branchName }
           } else {
             warning('⚠️ Could not find existing PR after race condition')
             await postAutoPRFeedback(
@@ -4267,6 +4272,9 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
     }
 
     info('✅ Auto-PR pipeline completed successfully')
+    
+    // Return failure if we reach here without a PR being created/updated
+    return { success: false, error: 'PR creation did not complete successfully' }
   } catch (e: any) {
     warning(`❌ Auto-PR failed: ${e.message}`)
     await postAutoPRFeedback(
