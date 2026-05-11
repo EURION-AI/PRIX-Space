@@ -4238,9 +4238,9 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
   }
 }
 
-export {recordPROutcome}
+export { recordPROutcome }
 
-// ... (rest of the code remains the same)
+export const run = async (
   probotContext: any,
   options: Options,
   prompts: Prompts
