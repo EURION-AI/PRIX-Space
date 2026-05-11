@@ -123,30 +123,35 @@ function findContainingFunction(
   // Find function start (search backwards from target line)
   let functionStart = -1
   let functionName = ''
-  let braceCount = 0
-  let inFunction = false
 
   for (let i = targetLine - 1; i >= 0; i--) {
     const line = lines[i]
     const match = line.match(pattern)
     
-    if (match && !inFunction) {
+    if (match) {
       functionStart = i
       functionName = match[1] || match[2] || match[3] || 'anonymous'
       
       // For brace-based languages, find the function end
       if (language === 'typescript' || language === 'javascript') {
-        braceCount = 0
+        let braceCount = 0
+        let foundFirstBrace = false
+        
         for (let j = i; j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES; j++) {
           const checkLine = lines[j]
-          // Count braces (rough heuristic)
+          
+          // Count braces (count ALL braces in the line, including first line)
           for (const char of checkLine) {
-            if (char === '{') braceCount++
-            else if (char === '}') braceCount--
+            if (char === '{') {
+              braceCount++
+              foundFirstBrace = true
+            } else if (char === '}') {
+              braceCount--
+            }
           }
           
-          // Function ends when braces balance and we've passed the opening
-          if (braceCount === 0 && j > i) {
+          // Function ends when braces balance back to 0 after we've seen opening brace
+          if (foundFirstBrace && braceCount === 0 && j > i) {
             const functionCode = lines.slice(i, j + 1).join('\n')
             return {
               name: functionName,

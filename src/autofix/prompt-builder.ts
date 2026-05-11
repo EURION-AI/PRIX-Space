@@ -117,24 +117,16 @@ function buildUserPrompt(context: ExtractedContext, issue: IssueDetails): string
   parts.push(issue.description)
   parts.push('')
   
-  // Code context
+  // Code context - ONLY show complete function, no misleading line ranges
   if (context.containingFunction) {
-    parts.push(`CURRENT FUNCTION CODE:`)
+    parts.push(`CURRENT FUNCTION CODE (lines ${context.containingFunction.startLine}-${context.containingFunction.endLine}):`)
     parts.push('```' + context.language)
     parts.push(context.containingFunction.code)
     parts.push('```')
     parts.push('')
     
-    // Highlight problematic section
-    parts.push(`PROBLEMATIC SECTION (lines ${issue.lineStart}-${issue.lineEnd}):`)
-    parts.push('```' + context.language)
-    // Extract the specific lines
-    const lines = context.containingFunction.code.split('\n')
-    const relativeStart = issue.lineStart - context.containingFunction.startLine
-    const relativeEnd = issue.lineEnd - context.containingFunction.startLine
-    const problematicLines = lines.slice(relativeStart, relativeEnd + 1).join('\n')
-    parts.push(problematicLines)
-    parts.push('```')
+    // Note: Issue is within this function, model should identify the problem from description
+    parts.push(`NOTE: The issue is located at lines ${issue.lineStart}-${issue.lineEnd} within the function above.`)
     parts.push('')
   } else {
     // Fallback: show surrounding context
@@ -181,8 +173,8 @@ Quadratic search algorithm
 
 The function uses an O(n²) nested loop search unnecessarily.
 
-CURRENT FUNCTION CODE:
-\`\`\`typescript
+CURRENT FUNCTION CODE (lines 1-9):
+```typescript
 function inefficientSearch(data, target) {
   for (let i = 0; i < data.length; i++) {
     for (let j = 0; j < data.length; j++) {
@@ -192,18 +184,9 @@ function inefficientSearch(data, target) {
     }
   }
 }
-\`\`\`
+```
 
-PROBLEMATIC SECTION (lines 3-5):
-\`\`\`typescript
-  for (let i = 0; i < data.length; i++) {
-    for (let j = 0; j < data.length; j++) {
-      if (data[j] === target) {
-        return data[j]
-      }
-    }
-  }
-\`\`\`
+NOTE: The issue is located at lines 2-7 within the function above.
 
 REQUIREMENTS:
 - Fix the performance issue: Quadratic search algorithm
@@ -226,18 +209,15 @@ Unsafe eval execution
 
 Code uses eval() on user input which enables arbitrary code execution.
 
-CURRENT FUNCTION CODE:
-\`\`\`typescript
+CURRENT FUNCTION CODE (lines 1-4):
+```typescript
 function processUserInput(input: string) {
   const result = eval(input);
   return result;
 }
-\`\`\`
+```
 
-PROBLEMATIC SECTION (lines 2):
-\`\`\`typescript
-  const result = eval(input);
-\`\`\`
+NOTE: The issue is located at line 2 within the function above.
 
 REQUIREMENTS:
 - Fix the security issue: Unsafe eval execution
@@ -260,8 +240,8 @@ Potential null reference
 
 Object property access without null check can crash on null/undefined.
 
-CURRENT FUNCTION CODE:
-\`\`\`typescript
+CURRENT FUNCTION CODE (lines 1-9):
+```typescript
 function deepMerge(target: any, source: any) {
   for (const key in source) {
     if (typeof source[key] === 'object') {
@@ -272,18 +252,9 @@ function deepMerge(target: any, source: any) {
   }
   return target;
 }
-\`\`\`
+```
 
-PROBLEMATIC SECTION (lines 3-7):
-\`\`\`typescript
-  for (const key in source) {
-    if (typeof source[key] === 'object') {
-      target[key] = deepMerge(target[key], source[key]);
-    } else {
-      target[key] = source[key];
-    }
-  }
-\`\`\`
+NOTE: The issue is located at lines 2-7 within the function above.
 
 REQUIREMENTS:
 - Fix the reliability issue: Potential null reference
