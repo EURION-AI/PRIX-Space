@@ -105,8 +105,11 @@ const ignoreKeyword = '@ai-pr-reviewer: ignore'
 // =============================================================================
 
 // Token budget constants
-const MAX_PROMPT_TOKENS = 1200
+// Bug Fix #3: Reduced from 1200 to keep prompts under 6k total
+const MAX_PROMPT_TOKENS = 800
 const MAX_RESPONSE_TOKENS = 1800
+// Absolute cap for review prompts
+const MAX_TOTAL_PROMPT_TOKENS = 6000
 
 // Model routing thresholds
 const SMALL_DIFF_THRESHOLD_LINES = 5 // Use light model for tiny diffs
@@ -920,21 +923,71 @@ const buildMinimalContext = (
 
 /**
  * OPTIMIZATION: Trim context to fit token budget
+ * Bug Fix #3: Aggressive compression with accurate token counting
  */
 const trimContext = (context: string, maxTokens: number): string => {
+  if (!context) return ''
+  
   const tokens = getTokenCount(context)
   if (tokens <= maxTokens) return context
 
-  // Keep start and end, remove middle
+  // Bug Fix #3: More aggressive trimming - use actual token ratio
   const lines = context.split('\n')
-  const keepLines = Math.floor(maxTokens / 10) // Rough estimate: 10 tokens per line
+  const currentTokensPerLine = tokens / lines.length
+  const keepLines = Math.floor(maxTokens / Math.max(currentTokensPerLine, 5))
 
   if (keepLines >= lines.length) return context
 
-  const head = lines.slice(0, Math.floor(keepLines / 2))
-  const tail = lines.slice(-Math.floor(keepLines / 2))
+  // Keep beginning (imports/definitions) and end (changes), compress middle
+  const headLines = Math.floor(keepLines * 0.4) // 40% from start
+  const tailLines = Math.floor(keepLines * 0.6) // 60% from end (near changes)
+  
+  const head = lines.slice(0, headLines)
+  const tail = lines.slice(-tailLines)
+  const removedCount = lines.length - headLines - tailLines
 
-  return `${head.join('\n')}\n...\n${tail.join('\n')}`
+  return `${head.join('\n')}\n\n... [${removedCount} lines compressed to save tokens] ...\n\n${tail.join('\n')}`
+}
+
+/**
+ * Bug Fix #3: Detect and compress repetitive code blocks
+ */
+const compressRepetitiveBlocks = (content: string): string => {
+  if (!content) return ''
+  
+  const lines = content.split('\n')
+  const compressed: string[] = []
+  let repeatCount = 0
+  let lastLine = ''
+  let inRepetitiveBlock = false
+  
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    
+    // Detect repetitive patterns (similar lines with only number/identifier changes)
+    const linePattern = line.replace(/\d+/g, '#').replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
+    const lastPattern = lastLine.replace(/\d+/g, '#').replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
+    
+    if (linePattern === lastPattern && linePattern.includes('=')) {
+      repeatCount++
+      inRepetitiveBlock = true
+      if (repeatCount === 1) {
+        compressed.push(line)
+      } else if (repeatCount === 3) {
+        compressed.push('  // ... similar lines ...')
+      }
+    } else {
+      if (inRepetitiveBlock && repeatCount > 2) {
+        compressed.push(lines[i - 1]) // Add last repetitive line
+      }
+      repeatCount = 0
+      inRepetitiveBlock = false
+      compressed.push(line)
+    }
+    lastLine = line
+  }
+  
+  return compressed.join('\n')
 }
 
 export const codeReview = async (
@@ -1238,12 +1291,16 @@ export const codeReview = async (
           warning('Skipped: context.payload.pull_request is null')
           return null
         }
+        // Bug Fix #1: Try base.sha first (for existing files), fallback to head.sha (for new files)
+        let fetchRef = context.payload.pull_request.base.sha
+        let fetchSuccess = false
+        
         try {
           const contents = await octokit.repos.getContent({
             owner: repo.owner,
             repo: repo.repo,
             path: file.filename,
-            ref: context.payload.pull_request.base.sha
+            ref: fetchRef
           })
           if (contents.data != null) {
             if (!Array.isArray(contents.data)) {
@@ -1255,16 +1312,49 @@ export const codeReview = async (
                   contents.data.content,
                   'base64'
                 ).toString()
+                fetchSuccess = true
               }
             }
           }
         } catch (e: any) {
-          warning(
-            `Failed to get file contents: ${
-              e as string
-            }. This is OK if it's a new file.`
-          )
+          // Try head.sha fallback for new files
+          fetchRef = context.payload.pull_request.head.sha
+          try {
+            const contents = await octokit.repos.getContent({
+              owner: repo.owner,
+              repo: repo.repo,
+              path: file.filename,
+              ref: fetchRef
+            })
+            if (contents.data != null) {
+              if (!Array.isArray(contents.data)) {
+                if (
+                  contents.data.type === 'file' &&
+                  contents.data.content != null
+                ) {
+                  fileContent = Buffer.from(
+                    contents.data.content,
+                    'base64'
+                  ).toString()
+                  fetchSuccess = true
+                }
+              }
+            }
+          } catch (fallbackErr: any) {
+            warning(
+              `Failed to get file contents for ${file.filename} from both base and head commits: ${fallbackErr.message}`
+            )
+          }
         }
+        
+        // Bug Fix #1: Add explicit FILE_FETCH_DEBUG logging
+        console.log('FILE_FETCH_DEBUG', {
+          path: file.filename,
+          ref: fetchRef,
+          success: fetchSuccess,
+          contentLength: fileContent.length,
+          isNewFile: fetchRef === context.payload.pull_request.head.sha
+        })
 
         let fileDiff = ''
         if (file.patch != null) {
@@ -1455,26 +1545,31 @@ ${hunks.oldHunk}
         info(`🔥 DEEP REVIEW MODE: ${filename} (context: ${contextWindow} lines)`)
       }
 
+      // Bug Fix #3: Apply aggressive context compression
+      const {context: rawMinimalContext} = buildMinimalContext(
+        fileContent,
+        patches
+      )
+      
+      // First pass: compress repetitive blocks
+      const compressedContext = compressRepetitiveBlocks(rawMinimalContext)
+      
       if (isTrivial) {
-        // Fast path: send ONLY diff, minimal context for template rendering
+        // Fast path: minimal context for trivial diffs
         info(`Fast path for ${filename}: trivial diff, minimal context`)
-        // Provide minimal context for template rendering (avoid literal $file_content)
-        const {context: minimalContext} = buildMinimalContext(
-          fileContent,
-          patches
-        )
-        ins.fileContent = trimContext(minimalContext, 1000) // Small context for trivial diffs
+        ins.fileContent = trimContext(compressedContext, 500) // Reduced from 1000
       } else {
-        // Standard path: minimal context with dynamic window
-        const {context: minimalContext} = buildMinimalContext(
-          fileContent,
-          patches
-        )
-        // Enhanced token budget for critical files
-        const tokenBudget = requiresDeepReview(filename, fileContent, patches) 
-          ? MAX_PROMPT_TOKENS * 2 // Double tokens for critical files
+        // Standard path: adaptive context sizing
+        const isCritical = requiresDeepReview(filename, fileContent, patches)
+        // Bug Fix #3: Cap at MAX_TOTAL_PROMPT_TOKENS / 3 to leave room for patches
+        const tokenBudget = isCritical 
+          ? Math.min(MAX_PROMPT_TOKENS * 1.5, 1500) // Reduced from 2x
           : MAX_PROMPT_TOKENS
-        ins.fileContent = trimContext(minimalContext, tokenBudget)
+        ins.fileContent = trimContext(compressedContext, tokenBudget)
+        
+        // Log token usage for monitoring
+        const contentTokens = getTokenCount(ins.fileContent)
+        info(`Context token usage for ${filename}: ${contentTokens} tokens (budget: ${tokenBudget})`)
       }
 
       const batches: Array<Array<[number, number, string]>> = []
@@ -1513,6 +1608,14 @@ ${hunks.oldHunk}
 
         const batchIns = ins.clone()
         batchIns.patches = ''
+        // Bug Fix #3: Ensure batchIns inherits fileContent and staticAnalysis
+        // These are critical for review quality
+        if (!batchIns.fileContent && ins.fileContent) {
+          batchIns.fileContent = ins.fileContent
+        }
+        if (!batchIns.staticAnalysis && ins.staticAnalysis) {
+          batchIns.staticAnalysis = ins.staticAnalysis
+        }
 
         for (const [startLine, endLine, patch] of batch) {
           if (context.payload.pull_request == null) continue

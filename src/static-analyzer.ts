@@ -265,10 +265,11 @@ export async function analyzeStatic(content: string, filename: string): Promise<
 
 /**
  * Format static analysis findings for injection into LLM prompt
+ * Bug Fix #2: Always return content so LLM knows analysis was performed
  */
 export function formatStaticAnalysisFindings(findings: StaticAnalysisFinding[]): string {
   if (findings.length === 0) {
-    return ''
+    return 'Static analysis: No syntax errors or common issues detected.'
   }
 
   const formatted = findings.map(f => {
