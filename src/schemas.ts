@@ -234,27 +234,40 @@ function attemptJSONRepair(jsonStr: string): string {
 function extractPartialIssues(raw: string): ReviewResponse {
   const issues: ReviewIssue[] = []
   
-  // Look for issue-like patterns in the raw text
-  const issuePattern = /{[^}]*"severity"[^}]*}/g
+  // Improved regex pattern to handle malformed escape sequences
+  // More permissive: allows for escaped quotes, backticks, and other malformed content
+  const issuePattern = /\{[\s\S]*?"confidence"\s*:\s*[\d.]+\s*[\s\S]*?\}/g
   const matches = raw.match(issuePattern)
   
   if (matches) {
+    console.log(`PARSER: Found ${matches.length} potential issue objects with improved regex`)
+    
     for (const match of matches) {
       try {
+        // Pre-repair: fix common escape sequence issues
+        let repairedMatch = match
+          .replace(/\\"/g, '"') // Fix double-escaped quotes
+          .replace(/\\`/g, '`') // Fix escaped backticks
+          .replace(/\\\\/g, '\\') // Fix double backslashes
+          .replace(/"__main__\\":/g, '"__main__":') // Fix specific malformed escape
+        
         // Try to parse individual issue objects
-        const fixed = attemptJSONRepair(match)
+        const fixed = attemptJSONRepair(repairedMatch)
         const issue = JSON.parse(fixed)
         
         // Minimal validation - if it has required fields, keep it
         if (issue.startLine && issue.severity && issue.title) {
           issues.push(issue as ReviewIssue)
+          console.log(`PARSER: ✅ Successfully extracted issue: ${issue.title}`)
         }
       } catch (e) {
+        console.log(`PARSER: ⚠️ Skipping malformed issue: ${e}`)
         // Skip malformed individual issues
       }
     }
   }
   
+  console.log(`PARSER: Partial extraction complete: ${issues.length}/${matches?.length || 0} issues recovered`)
   return {
     issues,
     confidence: 0.5 // Low confidence for partial extraction

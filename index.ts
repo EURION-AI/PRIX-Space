@@ -218,8 +218,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       '0.0', // Hardcoded MODEL_TEMPERATURE
       '3', // Hardcoded RETRIES
       '120000', // Hardcoded TIMEOUT_MS
-      '1', // Hardcoded CONCURRENCY_LIMIT
-      '3', // Hardcoded GITHUB_CONCURRENCY_LIMIT
+      '6', // Hardcoded CONCURRENCY_LIMIT
+      '6', // Hardcoded GITHUB_CONCURRENCY_LIMIT
       process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // Use API_BASE_URL from env
       'en-US', // Hardcoded LANGUAGE
       process.env.CREATE_REMEDY_PR === 'true', // Use CREATE_REMEDY_PR from env
