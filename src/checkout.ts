@@ -4,6 +4,30 @@ import {join} from 'path'
 import {getCurrentContext} from './context'
 
 /**
+ * Retry a function with exponential backoff
+ */
+const retryWithBackoff = async <T>(
+  fn: () => Promise<T>,
+  maxRetries: number = 3,
+  baseDelay: number = 1000
+): Promise<T> => {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn()
+    } catch (error) {
+      if (attempt === maxRetries) {
+        throw error
+      }
+      
+      const delay = baseDelay * Math.pow(2, attempt - 1)
+      console.log(`Git operation failed (attempt ${attempt}/${maxRetries}), retrying in ${delay}ms...`)
+      await new Promise(resolve => setTimeout(resolve, delay))
+    }
+  }
+  throw new Error('Max retries exceeded')
+}
+
+/**
  * Clones the repository into a temporary directory for analysis.
  * Required because some auditing logic uses 'git grep' or 'git commit'.
  */
@@ -45,24 +69,30 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   // SAFETY: Use prixSpawn with argument array to prevent shell injection
   // SECURITY: use --quiet to prevent token leakage in output
   // PERFORMANCE: --depth=1 for shallow clone (much faster)
-  const cloneResult = prixSpawn(
-    'git',
-    ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'],
-    {cwd: tempDir}
-  )
-  if (cloneResult.status !== 0) {
-    throw new Error(`Git clone failed: ${cloneResult.stderr}`)
-  }
+  const cloneResult = await retryWithBackoff(async () => {
+    const result = prixSpawn(
+      'git',
+      ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'],
+      {cwd: tempDir}
+    )
+    if (result.status !== 0) {
+      throw new Error(`Git clone failed: ${result.stderr}`)
+    }
+    return result
+  }, 3, 2000) // 3 retries, 2s base delay
 
-  // Fetch the specific commit we need
-  const fetchResult = prixSpawn(
-    'git',
-    ['fetch', '--depth=1', 'origin', headSha],
-    {cwd: tempDir}
-  )
-  if (fetchResult.status !== 0) {
-    throw new Error(`Git fetch failed: ${fetchResult.stderr}`)
-  }
+  // Fetch specific commit we need
+  const fetchResult = await retryWithBackoff(async () => {
+    const result = prixSpawn(
+      'git',
+      ['fetch', '--depth=1', 'origin', headSha],
+      {cwd: tempDir}
+    )
+    if (result.status !== 0) {
+      throw new Error(`Git fetch failed: ${result.stderr}`)
+    }
+    return result
+  }, 2, 1000) // 2 retries, 1s base delay
 
   const checkoutResult = prixSpawn('git', ['checkout', headSha], {cwd: tempDir})
   if (checkoutResult.status !== 0) {
