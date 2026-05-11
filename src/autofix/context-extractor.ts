@@ -221,7 +221,8 @@ function findFunctionWithTsMorph(
 
     // Collect exported function declarations
     for (const exportDecl of sourceFile.getExportedDeclarations()) {
-      for (const decl of exportDecl.getDeclarations()) {
+      const declarations = Array.isArray(exportDecl) ? exportDecl[1] : [exportDecl]
+      for (const decl of declarations) {
         const declKind = decl.getKind()
 
         // Named function export
@@ -274,6 +275,7 @@ function findFunctionWithTsMorph(
     }
 
     if (bestMatch) {
+      const lines = content.split('\n')
       const fnCode = lines.slice(bestMatch.start - 1, bestMatch.end).join('\n')
       return {
         name: bestMatch.name,

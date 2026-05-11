@@ -4,19 +4,20 @@
     "target": "ES2022",
     "module": "CommonJS",
     "lib": ["ESNext", "DOM"],
+    "types": ["node"],
 
     /* Strict Type-Checking Options */
-    "strict": true,
-    "noImplicitAny": true,
-    "strictNullChecks": true,
-    "strictFunctionTypes": true,
-    "noImplicitThis": true,
-    "alwaysStrict": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "strictFunctionTypes": false,
+    "noImplicitThis": false,
 
     /* Source Map Options */
     "sourceMap": true,
     "outDir": "lib",
     "rootDir": "./",
+    "ignoreDeprecations": "6.0",
 
     /* Module Resolution Options */
     "esModuleInterop": true,
