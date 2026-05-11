@@ -313,20 +313,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               // Initialize shims
               setOctokit(context.octokit)
 
-              // Initialize bots
-              const lightAIOptions = new AIOptions(
-                options.lightModel,
-                options.lightTokenLimits
-              )
-              const lightBot = new Bot(options, lightAIOptions)
-              const heavyAIOptions = new AIOptions(
-                options.heavyModel,
-                options.heavyTokenLimits
-              )
-              const heavyBot = new Bot(options, heavyAIOptions)
-
               // Trigger the main PRIX Audit
-              await runAudit(lightBot, heavyBot, options, prompts)
+              await runAudit(context, options, prompts)
 
               trackEvent('PR_REVIEW_COMPLETED', {
                 prNumber,
@@ -1127,48 +1115,23 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
-            const lightAIOptions = new AIOptions(
+            const aiOptions = new AIOptions(
               options.lightModel,
               options.lightTokenLimits
             )
-            const lightBot = new Bot(options, lightAIOptions)
-            const heavyAIOptions = new AIOptions(
-              options.heavyModel,
-              options.heavyTokenLimits
-            )
-            const heavyBot = new Bot(options, heavyAIOptions)
+            const bot = new Bot(options, aiOptions)
 
             // Run the audit to generate fixes
             const prompts = new Prompts()
-            await runAudit(lightBot, heavyBot, options, prompts)
+            await runAudit(context, options, prompts)
 
-            // CRITICAL: Extract suggestions from the audit and create PR
-            console.log('AUTOFIX_STAGE: patch_generated')
-            
-            // Get the audit results from the current context
-            const store = als.getStore()
-            const auditSuggestions = store?.auditSuggestions || []
-            
-            if (auditSuggestions.length === 0) {
-              console.log('AUTOFIX_STAGE: empty_patch_abort')
-              await context.octokit.issues.updateComment({
-                owner: repo.owner,
-                repo: repo.repo,
-                comment_id: loadingComment.data.id,
-                body: '⚠️ **No fixes generated**\n\nNo issues were found that could be automatically fixed.'
-              })
-              return
-            }
-            
-            console.log(`AUTOFIX_STAGE: creating_pr_with_${auditSuggestions.length}_suggestions`)
-            
-            // Create the actual PR with fixes
-            await createRemedyPR({
-              suggestions: auditSuggestions,
-              options
+            // Update loading comment with success message
+            await context.octokit.issues.updateComment({
+              owner: repo.owner,
+              repo: repo.repo,
+              comment_id: loadingComment.data.id,
+              body: '✅ Automated fixes generated successfully!'
             })
-            
-            console.log('AUTOFIX_STAGE: pr_created_successfully')
 
             trackEvent('AUTO_FIX_COMPLETED', {
               repo: repoFullName,
@@ -1181,12 +1144,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               quota: quotaResult.quota
             })
           } catch (fixErr: any) {
-            console.log('AUTOFIX_STAGE_ERROR', {
-              error: fixErr.message,
-              stack: fixErr.stack,
-              stage: 'fix_generation_or_pr_creation'
-            })
-            
             // Update loading comment with error
             await context.octokit.issues.updateComment({
               owner: repo.owner,

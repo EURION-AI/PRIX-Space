@@ -284,7 +284,7 @@ const adjustWeights = (metrics: LearningStats): void => {
 /**
  * Record PR outcome for learning loop
  */
-export const recordPROutcome = (
+const recordPROutcome = (
   outcome: 'accepted' | 'rejected' | 'modified'
 ): void => {
   if (outcome === 'accepted') learningStats.acceptedPRs++
@@ -2190,13 +2190,6 @@ The current changes appear safe and production-ready based on static analysis.
       statusMsg
     )
     
-    // CRITICAL: Store verifiedSuggestions in ALS context for auto-fix pipeline
-    const store = als.getStore()
-    if (store) {
-      store.auditSuggestions = verifiedSuggestions
-      console.log(`AUTOFIX_STAGE: stored_${verifiedSuggestions.length}_suggestions_in_context`)
-    }
-
     // Post lightweight recommendations after main review to avoid race condition
     if (lightweightRecommendations.length > 0) {
       for (const recommendation of lightweightRecommendations) {
@@ -2210,9 +2203,6 @@ The current changes appear safe and production-ready based on static analysis.
     }
   }
 }
-
-// Export run as alias for codeReview for backward compatibility
-export const run = codeReview
 
 const splitPatch = (patch: string | null | undefined): string[] => {
   if (patch == null) {
@@ -3661,11 +3651,6 @@ export const createRemedyPR = async ({
   options,
   forceDraft = false
 }: CreateRemedyPROptions): Promise<void> => {
-  console.log('AUTOFIX_STAGE: create_remedy_pr_started', {
-    suggestionsCount: suggestions.length,
-    forceDraft
-  })
-  
   // REMOVED: ENABLE_AUTO_PR check - now command-triggered via !prix fix
 
   // CRITICAL: Filter out suggestions for generated files
@@ -3684,27 +3669,18 @@ export const createRemedyPR = async ({
 
   // If only generated files were changed, skip auto-fix entirely
   if (nonGeneratedSuggestions.length === 0) {
-    console.log('AUTOFIX_STAGE: abort_all_generated_files')
     warning('AUTO_FIX_SKIPPED: All suggestions target generated files')
     return
   }
-
-  console.log('AUTOFIX_STAGE: filtered_non_generated_suggestions', {
-    originalCount: suggestions.length,
-    filteredCount: nonGeneratedSuggestions.length
-  })
 
   // Use filtered suggestions for auto-fix
   const filteredSuggestions = nonGeneratedSuggestions
 
   // Git operations setup
   if (context.payload.pull_request == null) {
-    console.log('AUTOFIX_STAGE_ERROR: no_pull_request_context')
     warning('No pull request found in context, cannot create remedy PR.')
     return
   }
-
-  console.log('AUTOFIX_STAGE: git_setup_start')
 
   const prNumber = getSafePRNumber(context)
   if (prNumber === null) {
@@ -3722,10 +3698,6 @@ export const createRemedyPR = async ({
 
   // IDEMPOTENCY: Check if we've already processed this commit (persistent, repo-scoped)
   if (commitSHA && isAlreadyProcessed(repoFullName, commitSHA)) {
-    console.log('AUTOFIX_STAGE: abort_already_processed_commit', {
-      commitSHA: commitSHA.substring(0, 7),
-      repoFullName
-    })
     info(
       `⏭️ Already processed commit ${commitSHA.substring(
         0,
@@ -3735,19 +3707,11 @@ export const createRemedyPR = async ({
     return
   }
 
-  console.log('AUTOFIX_STAGE: idempotency_check_passed')
-
   // UNIQUE BRANCH: Add short SHA to prevent collisions
   const shortSHA = commitSHA
     ? commitSHA.substring(0, 7)
     : Date.now().toString(36)
   const branchName = `prix/fix/pr-${prNumber}-${shortSHA}`
-
-  console.log('AUTOFIX_STAGE: branch_name_generated', {
-    branchName,
-    shortSHA,
-    prNumber
-  })
 
   info(
     `🔧 PR Setup: owner=${owner}, repo=${repoName}, branch=${branchName}, base=${baseBranch}`
@@ -3803,13 +3767,11 @@ export const createRemedyPR = async ({
 
   try {
     // Check if we are in a git repo
-    console.log('AUTOFIX_STAGE: git_repo_check')
     prixExec('git rev-parse --is-inside-work-tree')
 
     // ============================================================
     // STEP 1: SAFE GIT STATE - Check for uncommitted changes
     // ============================================================
-    console.log('AUTOFIX_STAGE: git_state_check')
     const hasLocalChanges =
       prixExec('git status --porcelain').toString().trim().length > 0
 
@@ -3826,24 +3788,18 @@ export const createRemedyPR = async ({
     // ============================================================
     // STEP 2: Fetch and reset branch BEFORE applying fixes
     // ============================================================
-    console.log('AUTOFIX_STAGE: git_fetch_start')
     info(`🔄 Fetching remote origin...`)
     prixExec('git fetch origin')
-    console.log('AUTOFIX_STAGE: git_fetch_completed')
 
     info(`🔀 Setting up branch: ${branchName}`)
-    console.log('AUTOFIX_STAGE: branch_checkout_start', { branchName })
     try {
       prixExec(`git checkout ${quote(branchName)}`)
-      console.log('AUTOFIX_STAGE: branch_checkout_existing', { branchName })
       info(`✅ Using existing branch: ${branchName}`)
       // Reset to remote to avoid stale info errors
-      console.log('AUTOFIX_STAGE: branch_reset_to_remote')
       info(`🔄 Resetting branch to origin/${branchName}...`)
       prixExec(`git reset --hard origin/${branchName}`)
     } catch {
       // Branch doesn't exist, create from base
-      console.log('AUTOFIX_STAGE: branch_checkout_create_new', { branchName, baseBranch })
       try {
         prixExec(`git checkout ${quote(baseBranch)}`)
       } catch {
@@ -3853,7 +3809,6 @@ export const createRemedyPR = async ({
         )
       }
       prixExec(`git checkout -b ${quote(branchName)}`)
-      console.log('AUTOFIX_STAGE: branch_created_new', { branchName, baseBranch })
       info(`✅ Created new branch: ${branchName} from ${baseBranch}`)
     }
 
@@ -3868,7 +3823,6 @@ export const createRemedyPR = async ({
     // ============================================================
     // STEP 3: Apply fixes AFTER branch switch
     // ============================================================
-    console.log('AUTOFIX_STAGE: apply_fixes_start')
     info('📝 Applying fixes to files...')
 
     // Group suggestions by file
@@ -3910,7 +3864,6 @@ export const createRemedyPR = async ({
     }
 
     if (modifiedFiles.length === 0) {
-      console.log('AUTOFIX_STAGE: abort_no_files_modified')
       info('⚠️ No files were modified, skipping PR creation.')
       await postAutoPRFeedback(
         owner,
@@ -3921,24 +3874,15 @@ export const createRemedyPR = async ({
       return
     }
 
-    console.log('AUTOFIX_STAGE: fixes_applied_successfully', {
-      modifiedFilesCount: modifiedFiles.length,
-      modifiedFiles
-    })
-
     // ============================================================
     // STEP 4: Stage, commit (NO-OP GUARD), and push
     // ============================================================
-    console.log('AUTOFIX_STAGE: git_stage_start')
     info('📦 Staging changes...')
     prixExec(`git add ${modifiedFiles.map(quote).join(' ')}`)
-    console.log('AUTOFIX_STAGE: git_stage_completed')
 
     // NO-OP GUARD: Check for actual changes before commit
-    console.log('AUTOFIX_STAGE: git_status_check')
     const statusOutput = prixExec('git status --porcelain').toString().trim()
     if (statusOutput.length === 0) {
-      console.log('AUTOFIX_STAGE: abort_no_changes_to_commit')
       info(
         'ℹ️ No changes to commit (files already in desired state). Skipping.'
       )
@@ -3952,94 +3896,58 @@ export const createRemedyPR = async ({
     }
 
     // Commit changes
-    console.log('AUTOFIX_STAGE: git_commit_start')
     info('💾 Committing changes...')
     prixExec(
       `git commit -m ${quote(
         `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`
       )}`
     )
-    console.log('AUTOFIX_STAGE: git_commit_completed')
     info(`✅ Committed fixes for ${modifiedFiles.length} file(s)`)
 
     // Push with smart strategy: detect if remote branch exists
-    console.log('AUTOFIX_STAGE: git_push_start')
     info(`🚀 Pushing to origin/${branchName}...`)
     try {
       // Check if remote branch exists
       let remoteExists = false
       try {
-        console.log('AUTOFIX_STAGE: git_remote_check')
         const lsRemote = prixExec(`git ls-remote origin ${quote(branchName)}`)
         remoteExists = lsRemote.trim().length > 0
-        console.log('AUTOFIX_STAGE: git_remote_check_result', { remoteExists })
         info(
           `🔍 Remote branch check: ${remoteExists ? 'exists' : 'new branch'}`
         )
       } catch {
         // If ls-remote fails, assume branch doesn't exist
-        console.log('AUTOFIX_STAGE: git_remote_check_failed')
         info('⚠️ Could not check remote branch status, assuming new branch')
       }
 
       if (!remoteExists) {
-        console.log('AUTOFIX_STAGE: git_push_new_branch')
         // New branch: simple push (no force needed)
         prixExec(`git push origin ${quote(branchName)}`)
-        console.log('AUTOFIX_STAGE: git_push_new_branch_completed')
         info('✅ New branch pushed successfully')
       } else {
-        console.log('AUTOFIX_STAGE: git_push_existing_branch_start')
         // Existing branch: fetch first to update lease, then force-with-lease
         info('🔄 Fetching remote branch before force push...')
         try {
           prixExec(`git fetch origin ${quote(branchName)}`)
-          console.log('AUTOFIX_STAGE: git_push_existing_branch_fetched')
           info('✅ Remote branch fetched')
-        } catch (fetchErr: any) {
-          console.log('AUTOFIX_STAGE: git_push_existing_branch_fetch_failed', {
-            error: fetchErr.message
-          })
+        } catch (fetchErr) {
           warning(`⚠️ Could not fetch remote branch: ${fetchErr}`)
         }
         prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
-        console.log('AUTOFIX_STAGE: git_push_existing_branch_completed')
         info('✅ Branch force-pushed with lease check')
       }
     } catch (pushErr: any) {
-      console.log('AUTOFIX_STAGE_ERROR: git_push_failed', {
-        error: pushErr.message,
-        stack: pushErr.stack
-      })
       // Last resort: try regular force push
       warning(`⚠️ Push failed: ${pushErr.message}. Trying force push...`)
-      try {
-        console.log('AUTOFIX_STAGE: git_push_force_retry')
-        prixExec(`git push origin ${quote(branchName)} --force`)
-        console.log('AUTOFIX_STAGE: git_push_force_retry_completed')
-        info('✅ Branch force-pushed (last resort)')
-      } catch (forceErr: any) {
-        console.log('AUTOFIX_STAGE_ERROR: git_push_force_retry_failed', {
-          error: forceErr.message,
-          stack: forceErr.stack
-        })
-        throw forceErr
-      }
+      prixExec(`git push origin ${quote(branchName)} --force`)
+      info('✅ Branch force-pushed (last resort)')
     }
 
     // ============================================================
     // STEP 5: Find existing PR (open or closed) or create new one
     // ============================================================
-    console.log('AUTOFIX_STAGE: pr_lookup_start')
     info('🔍 Checking for existing PR...')
     const existingPR = await findPRByBranch(owner, repoName, branchName)
-    console.log('AUTOFIX_STAGE: pr_lookup_completed', {
-      existingPR: existingPR ? {
-        number: existingPR.number,
-        state: existingPR.state,
-        url: existingPR.html_url
-      } : null
-    })
 
     // Build PR description
     const buildFixPreview = (fixes: VerifiedSuggestion[]) =>
@@ -4143,11 +4051,6 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
           body: prBody
         })
 
-        console.log('AUTOFIX_STAGE: pr_created_successfully', {
-          prNumber: newPR.number,
-          prUrl: newPR.html_url,
-          isDraft: createDraft
-        })
         info(`🚀 New PR created: #${newPR.number} - ${newPR.html_url}`)
         trackEvent('AUTO_PR_SUCCESS', {
           newPrNumber: newPR.number,
@@ -4160,28 +4063,12 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
           prNumber,
           `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`
         )
-        console.log('AUTOFIX_STAGE: pr_feedback_posted', {
-          feedbackUrl: newPR.html_url,
-          feedbackPrNumber: newPR.number
-        })
       } catch (err: any) {
-        console.log('AUTOFIX_STAGE_ERROR: pr_creation_failed', {
-          error: err.message,
-          stack: err.stack,
-          status: err.status,
-          branchName,
-          isDraft: createDraft
-        })
         // Handle race condition: PR created between check and create
         if (err.message?.includes('already exist') || err.status === 422) {
-          console.log('AUTOFIX_STAGE: pr_race_condition_detected')
           info('ℹ️ PR already exists (race condition), fetching...')
           const racePR = await findPRByBranch(owner, repoName, branchName)
           if (racePR && racePR.state === 'open') {
-            console.log('AUTOFIX_STAGE: pr_race_condition_handled', {
-              prNumber: racePR.number,
-              prUrl: racePR.html_url
-            })
             info(`✅ Using existing PR: #${racePR.number}`)
             await postAutoPRFeedback(
               owner,
@@ -4190,7 +4077,6 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
               `✅ **Using existing PR**\n\nPR #${racePR.number}: ${racePR.html_url}`
             )
           } else {
-            console.log('AUTOFIX_STAGE_ERROR: pr_race_condition_failed')
             warning('⚠️ Could not find existing PR after race condition')
             await postAutoPRFeedback(
               owner,
@@ -4200,7 +4086,6 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
             )
           }
         } else {
-          console.log('AUTOFIX_STAGE_ERROR: pr_creation_general_error')
           error(`❌ PR creation failed: ${err.message}`)
           trackError(err, {
             flow: 'auto_pr_create',
@@ -4213,8 +4098,8 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
             prNumber,
             `❌ **PR creation failed** — ${err.message}\n\nRetrying with latest changes or check branch permissions...`
           )
+          throw err
         }
-        throw err
       }
     }
 
@@ -4223,21 +4108,71 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
       markProcessed(repoFullName, commitSHA)
     }
 
-    console.log('AUTOFIX_STAGE: pipeline_completed_successfully')
     info('✅ Auto-PR pipeline completed successfully')
   } catch (e: any) {
-    console.log('AUTOFIX_STAGE_ERROR: pipeline_general_error', {
-      error: e.message,
-      stack: e.stack
-    })
     warning(`❌ Auto-PR failed: ${e.message}`)
     await postAutoPRFeedback(
       owner,
       repoName,
       prNumber,
-      `❌ **Auto-PR failed** — ${e.message}\n\nPlease check the logs for more details.`
+      `❌ **Auto-PR failed**\n\nError: ${e.message}\n\nPlease check the logs for details.`
     )
     throw e
+  }
+}
+
+export {recordPROutcome}
+
+export const run = async (
+  probotContext: any,
+  options: Options,
+  prompts: Prompts
+): Promise<void> => {
+  // Setup logger shim using context.log
+  info = (msg: string) => probotContext.log.info(msg)
+  warning = (msg: string) => probotContext.log.warn(msg)
+  error = (msg: string) => probotContext.log.error(msg)
+
+  // ELITE: Start review timing
+  startReviewTimer()
+
+  // global 'context' and 'repo' are now Proxy objects linked to ALS
+  setCommenterContext(probotContext)
+
+  // Legacy shim
+  setOctokit(probotContext.octokit)
+
+  // Initialize bots
+  const lightAIOptions = new AIOptions(
+    options.lightModel,
+    options.lightTokenLimits
+  )
+  const heavyAIOptions = new AIOptions(
+    options.heavyModel,
+    options.heavyTokenLimits
+  )
+
+  const lightBot = new Bot(options, lightAIOptions)
+  const heavyBot = new Bot(options, heavyAIOptions)
+
+  const prNumber = getSafePRNumber(probotContext)
+  if (prNumber === null) {
+    probotContext.log.error('Cannot determine PR number for audit')
+    return
+  }
+
+  probotContext.log.info(
+    `PRIX Audit starting for PR #${prNumber}`
+  )
+
+  try {
+    await codeReview(lightBot, heavyBot, options, prompts)
+    probotContext.log.info(
+      `PRIX Audit completed for PR #${prNumber}`
+    )
+  } catch (err: any) {
+    probotContext.log.error(`PRIX Audit failed: ${err.message}`)
+    throw err
   }
 }
 
