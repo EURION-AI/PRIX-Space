@@ -1123,14 +1123,35 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             // Run the audit to generate fixes
             const prompts = new Prompts()
-            await runAudit(context, options, prompts)
+            console.log('[ISSUE COMMAND] Starting audit to generate fixes...')
+            const auditResult = await runAudit(context, options, prompts)
+            console.log('[ISSUE COMMAND] Audit completed, found suggestions:', {
+              count: auditResult.verifiedSuggestions.length,
+              suggestions: auditResult.verifiedSuggestions.map(s => ({ file: s.filename, line: s.startLine }))
+            })
+
+            // Create remedy PR if we have suggestions
+            if (auditResult.verifiedSuggestions.length > 0) {
+              console.log('[ISSUE COMMAND] Creating remedy PR with suggestions...')
+              await createRemedyPR({
+                suggestions: auditResult.verifiedSuggestions,
+                options
+              })
+              console.log('[ISSUE COMMAND] Remedy PR creation completed')
+            } else {
+              console.log('[ISSUE COMMAND] No suggestions available for PR creation')
+            }
 
             // Update loading comment with success message
+            const finalMessage = auditResult.verifiedSuggestions.length > 0 
+              ? '✅ Automated fixes generated and PR created successfully!'
+              : '✅ Review completed - no fixes needed'
+            
             await context.octokit.issues.updateComment({
               owner: repo.owner,
               repo: repo.repo,
               comment_id: loadingComment.data.id,
-              body: '✅ Automated fixes generated successfully!'
+              body: finalMessage
             })
 
             trackEvent('AUTO_FIX_COMPLETED', {

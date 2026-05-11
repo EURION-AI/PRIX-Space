@@ -942,7 +942,7 @@ export const codeReview = async (
   heavyBot: Bot,
   options: Options,
   prompts: Prompts
-): Promise<void> => {
+): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   const commenter: Commenter = new Commenter()
   const project = new Project()
 
@@ -984,11 +984,11 @@ export const codeReview = async (
     warning(
       `Skipped: current event is ${context.name}, only support pull_request event`
     )
-    return
+    return { verifiedSuggestions: [] }
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   // Prevent self-recursive audits: skip PRs created by the bot
@@ -1005,7 +1005,7 @@ export const codeReview = async (
     info(
       `Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`
     )
-    return
+    return { verifiedSuggestions: [] }
   }
 
   const inputs: Inputs = new Inputs()
@@ -1019,7 +1019,7 @@ export const codeReview = async (
   // if the description contains ignore_keyword, skip
   if (inputs.description && inputs.description.includes(ignoreKeyword)) {
     info('Skipped: description contains ignore_keyword')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   // ensure system message is included in inputs
@@ -1029,7 +1029,7 @@ export const codeReview = async (
   const prNumber = getSafePRNumber(context)
   if (prNumber === null) {
     error('Cannot determine PR number from context')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   const existingSummarizeCmt = await commenter.findCommentWithTag(
@@ -1092,7 +1092,7 @@ export const codeReview = async (
 
   if (incrementalFiles == null || targetBranchFiles == null) {
     warning('Skipped: files data is missing')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   // Filter out any file that is changed compared to the incremental changes
@@ -1125,7 +1125,7 @@ export const codeReview = async (
 
   if (filteredFilesForProcessing.length === 0) {
     warning('Skipped: all files are generated or filtered out')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   // =============================================================================
@@ -1184,14 +1184,14 @@ export const codeReview = async (
 
   if (filterSelectedFiles.length === 0) {
     warning('Skipped: filterSelectedFiles is null')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   const commits = incrementalDiff.data.commits
 
   if (commits.length === 0) {
     warning('Skipped: commits is null')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   // find hunks to review
@@ -1287,7 +1287,7 @@ ${hunks.oldHunk}
 
   if (filesAndChanges.length === 0) {
     error('Skipped: no files to review')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   // OPTIMIZATION: Simple status message - no summarization overhead
@@ -2138,7 +2138,7 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       error('Cannot determine PR number for review submission')
-      return
+      return { verifiedSuggestions }
     }
 
     // Handle empty review case - post professional "No issues" message
@@ -2181,7 +2181,7 @@ The current changes appear safe and production-ready based on static analysis.
         info(`Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`)
       }
       
-      return
+      return { verifiedSuggestions }
     }
 
     await commenter.submitReview(
@@ -2201,6 +2201,8 @@ The current changes appear safe and production-ready based on static analysis.
       }
       info(`Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`)
     }
+    
+    return { verifiedSuggestions }
   }
 }
 
@@ -3791,34 +3793,41 @@ export const createRemedyPR = async ({
     info(`🔄 Fetching remote origin...`)
     prixExec('git fetch origin')
 
-    info(`🔀 Setting up branch: ${branchName}`)
+    info(`🔀 GIT_OPERATION: Setting up branch: ${branchName}`)
     try {
       prixExec(`git checkout ${quote(branchName)}`)
-      info(`✅ Using existing branch: ${branchName}`)
+      info(`✅ GIT_OPERATION: Using existing branch: ${branchName}`)
       // Reset to remote to avoid stale info errors
-      info(`🔄 Resetting branch to origin/${branchName}...`)
+      info(`🔄 GIT_OPERATION: Resetting branch to origin/${branchName}...`)
       prixExec(`git reset --hard origin/${branchName}`)
+      info(`✅ GIT_OPERATION: Successfully reset branch to origin/${branchName}`)
     } catch {
       // Branch doesn't exist, create from base
+      info(`🔄 GIT_OPERATION: Branch doesn't exist, creating from base: ${baseBranch}`)
       try {
         prixExec(`git checkout ${quote(baseBranch)}`)
+        info(`✅ GIT_OPERATION: Checked out base branch: ${baseBranch}`)
       } catch {
+        info(`🔄 GIT_OPERATION: Fetching base branch from origin...`)
         prixExec(`git fetch origin ${quote(baseBranch)}`)
         prixExec(
           `git checkout -b ${quote(baseBranch)} origin/${quote(baseBranch)}`
         )
+        info(`✅ GIT_OPERATION: Created local base branch from origin`)
       }
       prixExec(`git checkout -b ${quote(branchName)}`)
-      info(`✅ Created new branch: ${branchName} from ${baseBranch}`)
+      info(`✅ GIT_OPERATION: Created new branch: ${branchName} from ${baseBranch}`)
     }
 
     // DO NOT restore stash - we want clean remote state before applying fixes
 
     // Configure git user
+    info(`🔄 GIT_OPERATION: Configuring git user...`)
     prixExec(`git config user.name "github-actions[bot]"`)
     prixExec(
       `git config user.email "github-actions[bot]@users.noreply.github.com"`
     )
+    info(`✅ GIT_OPERATION: Git user configured`)
 
     // ============================================================
     // STEP 3: Apply fixes AFTER branch switch
@@ -3896,13 +3905,13 @@ export const createRemedyPR = async ({
     }
 
     // Commit changes
-    info('💾 Committing changes...')
+    info(`🔄 GIT_OPERATION: Committing changes for ${modifiedFiles.length} file(s)...`)
     prixExec(
       `git commit -m ${quote(
         `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`
       )}`
     )
-    info(`✅ Committed fixes for ${modifiedFiles.length} file(s)`)
+    info(`✅ GIT_OPERATION: Successfully committed fixes for ${modifiedFiles.length} file(s)`)
 
     // Push with smart strategy: detect if remote branch exists
     info(`🚀 Pushing to origin/${branchName}...`)
@@ -3922,25 +3931,28 @@ export const createRemedyPR = async ({
 
       if (!remoteExists) {
         // New branch: simple push (no force needed)
+        info(`🔄 GIT_OPERATION: Pushing new branch ${branchName} to origin...`)
         prixExec(`git push origin ${quote(branchName)}`)
-        info('✅ New branch pushed successfully')
+        info(`✅ GIT_OPERATION: Successfully pushed new branch to origin`)
       } else {
         // Existing branch: fetch first to update lease, then force-with-lease
-        info('🔄 Fetching remote branch before force push...')
+        info(`🔄 GIT_OPERATION: Fetching remote branch before force push...`)
         try {
           prixExec(`git fetch origin ${quote(branchName)}`)
-          info('✅ Remote branch fetched')
+          info(`✅ GIT_OPERATION: Successfully fetched remote branch`)
         } catch (fetchErr) {
-          warning(`⚠️ Could not fetch remote branch: ${fetchErr}`)
+          warning(`⚠️ GIT_OPERATION: Could not fetch remote branch: ${fetchErr}`)
         }
+        info(`🔄 GIT_OPERATION: Force-pushing branch with lease check...`)
         prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
-        info('✅ Branch force-pushed with lease check')
+        info(`✅ GIT_OPERATION: Successfully force-pushed branch with lease`)
       }
     } catch (pushErr: any) {
       // Last resort: try regular force push
-      warning(`⚠️ Push failed: ${pushErr.message}. Trying force push...`)
+      warning(`⚠️ GIT_OPERATION: Push failed: ${pushErr.message}. Trying force push...`)
+      info(`🔄 GIT_OPERATION: Last resort force push...`)
       prixExec(`git push origin ${quote(branchName)} --force`)
-      info('✅ Branch force-pushed (last resort)')
+      info(`✅ GIT_OPERATION: Successfully force-pushed branch (last resort)`)
     }
 
     // ============================================================
@@ -4014,16 +4026,16 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
         info(`✅ Existing open PR found: #${existingPR.number}`)
         // Update PR description with latest changes
         try {
+          info(`🔄 GITHUB_MUTATION: Updating PR #${existingPR.number} description...`)
           await octokit.pulls.update({
             owner,
             repo: repoName,
-
             pull_number: existingPR.number,
             body: prBody
           })
-          info('📝 Updated PR description with latest changes')
+          info(`✅ GITHUB_MUTATION: Successfully updated PR #${existingPR.number} description`)
         } catch (updateErr) {
-          warning(`Could not update PR description: ${updateErr}`)
+          warning(`❌ GITHUB_MUTATION: Failed to update PR description: ${updateErr}`)
         }
         await postAutoPRFeedback(
           owner,
@@ -4041,6 +4053,7 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
     if (!existingPR || existingPR.state === 'closed') {
       info('🆕 Creating new pull request...')
       try {
+        info(`🔄 GITHUB_MUTATION: Creating new PR with title "${prTitle}" on branch "${branchName}"...`)
         const {data: newPR} = await octokit.pulls.create({
           owner,
           repo: repoName,
@@ -4051,7 +4064,7 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
           body: prBody
         })
 
-        info(`🚀 New PR created: #${newPR.number} - ${newPR.html_url}`)
+        info(`✅ GITHUB_MUTATION: Successfully created PR #${newPR.number} - ${newPR.html_url}`)
         trackEvent('AUTO_PR_SUCCESS', {
           newPrNumber: newPR.number,
           originalPrNumber: prNumber,
@@ -4127,7 +4140,7 @@ export const run = async (
   probotContext: any,
   options: Options,
   prompts: Prompts
-): Promise<void> => {
+): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
   warning = (msg: string) => probotContext.log.warn(msg)
@@ -4158,7 +4171,7 @@ export const run = async (
   const prNumber = getSafePRNumber(probotContext)
   if (prNumber === null) {
     probotContext.log.error('Cannot determine PR number for audit')
-    return
+    return { verifiedSuggestions: [] }
   }
 
   probotContext.log.info(
@@ -4166,15 +4179,19 @@ export const run = async (
   )
 
   try {
-    await codeReview(lightBot, heavyBot, options, prompts)
+    const result = await codeReview(lightBot, heavyBot, options, prompts)
     probotContext.log.info(
       `PRIX Audit completed for PR #${prNumber}`
     )
+    return result
   } catch (err: any) {
     probotContext.log.error(`PRIX Audit failed: ${err.message}`)
     throw err
   }
 }
+
+// Fallback return for error cases
+const emptyResult = { verifiedSuggestions: [] }
 
 /**
  * Smart Context Extraction: Extracts only the relevant parts of a large file.
