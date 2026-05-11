@@ -65,6 +65,12 @@ import {
   getAutoFixQuota,
   type PlanTier as AutoFixTier
 } from './auto-fix-quota'
+import {
+  processIssueForAutofix,
+  parseReviewToIssue,
+  extractChangedContent,
+  type AutofixResult
+} from './autofix'
 
 /**
  * Helper to safely extract PR number from both pull_request and issue_comment events
@@ -1425,6 +1431,7 @@ ${hunks.oldHunk}
     endLine: number
     suggestion: string
     astValid?: boolean
+    fullPatchedContent?: string // For storing complete fixed file
   }> = []
 
   if (!options.disableReview) {
@@ -1449,6 +1456,7 @@ ${hunks.oldHunk}
         endLine: number
         suggestion: string
         astValid?: boolean
+        fullPatchedContent?: string
       }>
     ): Promise<void> => {
       info(`reviewing ${filename}`)
@@ -1690,215 +1698,107 @@ ${hunks.oldHunk}
           const reviews = parseReview(response, batch, options.debug)
 
           for (const review of reviews) {
-            // CI Feedback Loop: If remedy is provided, try to lint it
-            // --- AGENTIC REMEDY LOOP (Self-Correction) ---
-            let currentRemedy = (review as any).remedy
-            if (currentRemedy) {
-              const cacheKey = getFixCacheKey(
-                filename,
-                review.startLine,
-                review.endLine,
-                currentRemedy
+            // =============================================================================
+            // AI AUTOFIX PIPELINE - Context-driven patch generation
+            // =============================================================================
+            
+            // Parse review into structured issue for autofix
+            const issueSeverity: 'critical' | 'major' | 'minor' | 'info' = 
+              ['critical', 'major', 'minor', 'info'].includes(review.severity || '') 
+                ? (review.severity as 'critical' | 'major' | 'minor' | 'info')
+                : 'minor'
+            const issue = parseReviewToIssue(
+              review.comment.substring(0, 100), // title from first 100 chars
+              review.comment,
+              issueSeverity,
+              filename,
+              review.startLine,
+              review.endLine
+            )
+
+            // Only attempt autofix for appropriate categories
+            const autofixableCategories = ['performance', 'security', 'reliability', 'syntax']
+            const shouldAutofix = autofixableCategories.includes(issue.category) && 
+                                  issue.severity !== 'critical'
+
+            if (shouldAutofix) {
+              info(`[AUTOFIX] Attempting AI patch for ${issue.category} issue in ${filename}:${review.startLine}`)
+              
+              const store = als.getStore()
+              const workingDir = store?.workingDir || process.cwd()
+              
+              const autofixResult = await processIssueForAutofix(
+                issue,
+                { filename, startLine: review.startLine, endLine: review.endLine },
+                { 
+                  workingDir,
+                  enabledCategories: autofixableCategories,
+                  maxSeverity: 'major'
+                },
+                heavyBot
               )
 
-              // Skip if this fix has already failed before (check TTL)
-              if (
-                failedFixCache.has(cacheKey) &&
-                Date.now() - (failedFixCache.get(cacheKey) || 0) < CACHE_TTL_MS
-              ) {
-                info(
-                  `Skipping previously failed fix for ${filename}:${review.startLine}-${review.endLine}`
-                )
-                delete (review as any).remedy
-              } else {
-                // Remove expired entry if present
-                if (failedFixCache.has(cacheKey)) {
-                  failedFixCache.delete(cacheKey)
-                }
-                let agentRetries = 0
-                const maxAgentRetries = 2 // Reduced from 3 to limit token usage
-                let isVerified = false
-                let lastError = ''
-                let validationResult: {
-                  valid: boolean
-                  error?: string
-                  mergedContent?: string
-                  confidence?: 'strong' | 'partial' | 'failed'
-                } = {valid: false, confidence: 'failed'}
-
-                // OPTIMIZATION: Validation caching
-                const validationCacheKey = getFixCacheKey(
-                  filename,
+              if (autofixResult.success && autofixResult.patchResult?.patchedCode) {
+                // Extract the new code from the patch result
+                const patch = autofixResult.patchResult
+                const newCode = patch.patchedCode
+                
+                // Find what changed (the fixed function or lines)
+                const originalLines = patch.originalCode.split('\n')
+                const newLines = newCode.split('\n')
+                
+                // Create a suggestion representation for the fix
+                // This extracts just the changed portion as a remedy
+                const changedContent = extractChangedContent(
+                  originalLines,
+                  newLines,
                   review.startLine,
-                  review.endLine,
-                  currentRemedy
+                  review.endLine
                 )
-                const cachedValidation = getCachedValidation(validationCacheKey)
-
-                if (cachedValidation) {
-                  info(`Validation cache hit for remedy in ${filename}`)
-                  isVerified = cachedValidation.valid
-                  if (!isVerified) {
-                    lastError =
-                      cachedValidation.error || 'Cached validation failed'
-                  }
-                }
-
-                while (agentRetries < maxAgentRetries && !isVerified) {
-                  // Get original file content for full-context validation
-                  let originalContent = fileContent
-                  if (!originalContent) {
-                    try {
-                      const contents = await octokit.repos.getContent({
-                        owner: repo.owner,
-                        repo: repo.repo,
-                        path: filename,
-                        ref: context.payload.pull_request?.base?.sha || 'HEAD'
-                      })
-                      if (
-                        !Array.isArray(contents.data) &&
-                        contents.data.type === 'file' &&
-                        contents.data.content
-                      ) {
-                        originalContent = Buffer.from(
-                          contents.data.content,
-                          'base64'
-                        ).toString()
-                      }
-                    } catch (e) {
-                      info(
-                        `Could not fetch original content for ${filename}, using diff context only`
-                      )
-                    }
-                  }
-
-                  const feedback = await runCIFeedback(
-                    filename,
-                    currentRemedy,
-                    review.startLine,
-                    review.endLine,
-                    project,
-                    originalContent
+                
+                if (changedContent) {
+                  info(`[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`)
+                  
+                  ;(review as any).remedy = changedContent
+                  ;(review as any).validationConfidence = 'partial' // Will be validated during PR creation
+                  ;(review as any).autoPREligible = true
+                  
+                  // Collect for verified suggestions (file will be modified during PR creation)
+                  const hasCollision = verifiedSuggestions.some(
+                    s =>
+                      s.filename === filename &&
+                      ((review.startLine >= s.startLine &&
+                        review.startLine <= s.endLine) ||
+                        (review.endLine >= s.startLine &&
+                          review.endLine <= s.endLine))
                   )
 
-                  // Run CI feedback and AST validation
-                  if (feedback === '' || !feedback.includes('❌')) {
-                    // Validate against full file context if available
-                    validationResult = validateRemedyAST(
+                  if (!hasCollision) {
+                    verifiedSuggestions.push({
                       filename,
-                      currentRemedy,
-                      project,
-                      originalContent,
-                      review.startLine,
-                      review.endLine
-                    )
-                    // Cache the validation result (include confidence)
-                    setCachedValidation(
-                      validationCacheKey,
-                      validationResult.valid,
-                      validationResult.error
-                    )
-                    isVerified = validationResult.valid
-                    // Store confidence level on review for later use
-                    ;(review as any).validationConfidence =
-                      validationResult.confidence
-                    if (!isVerified) {
-                      lastError =
-                        validationResult.error || 'AST validation failed'
-                    }
-                  } else {
-                    lastError = feedback
-                  }
-
-                  if (!isVerified && agentRetries < maxAgentRetries - 1) {
-                    agentRetries++
-                    info(
-                      `Agent Retrying Remedy for ${filename} (Attempt ${
-                        agentRetries + 1
-                      }/${maxAgentRetries})...`
-                    )
-
-                    // Re-prompt for fix with error context
-                    const [retryResponse] = await heavyBot.chat(
-                      prompts.renderFixSuggestion(
-                        ins,
-                        currentRemedy,
-                        lastError
-                      ),
-                      {}
-                    )
-
-                    // B3 Fix: use `batch` not `patches` so line mapping is correct
-                    const {remedy: newRemedy} =
-                      parseReview(retryResponse, batch, options.debug)[0] || {}
-                    
-                    // Log auto PR fix token usage
-                    console.log('TOKEN_USAGE', {
-                      action: 'AUTO_PR_FIX',
-                      model: heavyBot.getCurrentModel(),
-                      filename: filename,
-                      retryAttempt: agentRetries + 1,
-                      hasRemedy: !!newRemedy,
-                      timestamp: new Date().toISOString()
+                      startLine: review.startLine,
+                      endLine: review.endLine,
+                      suggestion: changedContent,
+                      astValid: true,
+                      // Store the full patched content for PR creation
+                      fullPatchedContent: newCode
                     })
-                    if (newRemedy) {
-                      currentRemedy = newRemedy
-                    } else {
-                      break // If AI stops providing remedy blocks, stop
-                    }
-                  } else {
-                    break // Max retries or success
                   }
-                }
-
-                if (!isVerified) {
-                  // Cache the failed fix with timestamp to enable TTL eviction
-                  failedFixCache.set(cacheKey, Date.now())
-
-                  warning(
-                    `Remedy for ${filename} could not be auto-verified after ${
-                      agentRetries + 1
-                    } attempts: ${lastError}. Converting to suggestion.`
-                  )
-
-                  // Instead of discarding, keep as suggestion for manual review
-                  // The remedy stays in the comment as a ```suggestion block
-                  // but we mark it as unverified in the comment body
-                  ;(review as any).remedyUnverified = true
-                  ;(review as any).remedyError = lastError
                 } else {
-                  // Store the working version with merged content for PR creation
-                  ;(review as any).remedy = currentRemedy
-                  if (validationResult.mergedContent) {
-                    ;(review as any).verifiedMergedContent =
-                      validationResult.mergedContent
-                  }
+                  warning(`[AUTOFIX] Could not extract changed content from patch for ${filename}`)
+                  ;(review as any).remedyUnverified = true
+                }
+              } else {
+                info(`[AUTOFIX] Failed or not fixable: ${autofixResult.error || 'Unknown'}`)
+                // Keep the original remedy if it exists, but mark as unverified
+                if ((review as any).remedy) {
+                  ;(review as any).remedyUnverified = true
                 }
               }
-
-              // If remedy exists and passed, collect it
-              const finalRemedy = (review as any).remedy
-              if (finalRemedy) {
-                // Collision Detection
-                const hasCollision = verifiedSuggestions.some(
-                  s =>
-                    s.filename === filename &&
-                    ((review.startLine >= s.startLine &&
-                      review.startLine <= s.endLine) ||
-                      (review.endLine >= s.startLine &&
-                        review.endLine <= s.endLine))
-                )
-
-                if (!hasCollision) {
-                  verifiedSuggestions.push({
-                    filename,
-                    startLine: review.startLine,
-                    endLine: review.endLine,
-                    suggestion: finalRemedy,
-                    astValid: !(review as any).remedyUnverified
-                  })
-                }
-              }
+            } else if ((review as any).remedy) {
+              // Existing remedy path for non-autofixable issues - keep original behavior
+              // Mark as unverified since we're not validating it now
+              ;(review as any).remedyUnverified = true
             }
 
             // =============================================================================

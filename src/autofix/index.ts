@@ -198,6 +198,41 @@ export async function batchProcessIssues(
 }
 
 /**
+ * Extract the changed content between original and patched code
+ * Used to create a remedy/suggestion representation
+ */
+export function extractChangedContent(
+  originalLines: string[],
+  newLines: string[],
+  startLine: number,
+  endLine: number
+): string | null {
+  // Simple approach: find the diff and extract changed lines
+  // In a real implementation, this would use a proper diff algorithm
+  
+  // If line counts are same, extract the changed region
+  if (originalLines.length === newLines.length) {
+    const changedLines: string[] = []
+    let foundChange = false
+    
+    for (let i = 0; i < originalLines.length; i++) {
+      if (originalLines[i] !== newLines[i]) {
+        changedLines.push(newLines[i])
+        foundChange = true
+      }
+    }
+    
+    if (foundChange) {
+      return changedLines.join('\n')
+    }
+  }
+  
+  // If different lengths, return the whole function or region
+  // This is a simplified version - real implementation would be smarter
+  return newLines.slice(startLine - 1, endLine).join('\n') || null
+}
+
+/**
  * Clean LLM response to extract just the code
  */
 function cleanLLMResponse(response: string): string | null {
