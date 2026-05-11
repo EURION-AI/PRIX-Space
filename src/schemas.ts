@@ -6,8 +6,8 @@
  */
 
 export interface ReviewIssue {
-  severity: 'critical' | 'major' | 'minor' | 'info'
-  type: 'security' | 'bug' | 'performance' | 'mutation' | 'syntax' | 'null-safety' | 'async' | 'memory' | 'best-practice'
+  severity: 'critical' | 'major' | 'minor' | 'info' | 'error' | 'warning' | 'performance' | 'security' | 'bug'
+  type: 'security' | 'bug' | 'performance' | 'mutation' | 'syntax' | 'null-safety' | 'async' | 'memory' | 'best-practice' | 'logic' | 'error' | 'warning' | 'refactor' | 'style' | 'maintainability' | 'reliability' | 'usability' | 'accessibility'
   title: string
   description: string
   impact: string
@@ -36,9 +36,10 @@ export interface FixResponse {
 }
 
 /**
- * Validate ReviewResponse against schema
+ * Validate ReviewResponse against schema with PER-ISSUE TOLERANT validation
+ * CRITICAL FIX: One malformed issue should not invalidate the entire response
  */
-export function validateReviewResponse(data: any): { valid: boolean; error?: string; parsed?: ReviewResponse } {
+export function validateReviewResponse(data: any): { valid: boolean; error?: string; parsed?: ReviewResponse; issuesRecovered?: number; totalIssues?: number } {
   try {
     if (!data || typeof data !== 'object') {
       return { valid: false, error: 'Response is not an object' }
@@ -48,19 +49,44 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
       return { valid: false, error: 'Missing or invalid issues array' }
     }
 
-    if (typeof data.confidence !== 'number' || data.confidence < 0 || data.confidence > 1) {
-      return { valid: false, error: 'Invalid confidence value (must be 0-1)' }
-    }
+    const totalIssues = data.issues.length
+    const validIssues: any[] = []
+    const errors: string[] = []
 
-    // Validate each issue
+    // CRITICAL: Per-issue tolerant validation
     for (const issue of data.issues) {
       const issueError = validateReviewIssue(issue)
       if (issueError) {
-        return { valid: false, error: `Invalid issue: ${issueError}` }
+        errors.push(`Issue skipped: ${issueError}`)
+        console.log(`PARSER: ⚠️ Skipping malformed issue: ${issueError}`)
+      } else {
+        validIssues.push(issue)
       }
     }
 
-    return { valid: true, parsed: data as ReviewResponse }
+    if (validIssues.length === 0) {
+      return { 
+        valid: false, 
+        error: `No valid issues found. Errors: ${errors.join('; ')}`,
+        issuesRecovered: 0,
+        totalIssues
+      }
+    }
+
+    // Return partial response with valid issues only
+    const partialResponse = {
+      ...data,
+      issues: validIssues
+    }
+
+    console.log(`PARSER: ✅ Per-issue validation: ${validIssues.length}/${totalIssues} issues recovered`)
+    
+    return { 
+      valid: true, 
+      parsed: partialResponse as ReviewResponse,
+      issuesRecovered: validIssues.length,
+      totalIssues
+    }
   } catch (e) {
     return { valid: false, error: `Validation error: ${e}` }
   }
@@ -70,8 +96,8 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
  * Validate individual ReviewIssue
  */
 function validateReviewIssue(issue: any): string | null {
-  const validSeverities = ['critical', 'major', 'minor', 'info']
-  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice']
+  const validSeverities = ['critical', 'major', 'minor', 'info', 'error', 'warning', 'performance', 'security', 'bug']
+  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice', 'logic', 'error', 'warning', 'refactor', 'style', 'maintainability', 'reliability', 'usability', 'accessibility']
 
   if (!validSeverities.includes(issue.severity)) {
     return `Invalid severity: ${issue.severity}`
@@ -322,15 +348,25 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
     critical: '🔴',
     major: '🟠',
     minor: '🟡',
-    info: '🔵'
-  }[issue.severity]
+    info: '🔵',
+    error: '🔴',
+    warning: '🟠',
+    performance: '⚡',
+    security: '🔒',
+    bug: '🐛'
+  }[issue.severity] || '⚪'
 
   const severityLabel = {
     critical: 'Critical',
     major: 'Major',
     minor: 'Minor',
-    info: 'Info'
-  }[issue.severity]
+    info: 'Info',
+    error: 'Error',
+    warning: 'Warning',
+    performance: 'Performance',
+    security: 'Security',
+    bug: 'Bug'
+  }[issue.severity] || 'Unknown'
 
   const confidenceLevel = issue.confidence >= 0.8 ? 'High' : issue.confidence >= 0.5 ? 'Medium' : 'Low'
   const confidenceEmoji = issue.confidence >= 0.8 ? '✅' : issue.confidence >= 0.5 ? '⚠️' : '❌'
