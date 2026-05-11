@@ -30,6 +30,12 @@ import {
 } from './src/auto-fix-quota'
 import {createRemedyPR} from './src/review'
 import {
+  processIssueForAutofix,
+  parseReviewToIssue,
+  extractChangedContent,
+  type AutofixResult
+} from './src/autofix'
+import {
   parsePrixCommand,
   isBotComment,
   isCommandAllowed,
@@ -1428,8 +1434,91 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             
             if (existingSuggestions.length > 0) {
               console.log('[ISSUE COMMAND] Creating remedy PR with parsed suggestions...')
+              
+              // =============================================================================
+              // NEW AI AUTOFIX PIPELINE: Generate remedies via LLM for issues without fixes
+              // =============================================================================
+              console.log(`[AUTOFIX] Generating LLM remedies for ${existingSuggestions.length} issues...`)
+              
+              const heavyBot = new Bot(options, aiOptions)
+              const enhancedSuggestions = []
+              
+              for (const suggestion of existingSuggestions) {
+                // Skip if already has a remedy from the comment
+                if (suggestion.remedy && suggestion.remedy.length > 10) {
+                  console.log(`[AUTOFIX] Skipping ${suggestion.filename}:${suggestion.startLine} - already has remedy`)
+                  enhancedSuggestions.push(suggestion)
+                  continue
+                }
+                
+                // Parse into structured issue
+                const issue = parseReviewToIssue(
+                  suggestion.description?.split(':')[0] || 'Fix needed',
+                  suggestion.description || 'Fix this issue',
+                  suggestion.severity || 'minor',
+                  suggestion.filename,
+                  suggestion.startLine,
+                  suggestion.endLine
+                )
+                
+                // Check if autofixable
+                const autofixableCategories = ['performance', 'security', 'reliability', 'syntax']
+                if (!autofixableCategories.includes(issue.category)) {
+                  console.log(`[AUTOFIX] Skipping ${issue.category} issue - not autofixable`)
+                  enhancedSuggestions.push(suggestion)
+                  continue
+                }
+                
+                // Generate fix via LLM
+                console.log(`[AUTOFIX] Calling LLM for ${suggestion.filename}:${suggestion.startLine}`)
+                const autofixResult = await processIssueForAutofix(
+                  issue,
+                  { 
+                    filename: suggestion.filename, 
+                    startLine: suggestion.startLine, 
+                    endLine: suggestion.endLine 
+                  },
+                  { 
+                    workingDir,
+                    enabledCategories: autofixableCategories,
+                    maxSeverity: 'major'
+                  },
+                  heavyBot
+                )
+                
+                if (autofixResult.success && autofixResult.patchResult?.patchedCode) {
+                  const patch = autofixResult.patchResult
+                  console.log(`[AUTOFIX] ✓ Generated fix (${patch.patchedCode.length} chars)`)
+                  
+                  // Extract the changed content as the remedy
+                  const originalLines = patch.originalCode.split('\n')
+                  const newLines = patch.patchedCode.split('\n')
+                  const changedContent = extractChangedContent(originalLines, newLines, suggestion.startLine, suggestion.endLine)
+                  
+                  if (changedContent) {
+                    enhancedSuggestions.push({
+                      ...suggestion,
+                      remedy: changedContent,
+                      // Store full patched content for PR creation
+                      fullPatchedContent: patch.patchedCode
+                    })
+                  } else {
+                    enhancedSuggestions.push(suggestion)
+                  }
+                } else {
+                  console.log(`[AUTOFIX] ✗ Failed: ${autofixResult.error || 'Unknown'}`)
+                  enhancedSuggestions.push(suggestion)
+                }
+                
+                // Small delay to avoid rate limits
+                await new Promise(r => setTimeout(r, 300))
+              }
+              
+              console.log(`[AUTOFIX] Enhanced ${enhancedSuggestions.length} suggestions with LLM-generated fixes`)
+              
+              // Use enhanced suggestions (with LLM fixes) for PR creation
               prResult = await createRemedyPR({
-                suggestions: existingSuggestions,
+                suggestions: enhancedSuggestions,
                 options,
                 prData: {
                   number: prData.number,
