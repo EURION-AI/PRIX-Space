@@ -8,17 +8,18 @@
  *   Review Issue → Extract Context → Build Prompt → LLM Generates Patch → Safe Apply → Verify
  */
 
-import {extractIssueContext, formatContextForLLM, IssueLocation} from './context-extractor'
+import {extractIssueContextAPI, formatContextForLLMAPI, IssueLocation} from './api-context-extractor'
+import {ApiCheckout} from '../api-checkout'
 import {buildAutofixPrompt, isAutofixable, IssueDetails, AUTOFIXABLE_CATEGORIES} from './prompt-builder'
-import {applyPatch, rollbackPatch, PatchResult, PatchRequest} from './patch-applicator'
+import {applyPatchAPI, rollbackPatchAPI, PatchResult, PatchRequest} from './api-patch-applicator'
 
 // Re-export types
-export {ExtractedContext} from './context-extractor'
+export {ExtractedContext} from './api-context-extractor'
 export {IssueDetails, AutofixPrompt, isAutofixable} from './prompt-builder'
-export {PatchResult, PatchRequest} from './patch-applicator'
+export {PatchResult, PatchRequest} from './api-patch-applicator'
 
 export interface AutofixOptions {
-  workingDir: string
+  apiCheckout: ApiCheckout
   // Maximum context size to send to LLM (approximate tokens)
   maxContextTokens?: number
   // Whether to create draft PRs for non-fully-verified fixes
@@ -73,7 +74,7 @@ export async function processIssueForAutofix(
 
   // Step 2: Extract localized context
   console.log(`[AUTOFIX] Extracting context for ${location.filename}:${location.startLine}`)
-  const context = extractIssueContext(options.workingDir, location)
+  const context = await extractIssueContextAPI(options.apiCheckout, location)
   
   if (!context) {
     return {
@@ -143,7 +144,7 @@ export async function processIssueForAutofix(
     language: context.language
   }
 
-  const patchResult = applyPatch(options.workingDir, patchRequest)
+  const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)
 
   if (!patchResult.success) {
     console.log(`[AUTOFIX] Patch failed: ${patchResult.error}`)
@@ -350,17 +351,17 @@ interface FunctionIssueGroup {
   issues: Array<{issue: IssueDetails; location: IssueLocation}>
 }
 
-export function groupIssuesByFunction(
+export async function groupIssuesByFunction(
   issues: Array<{issue: IssueDetails; location: IssueLocation}>,
-  workingDir: string
-): FunctionIssueGroup[] {
+  options: AutofixOptions
+): Promise<FunctionIssueGroup[]> {
   const groups: Map<string, FunctionIssueGroup> = new Map()
   
   for (const item of issues) {
     const {issue, location} = item
     
     // Extract context to find containing function
-    const context = extractIssueContext(workingDir, location)
+    const context = await extractIssueContextAPI(options.apiCheckout, location)
     
     if (!context?.containingFunction) {
       // No function found - treat as individual issue
@@ -548,7 +549,7 @@ export async function processGroupedIssues(
         language
       }
       
-      const patchResult = applyPatch(options.workingDir, patchRequest)
+      const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)
       
       if (!patchResult.success) {
         throw new Error(`Patch failed: ${patchResult.error}`)
