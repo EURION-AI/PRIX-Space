@@ -6,7 +6,7 @@ import {Options} from './src/options'
 import {Prompts} from './src/prompts'
 import {run as runAudit} from './src/review'
 import {run as runChat} from './src/review-comment'
-import {als} from './src/context'
+import {als, getCurrentContext} from './src/context'
 import {setOctokit} from './src/octokit'
 import {recordPROutcome, type VerifiedSuggestion} from './src/review'
 import {checkoutRepo} from './src/checkout'
@@ -20,6 +20,7 @@ import {handleMount} from './src/mount'
 import {generatePlan, formatPlanAsComment, type PlanTier} from './src/issue-planner'
 import {Bot} from './src/bot'
 import {AIOptions} from './src/options'
+import {prixSpawn} from './src/utils'
 import {
   getAutoFixQuota,
   hasAutoFixQuota,
@@ -1276,6 +1277,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         async () => {
           setOctokit(context.octokit)
 
+          // Declare workingDir at top of scope for cleanup in finally block
+          let workingDir: string | undefined
+
           // Post loading comment
           const loadingComment = await context.octokit.issues.createComment({
             owner: repo.owner,
@@ -1336,6 +1340,89 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             })
             console.log(`[ISSUE COMMAND] PR metadata fetched: ${prData.title} (base: ${prData.base.ref}, head: ${prData.head.sha.substring(0, 7)})`)
 
+            // CRITICAL FIX: Checkout repository for git operations
+            // issue_comment events don't have a checked-out repo like pull_request events do
+            const tempDir = join(tmpdir(), `prix-fix-${repo.owner}-${repo.repo}-${prContext.prNumber}-${Date.now()}`)
+            
+            if (existingSuggestions.length > 0) {
+              console.log(`[ISSUE COMMAND] Checking out repository to ${tempDir}...`)
+              try {
+                // Get installation token for cloning
+                const installationId = context.payload.installation?.id
+                if (!installationId) {
+                  throw new Error('No installation ID found in payload')
+                }
+                
+                const tokenResp = await context.octokit.apps.createInstallationAccessToken({
+                  installation_id: installationId
+                })
+                const token = tokenResp.data.token
+                
+                // Create temp directory
+                const {mkdirSync, existsSync, rmSync} = require('fs')
+                if (existsSync(tempDir)) {
+                  rmSync(tempDir, {recursive: true, force: true})
+                }
+                mkdirSync(tempDir, {recursive: true})
+                
+                // Clone repo with token auth
+                const cloneUrl = `https://x-access-token:${token}@github.com/${repo.owner}/${repo.repo}.git`
+                console.log(`[ISSUE COMMAND] Cloning ${repo.owner}/${repo.repo}...`)
+                
+                const cloneResult = prixSpawn(
+                  'git',
+                  ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'],
+                  {cwd: tempDir}
+                )
+                if (cloneResult.status !== 0) {
+                  throw new Error(`Git clone failed: ${cloneResult.stderr}`)
+                }
+                
+                // Fetch and checkout the specific commit
+                const fetchResult = prixSpawn(
+                  'git',
+                  ['fetch', '--depth=1', 'origin', prData.head.sha],
+                  {cwd: tempDir}
+                )
+                if (fetchResult.status !== 0) {
+                  throw new Error(`Git fetch failed: ${fetchResult.stderr}`)
+                }
+                
+                const checkoutResult = prixSpawn(
+                  'git',
+                  ['checkout', prData.head.sha],
+                  {cwd: tempDir}
+                )
+                if (checkoutResult.status !== 0) {
+                  throw new Error(`Git checkout failed: ${checkoutResult.stderr}`)
+                }
+                
+                // Configure git user for commits
+                prixSpawn('git', ['config', 'user.name', 'github-actions[bot]'], {cwd: tempDir})
+                prixSpawn('git', ['config', 'user.email', 'github-actions[bot]@users.noreply.github.com'], {cwd: tempDir})
+                
+                workingDir = tempDir
+                console.log(`[ISSUE COMMAND] Repository checked out successfully to ${workingDir}`)
+                
+                // Update ALS context with workingDir for createRemedyPR
+                const currentStore = als.getStore()
+                if (currentStore) {
+                  // @ts-ignore - extending store
+                  currentStore.workingDir = workingDir
+                }
+              } catch (checkoutErr: any) {
+                console.error(`[ISSUE COMMAND] Failed to checkout repo: ${checkoutErr.message}`)
+                // Update loading comment with error
+                await context.octokit.issues.updateComment({
+                  owner: repo.owner,
+                  repo: repo.repo,
+                  comment_id: loadingComment.data.id,
+                  body: `❌ Failed to checkout repository: ${checkoutErr.message}`
+                })
+                return
+              }
+            }
+
             // Create remedy PR if we have suggestions
             let prResult: { success: boolean; prNumber?: number; prUrl?: string; branchName?: string; error?: string } | undefined
             
@@ -1395,6 +1482,17 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             })
 
             throw fixErr
+          } finally {
+            // CRITICAL: Cleanup temp directory to avoid disk space issues
+            if (workingDir) {
+              try {
+                const {rmSync} = require('fs')
+                rmSync(workingDir, {recursive: true, force: true})
+                console.log(`[ISSUE COMMAND] Cleaned up temp directory: ${workingDir}`)
+              } catch (cleanupErr: any) {
+                console.warn(`[ISSUE COMMAND] Failed to cleanup temp directory: ${cleanupErr.message}`)
+              }
+            }
           }
         }
       )
