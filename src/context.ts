@@ -8,6 +8,7 @@ export interface PRIXContext {
     repo: string
   }
   workingDir?: string
+  auditSuggestions?: any[]
 }
 
 // Global context storage for current execution thread

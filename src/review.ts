@@ -2211,6 +2211,9 @@ The current changes appear safe and production-ready based on static analysis.
   }
 }
 
+// Export run as alias for codeReview for backward compatibility
+export const run = codeReview
+
 const splitPatch = (patch: string | null | undefined): string[] => {
   if (patch == null) {
     return []
