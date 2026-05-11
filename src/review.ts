@@ -4007,7 +4007,8 @@ export const createRemedyPR = async ({
       for (const s of fileSuggestions) {
         const startIndex = s.startLine - 1
         const numLinesToRemove = s.endLine - s.startLine + 1
-        lines.splice(startIndex, numLinesToRemove, s.suggestion)
+        const fixContent = s.suggestion || s.remedy || ''
+        lines.splice(startIndex, numLinesToRemove, fixContent)
       }
 
       fs.writeFileSync(absFilename, lines.join('\n'))
