@@ -3947,21 +3947,44 @@ export const createRemedyPR = async ({
       prixExec(`git reset --hard origin/${branchName}`)
       info(`✅ GIT_OPERATION: Successfully reset branch to origin/${branchName}`)
     } catch {
-      // Branch doesn't exist, create from base
-      info(`🔄 GIT_OPERATION: Branch doesn't exist, creating from base: ${baseBranch}`)
+      // CRITICAL FIX: Branch doesn't exist, create from PR HEAD commit (not base branch)
+      // This ensures PR-added files exist when applying fixes
+      info(`🔄 GIT_OPERATION: Branch doesn't exist, creating from PR head: ${commitSHA?.substring(0, 7) || 'unknown'}`)
       try {
-        prixExec(`git checkout ${quote(baseBranch)}`)
-        info(`✅ GIT_OPERATION: Checked out base branch: ${baseBranch}`)
-      } catch {
-        info(`🔄 GIT_OPERATION: Fetching base branch from origin...`)
+        // Fetch the specific PR head commit if not already available
+        if (commitSHA) {
+          info(`🔄 GIT_OPERATION: Fetching PR head commit ${commitSHA.substring(0, 7)}...`)
+          try {
+            prixExec(`git fetch --depth=1 origin ${commitSHA}`)
+            info(`✅ GIT_OPERATION: Fetched PR head commit`)
+          } catch (fetchErr) {
+            info(`⚠️ GIT_OPERATION: Could not fetch commit directly, trying origin...`)
+            prixExec('git fetch origin')
+          }
+          
+          // Checkout the PR head commit directly
+          prixExec(`git checkout ${quote(commitSHA)}`)
+          info(`✅ GIT_OPERATION: Checked out PR head commit: ${commitSHA.substring(0, 7)}`)
+        } else {
+          // Fallback: checkout base branch if no commit SHA available
+          info(`⚠️ GIT_OPERATION: No commit SHA available, falling back to base branch`)
+          prixExec(`git checkout ${quote(baseBranch)}`)
+          info(`✅ GIT_OPERATION: Checked out base branch: ${baseBranch}`)
+        }
+      } catch (checkoutErr) {
+        // Last resort: try fetching base branch
+        info(`🔄 GIT_OPERATION: Fetching base branch from origin as fallback...`)
         prixExec(`git fetch origin ${quote(baseBranch)}`)
         prixExec(
           `git checkout -b ${quote(baseBranch)} origin/${quote(baseBranch)}`
         )
         info(`✅ GIT_OPERATION: Created local base branch from origin`)
       }
+      
+      // Create the fix branch from the current HEAD (which should be PR head commit)
       prixExec(`git checkout -b ${quote(branchName)}`)
-      info(`✅ GIT_OPERATION: Created new branch: ${branchName} from ${baseBranch}`)
+      const fromRef = commitSHA ? commitSHA.substring(0, 7) : baseBranch
+      info(`✅ GIT_OPERATION: Created new branch: ${branchName} from ${fromRef}`)
     }
 
     // DO NOT restore stash - we want clean remote state before applying fixes
