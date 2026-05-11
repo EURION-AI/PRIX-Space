@@ -4213,7 +4213,6 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
         }
         throw err
       }
-      }
     }
 
     // IDEMPOTENCY: Persist commit SHA after successful completion (repo-scoped)
