@@ -977,14 +977,46 @@ export const codeReview = async (
 
   let lightweightRecommendations: string[] = [] // Store for later posting after reviews complete
 
+  // Bug Fix #1: Allow !prix fix to run from issue_comment events
+  // When explicitly requesting review (e.g., via fix command), bypass event type check
+  const isExplicitReviewRequest = options.createRemedyPR === true
+  
   if (
     context.name !== 'pull_request' &&
-    context.name !== 'pull_request_target'
+    context.name !== 'pull_request_target' &&
+    !isExplicitReviewRequest
   ) {
     warning(
       `Skipped: current event is ${context.name}, only support pull_request event`
     )
     return { verifiedSuggestions: [] }
+  }
+  
+  // For issue_comment events with explicit review request, fetch PR data manually
+  if (context.name === 'issue_comment' && isExplicitReviewRequest) {
+    info('Explicit review request from issue_comment event - fetching PR data manually')
+    
+    const prNumber = getSafePRNumber(context)
+    if (prNumber === null) {
+      warning('Cannot determine PR number from issue_comment context')
+      return { verifiedSuggestions: [] }
+    }
+    
+    // Fetch PR details manually since context.payload.pull_request is missing
+    try {
+      const { data: prData } = await octokit!.rest.pulls.get({
+        owner: context.payload.repository.owner.login,
+        repo: context.payload.repository.name,
+        pull_number: prNumber
+      })
+      
+      // Build a synthetic pull_request object for downstream compatibility
+      context.payload.pull_request = prData
+      info(`Successfully fetched PR #${prNumber} data for explicit review request`)
+    } catch (fetchErr: any) {
+      warning(`Failed to fetch PR data: ${fetchErr.message}`)
+      return { verifiedSuggestions: [] }
+    }
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')

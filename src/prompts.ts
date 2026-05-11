@@ -187,10 +187,45 @@ $diff
 
   renderReviewFileDiff(inputs: Inputs): string {
     // SECURITY: Sanitize user inputs before rendering
+    // Bug Fix #2: Preserve file_content and static_analysis for template interpolation
     const sanitized = inputs.clone()
     sanitized.title = sanitizeForPrompt(sanitized.title || '')
     sanitized.description = sanitizeForPrompt(sanitized.description || '')
-    return sanitized.render(this.reviewFileDiff)
+    
+    // CRITICAL: Temporarily store file content and static analysis before sanitization
+    // These are not user-controlled inputs (they come from the repo), so we preserve them
+    const preservedFileContent = sanitized.fileContent || ''
+    const preservedStaticAnalysis = sanitized.staticAnalysis || ''
+    
+    // Perform render - this will use the preserved values
+    let rendered = sanitized.render(this.reviewFileDiff)
+    
+    // Bug Fix #2: Ensure placeholders are replaced even if sanitization removed them
+    // Replace any remaining literal placeholders with actual content
+    if (rendered.includes('$file_content')) {
+      console.log('PROMPT_VALIDATION', {
+        hasLiteralFileContentPlaceholder: true,
+        action: 'replacing_with_actual_content',
+        contentLength: preservedFileContent.length
+      })
+      rendered = rendered.replace(/\$file_content/g, preservedFileContent)
+    }
+    if (rendered.includes('$static_analysis')) {
+      console.log('PROMPT_VALIDATION', {
+        hasLiteralStaticAnalysisPlaceholder: true,
+        action: 'replacing_with_actual_analysis',
+        analysisLength: preservedStaticAnalysis.length
+      })
+      rendered = rendered.replace(/\$static_analysis/g, preservedStaticAnalysis)
+    }
+    
+    // Final validation log
+    console.log('PROMPT_VALIDATION', {
+      hasLiteralFileContentPlaceholder: rendered.includes('$file_content'),
+      hasLiteralStaticAnalysisPlaceholder: rendered.includes('$static_analysis')
+    })
+    
+    return rendered
   }
 
   fixSuggestion = `The code suggestion for \`$filename\` failed CI:

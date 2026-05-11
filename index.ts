@@ -1115,6 +1115,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
+            
+            // CRITICAL: Set createRemedyPR to true to bypass event type check in review.ts
+            // This allows !prix fix to run from issue_comment events
+            options.createRemedyPR = true
+            
             const aiOptions = new AIOptions(
               options.lightModel,
               options.lightTokenLimits
