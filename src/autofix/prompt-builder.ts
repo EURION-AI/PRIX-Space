@@ -174,7 +174,7 @@ Quadratic search algorithm
 The function uses an O(n²) nested loop search unnecessarily.
 
 CURRENT FUNCTION CODE (lines 1-9):
-```typescript
+\`\`\`typescript
 function inefficientSearch(data, target) {
   for (let i = 0; i < data.length; i++) {
     for (let j = 0; j < data.length; j++) {
@@ -184,7 +184,7 @@ function inefficientSearch(data, target) {
     }
   }
 }
-```
+\`\`\`
 
 NOTE: The issue is located at lines 2-7 within the function above.
 
@@ -200,7 +200,7 @@ REQUIREMENTS:
 RETURN THE FIXED CODE NOW:`,
 
   security: `Issue Type: SECURITY
-Severity: MAJOR  
+Severity: MAJOR
 File: api/handlers.ts
 Function: processUserInput
 
@@ -210,12 +210,12 @@ Unsafe eval execution
 Code uses eval() on user input which enables arbitrary code execution.
 
 CURRENT FUNCTION CODE (lines 1-4):
-```typescript
+\`\`\`typescript
 function processUserInput(input: string) {
   const result = eval(input);
   return result;
 }
-```
+\`\`\`
 
 NOTE: The issue is located at line 2 within the function above.
 
@@ -241,7 +241,7 @@ Potential null reference
 Object property access without null check can crash on null/undefined.
 
 CURRENT FUNCTION CODE (lines 1-9):
-```typescript
+\`\`\`typescript
 function deepMerge(target: any, source: any) {
   for (const key in source) {
     if (typeof source[key] === 'object') {
@@ -252,7 +252,7 @@ function deepMerge(target: any, source: any) {
   }
   return target;
 }
-```
+\`\`\`
 
 NOTE: The issue is located at lines 2-7 within the function above.
 
