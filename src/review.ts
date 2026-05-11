@@ -4210,8 +4210,9 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
             prNumber,
             `❌ **PR creation failed** — ${err.message}\n\nRetrying with latest changes or check branch permissions...`
           )
-        }  throw err
         }
+        throw err
+      }
       }
     }
 
