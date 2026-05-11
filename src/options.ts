@@ -116,9 +116,9 @@ export class Options {
 
     systemMessage = '',
 
-    lightModel = 'groq/compound',
+    lightModel = 'openai/gpt-oss-120b:free',
 
-    heavyModel = 'llama-3.3-70b-versatile',
+    heavyModel = 'openai/gpt-oss-120b:free',
 
     modelTemperature = '0.0',
 
@@ -350,7 +350,7 @@ export class AIOptions {
 
 
 
-  constructor(model = 'groq/compound', tokenLimits: TokenLimits | null = null) {
+  constructor(model = 'openai/gpt-oss-120b:free', tokenLimits: TokenLimits | null = null) {
 
     this.model = model
 

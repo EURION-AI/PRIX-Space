@@ -102,6 +102,10 @@ export class Bot {
     this.initClient()
   }
 
+  getCurrentModel(): string {
+    return this.currentModel
+  }
+
   private initClient(): void {
     const apiKey = process.env.OPENROUTER_API_KEY || process.env.AI_API_KEY
     if (apiKey) {
@@ -249,6 +253,23 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
 
       const end = Date.now()
       info(`AI response time: ${end - start} ms`)
+      
+      // Token usage logging
+      if (response != null) {
+        const inputTokens = getTokenCount(message)
+        const outputTokens = getTokenCount(response.text)
+        const totalTokens = inputTokens + outputTokens
+        
+        console.log('TOKEN_USAGE', {
+          action: 'LLM_CHAT',
+          model: this.currentModel,
+          inputTokens,
+          outputTokens,
+          totalTokens,
+          responseLength: response.text.length,
+          timestamp: new Date().toISOString()
+        })
+      }
     } else {
       setFailed('AI client is not initialized')
     }

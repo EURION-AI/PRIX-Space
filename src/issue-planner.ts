@@ -1044,6 +1044,16 @@ Return ONLY valid JSON array, no markdown formatting.`
 
     const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
 
+    // Log planning-specific token usage
+    console.log('TOKEN_USAGE', {
+      action: 'ISSUE_PLANNING',
+      model: bot.getCurrentModel(),
+      planningStage: 'file_prediction',
+      promptLength: prompt.length,
+      responseLength: response.length,
+      timestamp: new Date().toISOString()
+    })
+
     // Parse response
     const predictions = parseLLMPredictions(response)
     
@@ -1699,6 +1709,16 @@ const generateImplementationPlanWithPrompt = async (
   limits: PlanTierLimits
 ): Promise<ImplementationPlan> => {
   const [response] = await bot.chat(prompt, { max_tokens: TOKEN_BUDGET.MAX_OUTPUT_TOKENS } as any)
+
+  // Log planning-specific token usage for main plan generation
+  console.log('TOKEN_USAGE', {
+    action: 'ISSUE_PLANNING',
+    model: bot.getCurrentModel(),
+    planningStage: 'plan_generation',
+    promptLength: prompt.length,
+    responseLength: response.length,
+    timestamp: new Date().toISOString()
+  })
 
   // CRITICAL: Log raw AI response before any processing
   if (!response) {

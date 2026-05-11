@@ -1425,6 +1425,15 @@ ${hunks.oldHunk}
             prompts.renderReviewFileDiff(batchIns),
             lastIds
           )
+          
+          // Log review-specific token usage
+          console.log('TOKEN_USAGE', {
+            action: 'PR_REVIEW',
+            model: selectedBot.getCurrentModel(),
+            batchFiles: batchIns.patches ? batchIns.patches.split('---change_section---').length - 1 : 1,
+            batchChars: batchIns.patches ? batchIns.patches.length : 0,
+            timestamp: new Date().toISOString()
+          })
           lastIds = newIds // Maintain conversation context between batches
 
           if (response === '') {
@@ -1581,6 +1590,16 @@ ${hunks.oldHunk}
                     // B3 Fix: use `batch` not `patches` so line mapping is correct
                     const {remedy: newRemedy} =
                       parseReview(retryResponse, batch, options.debug)[0] || {}
+                    
+                    // Log auto PR fix token usage
+                    console.log('TOKEN_USAGE', {
+                      action: 'AUTO_PR_FIX',
+                      model: heavyBot.getCurrentModel(),
+                      filename: filename,
+                      retryAttempt: agentRetries + 1,
+                      hasRemedy: !!newRemedy,
+                      timestamp: new Date().toISOString()
+                    })
                     if (newRemedy) {
                       currentRemedy = newRemedy
                     } else {

@@ -172,6 +172,18 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   app.log.info('PRIX Service Started')
   trackEvent('SERVICE_STARTED', {version: process.env.npm_package_version})
 
+  // Live memory logging for monitoring
+  setInterval(() => {
+    const used = process.memoryUsage()
+
+    console.log("MEMORY_USAGE", {
+      rss: `${Math.round(used.rss / 1024 / 1024)} MB`,
+      heapUsed: `${Math.round(used.heapUsed / 1024 / 1024)} MB`,
+      heapTotal: `${Math.round(used.heapTotal / 1024 / 1024)} MB`,
+      external: `${Math.round(used.external / 1024 / 1024)} MB`,
+    })
+  }, 30000)
+
   // SECURITY: Webhook secret verification is handled automatically by Probot
   // Probot rejects requests with invalid/missing signatures when WEBHOOK_SECRET is set
   if (!process.env.WEBHOOK_SECRET) {
@@ -201,8 +213,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       false, // Hardcoded REVIEW_COMMENT_LGTM
       null, // Hardcoded PATH_FILTERS
       '', // Hardcoded SYSTEM_MESSAGE
-      'openrouter/free', // Hardcoded LIGHT_MODEL
-      'openrouter/free', // Hardcoded HEAVY_MODEL
+      'openai/gpt-oss-120b:free', // Hardcoded LIGHT_MODEL
+      'openai/gpt-oss-120b:free', // Hardcoded HEAVY_MODEL
       '0.0', // Hardcoded MODEL_TEMPERATURE
       '3', // Hardcoded RETRIES
       '120000', // Hardcoded TIMEOUT_MS
