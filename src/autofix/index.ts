@@ -43,6 +43,8 @@ export interface AutofixOptions {
   enabledCategories?: string[]
   // Severity threshold (don't autofix critical without review)
   maxSeverity?: 'minor' | 'major'
+  // Whether to perform a dry run (no changes applied)
+  dryRun?: boolean
 }
 
 export interface AutofixResult {
@@ -156,7 +158,8 @@ export async function processIssueForAutofix(
     lineStart: context.containingFunction ? undefined : location.startLine,
     lineEnd: context.containingFunction ? undefined : location.endLine,
     newCode: generatedCode,
-    language: context.language
+    language: context.language,
+    dryRun: options.dryRun
   }
 
   const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)
@@ -285,16 +288,23 @@ function cleanLLMResponse(response: string): string | null {
 
   // Remove common prefixes LLMs add
   const prefixesToRemove = [
-    /^Here is the fixed code:?/i,
-    /^Fixed code:?/i,
-    /^Updated function:?/i,
-    /^Here\'s the solution:?/i,
-    /^The fixed code is:?/i,
-    /^Code:?/i
+    /^Here is the fixed code:?\s*/i,
+    /^Fixed code:?\s*/i,
+    /^Updated function:?\s*/i,
+    /^Here\'s the solution:?\s*/i,
+    /^The fixed code is:?\s*/i,
+    /^Code:?\s*/i
   ]
 
   for (const prefix of prefixesToRemove) {
-    cleaned = cleaned.replace(prefix, '').trim()
+    if (prefix.test(cleaned)) {
+      const newCleaned = cleaned.replace(prefix, '').trim()
+      // Safety check: if the prefix removal resulted in a very short or empty string,
+      // it might have matched a false positive. Only apply if the result looks like code.
+      if (newCleaned.length > 5) {
+        cleaned = newCleaned
+      }
+    }
   }
 
   // Remove trailing explanations
@@ -620,7 +630,8 @@ export async function processGroupedIssues(
         functionStartLine,
         functionEndLine,
         newCode: generatedCode,
-        language
+        language,
+        dryRun: options.dryRun
       }
 
       const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)

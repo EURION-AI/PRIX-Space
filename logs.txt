@@ -1,4 +1,4 @@
-===== Application Startup at 2026-05-08 10:50:41 =====
+===== Application Startup at 2026-05-11 18:43:02 =====
 
 
 > prix-ai-auditor@1.1.0 start
@@ -17,317 +17,450 @@
   - Metadata: Read
 [GITHUB APP CONFIG] Configuration validation complete
 
-[SENTRY] DSN not set, error tracking disabled
-{"level":30,"time":1778237464289,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"PRIX Service Started"}
-[ANALYTICS] {"timestamp":"2026-05-08T10:51:04.296Z","event":"SERVICE_STARTED","version":"1.1.0"}
-{"level":30,"time":1778237464298,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
-{"level":30,"time":1778237464307,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request',
-  action: 'closed',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:25.990Z'
-}
-{"level":30,"time":1778237486042,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"SfgvJA, SfgvJA","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.47","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc02d-3d544c10263f8e78011448ff","content-length":"23197","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"dba02c80-4acb-11f1-9cc4-f54249d122f6","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=d017629be9f2b8a386d57affeae7dd42b4bf94e5","x-hub-signature-256":"sha256=250dd3a0a0336e5a5480043a5c7da427248c4cac4d72d94b44db6273de7a0ad0","x-request-id":"SfgvJA, SfgvJA","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDciLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTQ1fQ.tZr4vcfNpalvgknmuYXP01cmWJTWoUGXzZb8xN-u8Qk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.229","remotePort":2357},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":105,"msg":"POST / 200 - 105ms"}
-{"level":30,"time":1778237489335,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Received pull_request.reopened for PR #86"}
-[ANALYTICS] {"timestamp":"2026-05-08T10:51:29.335Z","event":"PR_REVIEW_STARTED","prNumber":86,"repo":"Rachit-Tiwari-7/TEST-PRIX","action":"reopened"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request',
-  action: 'reopened',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:29.384Z'
-}
-{"level":30,"time":1778237491065,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Eligibility verified for Rachit-Tiwari-7/TEST-PRIX (Plan: pro)"}
-Cloning Rachit-Tiwari-7/TEST-PRIX (shallow)...
-Initialized AI client with model: groq/compound
-Initialized AI client with model: llama-3.3-70b-versatile
-{"level":30,"time":1778237492075,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"PRIX Audit starting for PR #86"}
-{"level":30,"time":1778237493057,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Will review from the base commit: 136795cc20e35ffa9a345771e8eeaaf4bce69ae2"}
-IGNORED_GENERATED_FILE { filePath: 'package-lock.json', charsSkipped: 0 }
-REVIEW_OPTIMIZATION {
-  skippedFiles: 0,
-  skippedTokensEstimate: 0,
-  reason: 'File classification filtering',
-  categories: {}
-}
-checking path: calc.py => true
-checking path: e.js => true
-checking path: package-lock.json => true
-{"level":40,"time":1778237494203,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":40,"time":1778237494226,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Failed to get file contents: HttpError: Not Found. This is OK if it's a new file."}
-{"level":30,"time":1778237494233,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"reviewing calc.py"}
-MESSAGE_SIZE_CHARS 2699
-MESSAGE_SIZE_KB 2.6357421875
-HAS_PARENT_MESSAGE_ID false
-HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Review this code change. Be strict and concise.
-
-File: calc.py
-
-## Diff:
-
-
----new_hunk---
-```
-     if b == 0:
-         raise ValueError("Cannot divide by zero.")
-     return a / b
-10: ded()
-11:  if __name__ == "__main__":
-12:      print(f"Addition: {add(10, 5)}")
-\ No newline at end of file
-14:     print(f"Division: {divide(10, 5)}")
-15:     ded
-```
-
----old_hunk---
-```
-     if b == 0:
-         raise ValueError("Cannot divide by zero.")
-     return a / b
-
- if __name__ == "__main__":
-     print(f"
-Initialized AI client with model: llama-3.3-70b-versatile
-REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (738 tokens) {
-  max_tokens: 600,
-  model: 'llama-3.3-70b-versatile',
-  temperature: 0,
-  top_p: 1,
-  presence_penalty: 1,
-  messages: [
-    {
-      role: 'system',
-      content: '\n' +
-        'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-08\n' +
-        'IMPORTANT: Entire response must be in ISO code: en-US\n'
-    },
-    {
-      role: 'user',
-      content: 'Review this code change. Be strict and concise.\n' +
-        '\n' +
-        'File: calc.py\n' +
-        '\n' +
-        '## Diff:\n' +
-        '\n' +
-        '\n' +
-        '---new_hunk---\n' +
-        '```\n' +
-        '     if b == 0:\n' +
-        '         raise ValueError("Cannot divide by zero.")\n' +
-        '     return a / b\n' +
-        '10: ded()\n' +
-        '11:  if __name__ == "__main__":\n' +
-        '12:      print(f"Addition: {add(10, 5)}")\n' +
-        '\\ No newline at end of file\n' +
-        '14:     print(f"Division: {divide(10, 5)}")\n' +
-        '15:     ded\n' +
-        '```\n' +
-        '\n' +
-        '---old_hunk---\n' +
-        '```\n' +
-        '     if b == 0:\n' +
-        '         raise ValueError("Cannot divide by zero.")\n' +
-        '     return a / b\n' +
-        '\n' +
-        ' if __name__ == "__main__":\n' +
-        '     print(f"Addition: {add(10, 5)}")\n' +
-        '    print(f"Division: {divide(10, 5)}")\n' +
-        '\\ No newline at end of file\n' +
-        '```\n' +
-        '\n' +
-        '\n' +
-        '---end_change_section---\n' +
-        '\n' +
-        '\n' +
-        '## Context:\n' +
-        '...\n' +
-        '1: def add(a, b):\n' +
-        '2:     """Returns the sum of two numbers."""\n' +
-        '3:     return a + b\n' +
-        '4: \n' +
-        '5: def divide(a, b):\n' +
-        '6:     """Returns the division of a by b. Raises error on zero."""\n' +
-        '7:     if b == 0:\n' +
-        '8:         raise ValueError("Cannot divide by zero.")\n' +
-        '9:     return a / b\n' +
-        '10: \n' +
-        '11: if __name__ == "__main__":\n' +
-        '12:     print(f"Addition: {add(10, 5)}")\n' +
-        '13:     print(f"Division: {divide(10, 5)}")\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        '## Instructions:\n' +
-        '- Identify real bugs only (security, logic errors, performance issues)\n' +
-        '- DO NOT suggest fixes or code changes\n' +
-        '- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"\n' +
-        '- No issues: respond "LGTM"\n' +
-        '\n' +
-        '## TIERED SEVERITY APPROACH:\n' +
-        '\n' +
-        '### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):\n' +
-        'These MUST be caught. Report even with small suspicion.\n' +
-        '- Syntax errors\n' +
-        '- Runtime failures\n' +
-        '- Invalid references/imports\n' +
-        '- Undefined variables\n' +
-        '- Disconnected logic\n' +
-        '- Crashes\n' +
-        '- Security vulnerabilities\n' +
-        '- AST failures\n' +
-        '- Type mismatches causing execution failure\n' +
-        '\n' +
-        '### IMPORTANT ENGINEERING ISSUES (BALANCED):\n' +
-        '- Bad null handling\n' +
-        '- Missing validation\n' +
-        '- Race conditions\n' +
-        '- Risky assumptions\n' +
-        '- Unsafe mutations\n' +
-        '- Auth/security concerns\n' +
-        '- Performance traps\n' +
-        '\n' +
-        '### STYLE/SPECULATIVE ISSUES (CONSERVATIVE):\n' +
-        '- Theoretical performance concerns\n' +
-        '- Hypothetical edge cases\n' +
-        '- Stylistic opinions\n' +
-        '- "Could maybe" issues\n' +
-        '- Overengineering concerns\n' +
-        '\n' +
-        '## CRITICAL QUALITY RULES:\n' +
-        '- PRIORITIZE blocking issues above all else\n' +
-        '- Be moderately strict on important engineering issues\n' +
-        '- Be conservative on style/speculative issues\n' +
-        '- Prefer catching real breaking issues over avoiding false positives\n' +
-        '- If code may fail at runtime, report it\n' +
-        '- ONLY report issues directly caused by the changed code\n' +
-        '- DO NOT mention hypothetical edge cases unless clearly relevant\n' +
-        '- DO NOT suggest speculative performance concerns\n' +
-        '- DO NOT mention integer overflow for Python integers\n' +
-        '- Ignore missing type validation unless the project already enforces strict typing\n' +
-        '\n' +
-        'Levels: Critical, Major, Minor, Info\n' +
-        'Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory\n',
-      name: undefined
-    }
-  ],
-  stream: false
-}
+[SENTRY] Error tracking disabled
+{"level":30,"time":1778524995678,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","msg":"PRIX Service Started"}
+[ANALYTICS] {"timestamp":"2026-05-11T18:43:15.680Z","event":"SERVICE_STARTED","version":"1.1.0"}
+{"level":30,"time":1778524995681,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
+{"level":30,"time":1778524995684,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
+{"level":30,"time":1778524997734,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"uvu-9n, uvu-9n","method":"GET","url":"/?logs=container","query":{"logs":"container"},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022345-62393eb4057793d216da2b2c","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\"","upgrade-insecure-requests":"1","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","sec-fetch-site":"cross-site","sec-fetch-mode":"navigate","sec-fetch-dest":"iframe","sec-fetch-storage-access":"active","referer":"https://huggingface.co/","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","priority":"u=0, i","x-request-id":"uvu-9n, uvu-9n","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTA1N30.3AoOcZx5ELiXPiZY3PoE0jJVyEJusvl190aaUGH0P2g","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr/?logs=container"},"remoteAddress":"::ffff:10.16.1.102","remotePort":11411},"res":{"statusCode":302,"headers":{"x-powered-by":"Express","location":"/probot","vary":"Accept","content-type":"text/html; charset=utf-8","content-length":"36"}},"responseTime":5,"msg":"GET /?logs=container 302 - 5ms"}
+{"level":30,"time":1778524998102,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"EWBeoC, EWBeoC","method":"GET","url":"/probot","query":{},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022346-2fbd88550bf972e526202311","upgrade-insecure-requests":"1","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","sec-fetch-site":"cross-site","sec-fetch-mode":"navigate","sec-fetch-dest":"iframe","sec-fetch-storage-access":"active","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\"","referer":"https://huggingface.co/","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","if-none-match":"W/\"586-Gk7OX4sVHC/bgKeepl+mk/Cd3c0\"","priority":"u=0, i","x-request-id":"EWBeoC, EWBeoC","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTA1OH0.0czsGyjsnVuORb_xP5768uCGupSgFPI6XeiU1BibX_g","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr/probot"},"remoteAddress":"::ffff:10.16.29.107","remotePort":55280},"res":{"statusCode":304,"headers":{"x-powered-by":"Express","etag":"W/\"586-Gk7OX4sVHC/bgKeepl+mk/Cd3c0\""}},"responseTime":23,"msg":"GET /probot 304 - 23ms"}
+{"level":30,"time":1778524998465,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"hbJuNt, hbJuNt","method":"GET","url":"/probot/static/robot.svg","query":{},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022346-482d31dd33e6bc0f36915836","sec-ch-ua-platform":"\"Windows\"","if-none-match":"W/\"1ae9-19e18413c48\"","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","if-modified-since":"Mon, 11 May 2026 18:16:29 GMT","sec-ch-ua-mobile":"?0","accept":"image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8","sec-fetch-site":"same-origin","sec-fetch-mode":"no-cors","sec-fetch-dest":"image","sec-fetch-storage-access":"active","referer":"https://rachit-tw-prininit.hf.space/probot","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","priority":"u=2, i","x-request-id":"hbJuNt, hbJuNt","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTA1OH0.0czsGyjsnVuORb_xP5768uCGupSgFPI6XeiU1BibX_g","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr/probot/static/robot.svg"},"remoteAddress":"::ffff:10.16.42.153","remotePort":52527},"res":{"statusCode":200,"headers":{"x-powered-by":"Express","accept-ranges":"bytes","cache-control":"public, max-age=0","last-modified":"Mon, 11 May 2026 18:42:15 GMT","etag":"W/\"1ae9-19e1858d358\"","content-type":"image/svg+xml","content-length":6889}},"responseTime":2,"msg":"GET /robot.svg 200 - 2ms"}
+{"level":30,"time":1778524998467,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"4857Ra, 4857Ra","method":"GET","url":"/probot/static/primer.css","query":{},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022346-201dd5ec5f9daca91ef5004e","sec-ch-ua-platform":"\"Windows\"","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","sec-ch-ua-mobile":"?0","accept":"text/css,*/*;q=0.1","sec-fetch-site":"same-origin","sec-fetch-mode":"no-cors","sec-fetch-dest":"style","sec-fetch-storage-access":"active","referer":"https://rachit-tw-prininit.hf.space/probot","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","if-none-match":"W/\"78ae2-19e18412ca8\"","if-modified-since":"Mon, 11 May 2026 18:16:25 GMT","priority":"u=0","x-request-id":"4857Ra, 4857Ra","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTA1OH0.0czsGyjsnVuORb_xP5768uCGupSgFPI6XeiU1BibX_g","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr/probot/static/primer.css"},"remoteAddress":"::ffff:10.16.14.160","remotePort":4374},"res":{"statusCode":200,"headers":{"x-powered-by":"Express","accept-ranges":"bytes","cache-control":"public, max-age=0","last-modified":"Mon, 11 May 2026 18:42:13 GMT","etag":"W/\"78ae2-19e1858cb88\"","content-type":"text/css; charset=UTF-8","content-length":494306}},"responseTime":10,"msg":"GET /primer.css 200 - 10ms"}
 [ISSUE COMMENT EVENT RECEIVED] {
   action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  issueNumber: 86,
-  commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX AI Review\n' +
-    '\n' +
-    '⚠️ Generated dependency file skipped: package-lock.json\n' +
-    '\n' +
-    'Large generated dependency files are excluded from AI review to reduce token usage and avoid noisy analysis.\n' +
-    '\n' +
-    'Recommendation:\n' +
-    '- Only commit lockfile changes when dependencies intentionally changed.\n' +
-    '- Avoid unnecessary lockfile churn.\n' +
-    '\n' +
-    'Suggested AI agent prompt:\n' +
-    '"Review package.json changes and regenerate lockfile only if dependency versions were intentionally updated."\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '💡 Fixed or reviewed by **PRIX AI**  \n' +
-    '🚀 https://prixai.xyz\n' +
-    '\n' +
-    'GENERATED_FILE_NOTICE',
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  commenter: 'ShaikhWarsi',
+  body: '!prix fix',
   isPR: true,
-  timestamp: '2026-05-08T10:51:35.620Z'
+  timestamp: '2026-05-11T18:43:32.236Z'
+}
+[ISSUE COMMAND] PR vs Issue detection {
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  isPR: true,
+  type: 'Pull Request'
+}
+[ISSUE COMMAND] Parsed command {
+  isPrixCommand: true,
+  command: 'fix',
+  args: [],
+  rawCommand: '!prix fix'
+}
+FIX_PIPELINE_CONTEXT {
+  event: 'issue_comment',
+  issueNumber: 1,
+  prNumber: 1,
+  hasPullRequestObject: true,
+  isValid: true
+}
+[ISSUE COMMAND] Processing fix command {
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  isPR: true,
+  commenter: 'ShaikhWarsi'
+}
+[ANALYTICS] {"timestamp":"2026-05-11T18:43:32.241Z","event":"AUTO_FIX_STARTED","issueNumber":1,"repo":"ShaikhWarsi/AscendPrep","commenter":"ShaikhWarsi"}
+[ISSUE COMMAND] Authorization check {
+  commenter: 'ShaikhWarsi',
+  prAuthor: 'Rachit-Tiwari-7',
+  repoOwner: 'ShaikhWarsi'
+}
+[WEBHOOK RECEIVED] {
+  event: 'issue_comment',
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T18:43:32.243Z'
+}
+Initialized AI client with model: openai/gpt-oss-120b:free
+[ISSUE COMMAND] Parsing existing review comments for fixes...
+[FIX PIPELINE] Fetching existing review comments for PR #1...
+[FIX PIPELINE] Found 25 review comments, 78 issue comments
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:910
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:910
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Performance issue | 🟠 Major
+
+*Excessive and repetitive processing functions*
+
+The file defines 100 nearly identical `processIterationX` functions and then calls each of them ...
+[FIX PIPELINE] Parsed issue: "Excessive and repetitive processing functions" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Excessive and repetitive processing functions (major)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1022
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1022
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Performance issue | 🟠 Major
+
+*Quadratic search algorithm (findInefficient)*
+
+The `findInefficient` function uses two nested loops over `currentData`, resulting in O(N²) compl...
+[FIX PIPELINE] Parsed issue: "Quadratic search algorithm (findInefficient)" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Quadratic search algorithm (findInefficient) (major)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1020
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1020
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Code issue | 🟡 Minor
+
+*Potential logical error in `findInefficient` result*
+
+The function continues iterating even after a match is found, overwriting `found` with later matc...
+[FIX PIPELINE] Parsed issue: "Potential logical error in `findInefficient` result" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Potential logical error in `findInefficient` result (minor)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:32
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:32
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Security issue | 🟡 Minor
+
+*Plain‑text password handling*
+
+The POST handler stores the received `password` directly in the response without hashing or any validation.
+
+**Confi...
+[FIX PIPELINE] Parsed issue: "Plain‑text password handling" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Plain‑text password handling (minor)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:73
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:73
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔵 Performance issue | 🟢 Info
+
+*Recursive fetch may cause deep call stack*
+
+`recursiveFetch` calls itself for each `id` up to 100, building a nested object chain.
+
+**Confidence:...
+[FIX PIPELINE] Parsed issue: "Recursive fetch may cause deep call stack" (info) with no fix
+[FIX PIPELINE] Successfully parsed: Recursive fetch may cause deep call stack (info)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:163
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:163
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔴 Bug | 🔴 Critical
+
+*Incorrect deep merge implementation*
+
+`deepMerge` mutates the `source` object and uses `Object.assign(source[key], ...)` which can throw when `target[key]`...
+[FIX PIPELINE] Parsed issue: "Incorrect deep merge implementation" (critical) with no fix
+[FIX PIPELINE] Successfully parsed: Incorrect deep merge implementation (critical)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:60
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:60
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔴 Bug | 🔴 Critical
+
+*DELETE handler does not validate `id`*
+
+`id` is taken from query parameters and used directly in the response message without checking for null/undefined.
+...
+[FIX PIPELINE] Parsed issue: "DELETE handler does not validate `id`" (critical) with no fix
+[FIX PIPELINE] Successfully parsed: DELETE handler does not validate `id` (critical)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:14
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:14
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Security issue | 🟡 Minor
+
+*Potential SSRF via external fetch*
+
+The `GET` handler fetches data from `jsonplaceholder.typicode.com` using a user‑controlled `userId` query param...
+[FIX PIPELINE] Parsed issue: "Potential SSRF via external fetch" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Potential SSRF via external fetch (minor)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:40
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:40
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Security issue | 🟡 Minor
+
+*Storing plain‑text passwords*
+
+The `POST` handler creates a new user object that includes the raw `password` field without hashing or encryption.
+
+...
+[FIX PIPELINE] Parsed issue: "Storing plain‑text passwords" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Storing plain‑text passwords (minor)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:200
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:200
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔵 Performance issue | 🟢 Info
+
+*Redundant busy‑wait loop*
+
+`neverEndingLoop` runs a while‑true loop that increments a counter until it reaches 1,000,000. This wastes CPU cycles ...
+[FIX PIPELINE] Parsed issue: "Redundant busy‑wait loop" (info) with no fix
+[FIX PIPELINE] Successfully parsed: Redundant busy‑wait loop (info)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:205
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:205
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔵 Performance issue | 🟢 Info
+
+*Artificial 5‑second delay in `slowResponse`*
+
+The function deliberately waits 5 seconds before responding. While possibly intentional for testing...
+[FIX PIPELINE] Parsed issue: "Artificial 5‑second delay in `slowResponse`" (info) with no fix
+[FIX PIPELINE] Successfully parsed: Artificial 5‑second delay in `slowResponse` (info)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:73
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:73
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔵 Performance issue | 🟢 Info
+
+*Recursive fetch may cause deep call stack*
+
+`recursiveFetch` calls itself for each id up to 100, building a deeply nested object. While the depth...
+[FIX PIPELINE] Parsed issue: "Recursive fetch may cause deep call stack" (info) with no fix
+[FIX PIPELINE] Successfully parsed: Recursive fetch may cause deep call stack (info)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:80
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:80
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔴 Critical issue | 🔴 Critical
+
+*Memory leak in HEAD handler*
+
+The HEAD endpoint creates a new array of 1,000,000 strings and stores it in a global object on every request. This...
+[FIX PIPELINE] Parsed issue: "Memory leak in HEAD handler" (critical) with no fix
+[FIX PIPELINE] Successfully parsed: Memory leak in HEAD handler (critical)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:85
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:85
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔴 Security issue | 🔴 Critical
+
+*Arbitrary code execution via eval*
+
+The `insecureExecute` function uses `eval` on a header value (`x-cmd`). An attacker can supply any JavaScrip...
+[FIX PIPELINE] Parsed issue: "Arbitrary code execution via eval" (critical) with no fix
+[FIX PIPELINE] Successfully parsed: Arbitrary code execution via eval (critical)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:100
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:100
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Async issue | 🟠 Major
+
+*Unhandled promise rejection*
+
+`unhandledPromise` creates a promise that rejects after a timeout, but the rejection is never caught. This results in an...
+[FIX PIPELINE] Parsed issue: "Unhandled promise rejection" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Unhandled promise rejection (major)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:68
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:68
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Performance issue | 🟠 Major
+
+*Unbounded recursion in `recursiveFetch`*
+
+`recursiveFetch` calls itself for every `id` up to 100, building a deeply nested object. This can caus...
+[FIX PIPELINE] Parsed issue: "Unbounded recursion in `recursiveFetch`" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Unbounded recursion in `recursiveFetch` (major)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:162
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:162
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Bug | 🟠 Major
+
+*Incorrect deep merge implementation*
+
+`deepMerge` mutates the source object and incorrectly uses `Object.assign(source[key], ...)` which can overwrite target ...
+[FIX PIPELINE] Parsed issue: "Incorrect deep merge implementation" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Incorrect deep merge implementation (major)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:192
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:192
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Performance issue | 🟡 Minor
+
+*Inefficient O(n²) search*
+
+`inefficientSearch` loops over `heavyData` twice, but only needs a single pass to find a matching value. The inner lo...
+[FIX PIPELINE] Parsed issue: "Inefficient O(n²) search" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Inefficient O(n²) search (minor)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:212
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:212
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Performance issue | 🟡 Minor
+
+*Artificial delay in PROPFIND endpoint*
+
+`slowResponse` introduces a 5‑second timeout before responding. Combined with `neverEndingLoop` (which r...
+[FIX PIPELINE] Parsed issue: "Artificial delay in PROPFIND endpoint" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Artificial delay in PROPFIND endpoint (minor)
+[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:53
+[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:53
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔵 Suggestion | 🟢 Info
+
+*PUT handler does not persist updates*
+
+The PUT endpoint creates a mock `user` object, merges updates, and returns it, but never saves the changes to any...
+[FIX PIPELINE] Parsed issue: "PUT handler does not persist updates" (info) with no fix
+[FIX PIPELINE] Successfully parsed: PUT handler does not persist updates (info)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1015
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1015
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🔴 Bug | 🔴 Critical
+
+*Potential undefined access*
+
+If `currentData` is empty, the nested loops will never execute and `found` remains `null`. While this is handled, the function...
+[FIX PIPELINE] Parsed issue: "Potential undefined access" (critical) with no fix
+[FIX PIPELINE] Successfully parsed: Potential undefined access (critical)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:13
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:13
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Syntax error | 🟠 Major
+
+*Implicit any for function parameters*
+
+The `processIterationX` functions (e.g., `processIteration1`) accept an `items` parameter without a type annot...
+[FIX PIPELINE] Parsed issue: "Implicit any for function parameters" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Implicit any for function parameters (major)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1022
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1022
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟠 Performance issue | 🟠 Major
+
+*Quadratic time search algorithm*
+
+The `findInefficient` function uses two nested loops over `currentData`, resulting in O(n²) complexity for eac...
+[FIX PIPELINE] Parsed issue: "Quadratic time search algorithm" (major) with no fix
+[FIX PIPELINE] Successfully parsed: Quadratic time search algorithm (major)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1015
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1015
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Bug | 🟡 Minor
+
+*Missing type for `val` parameter*
+
+`findInefficient` receives a `val` argument without a type annotation, leading to an implicit `any` type.
+
+**Confidence:** ...
+[FIX PIPELINE] Parsed issue: "Missing type for `val` parameter" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Missing type for `val` parameter (minor)
+[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1
+[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1
+[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
+
+🟡 Performance issue | 🟡 Minor
+
+*Excessive creation of intermediate arrays*
+
+Each `processIterationX` creates a new array via `map`. Running 100 such iterations on 1,000 items c...
+[FIX PIPELINE] Parsed issue: "Excessive creation of intermediate arrays" (minor) with no fix
+[FIX PIPELINE] Successfully parsed: Excessive creation of intermediate arrays (minor)
+[FIX PIPELINE] Successfully parsed 25 fixable suggestions from review comments
+[ISSUE COMMAND] Parsed existing suggestions: {
+  count: 25,
+  suggestions: [
+    { file: 'lib/utils/heavy-logic.ts', line: 910, severity: 'major' },
+    { file: 'lib/utils/heavy-logic.ts', line: 1022, severity: 'major' },
+    { file: 'lib/utils/heavy-logic.ts', line: 1020, severity: 'minor' },
+    { file: 'app/api/debug/route.ts', line: 32, severity: 'minor' },
+    { file: 'app/api/debug/route.ts', line: 73, severity: 'info' },
+    { file: 'app/api/debug/route.ts', line: 163, severity: 'critical' },
+    { file: 'app/api/debug/route.ts', line: 60, severity: 'critical' },
+    { file: 'app/api/debug/route.ts', line: 14, severity: 'minor' },
+    { file: 'app/api/debug/route.ts', line: 40, severity: 'minor' },
+    { file: 'app/api/debug/route.ts', line: 200, severity: 'info' },
+    { file: 'app/api/debug/route.ts', line: 205, severity: 'info' },
+    { file: 'app/api/debug/route.ts', line: 73, severity: 'info' },
+    { file: 'app/api/debug/route.ts', line: 80, severity: 'critical' },
+    { file: 'app/api/debug/route.ts', line: 85, severity: 'critical' },
+    { file: 'app/api/debug/route.ts', line: 100, severity: 'major' },
+    { file: 'app/api/debug/route.ts', line: 68, severity: 'major' },
+    { file: 'app/api/debug/route.ts', line: 162, severity: 'major' },
+    { file: 'app/api/debug/route.ts', line: 192, severity: 'minor' },
+    { file: 'app/api/debug/route.ts', line: 212, severity: 'minor' },
+    { file: 'app/api/debug/route.ts', line: 53, severity: 'info' },
+    {
+      file: 'lib/utils/heavy-logic.ts',
+      line: 1015,
+      severity: 'critical'
+    },
+    { file: 'lib/utils/heavy-logic.ts', line: 13, severity: 'major' },
+    { file: 'lib/utils/heavy-logic.ts', line: 1022, severity: 'major' },
+    { file: 'lib/utils/heavy-logic.ts', line: 1015, severity: 'minor' },
+    { file: 'lib/utils/heavy-logic.ts', line: 1, severity: 'minor' }
+  ]
+}
+[ISSUE COMMAND] Fetching PR #1 metadata...
+[ISSUE COMMAND] PR metadata fetched: Introduce large-scale buggy code for stress testing (base: main, head: d7cbd08)
+[ISSUE COMMAND] Checking out repository to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778525013708...
+[ISSUE COMMAND] Cloning ShaikhWarsi/AscendPrep...
+[ISSUE COMMAND] Repository checked out successfully to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778525013708
+[ISSUE COMMAND] Creating remedy PR with parsed suggestions...
+[AUTOFIX] Generating LLM remedies for 25 issues...
+Initialized AI client with model: openai/gpt-oss-120b:free
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Skipping maintainability issue - not autofixable
+[AUTOFIX] Processing 12 issues in function groups...
+[AUTOFIX] Grouping 12 issues by function...
+[ISSUE COMMENT EVENT RECEIVED] {
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  commenter: 'prix-ai-automation[bot]',
+  body: '🔄 Generating automated fixes... This may take a moment.',
+  isPR: true,
+  timestamp: '2026-05-11T18:43:34.788Z'
 }
 [ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
 [WEBHOOK RECEIVED] {
   event: 'issue_comment',
   action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:35.621Z'
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T18:43:34.789Z'
 }
-{"level":30,"time":1778237495623,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"m9s80j, m9s80j","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.43","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc037-0a8aa61f6a8e03bd4d346f33","content-length":"13013","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e18348d0-4acb-11f1-81cd-d9c3dbb0b9c3","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=4a20742d7b242b05be18ad72dce09e6ac12f379a","x-hub-signature-256":"sha256=b7ec298dbfbc2eee3cdabc11ad816d28e651a8ad54be5323a88e1397740fc490","x-request-id":"m9s80j, m9s80j","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDMiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTU1fQ.a9lEP9Cb-vQg0CaggPsgfNvnm_muKgMZYgufJrTbk-w","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":64958},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":53,"msg":"POST / 200 - 53ms"}
-{
-  id: 'chatcmpl-983dd50b-d47a-4dc2-841b-b88549cb8998',
-  object: 'chat.completion',
-  created: 1778237495,
-  model: 'llama-3.3-70b-versatile',
-  choices: [
-    {
-      index: 0,
-      message: [Object],
-      logprobs: null,
-      finish_reason: 'stop'
-    }
-  ],
-  usage: {
-    queue_time: 0.087604029,
-    prompt_tokens: 768,
-    prompt_time: 0.156065531,
-    completion_tokens: 97,
-    completion_time: 0.50096912,
-    total_tokens: 865,
-    total_time: 0.657034651
-  },
-  usage_breakdown: null,
-  system_fingerprint: 'fp_43d97c5965',
-  x_groq: { id: 'req_01kr3kdneyfpgrz1sbj2xh04hx', seed: 1211813542 },
-  service_tier: 'on_demand'
-}
-AI response time: 1016 ms
-{"level":30,"time":1778237495630,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"RAW AI RESPONSE:\n10-15: Critical | Bug - Undefined function 'ded' is referenced. \n10-15: Critical | Bug - 'ded' is called without parentheses, which will cause a syntax error if 'ded' is a function. \n14-15: Critical | Syntax - Missing parentheses when calling 'ded'. \n11-15: Major | Bug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters."}
-{"level":30,"time":1778237495631,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Structured parsing failed, falling back to legacy regex"}
-{"level":30,"time":1778237495633,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 10-15"}
-{"level":30,"time":1778237495634,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 10-15"}
-{"level":30,"time":1778237495635,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 14-15"}
-{"level":30,"time":1778237495635,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 11-15"}
-{"level":30,"time":1778237495635,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: fallbackParse = 1 (total: 1)"}
-{"level":30,"time":1778237495643,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Legacy fallback extracted 4 review(s)"}
-{"level":30,"time":1778237495645,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 1 (total: 2)"}
-{"level":30,"time":1778237495658,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 2 (total: 3)"}
-{"level":30,"time":1778237495668,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 3 (total: 4)"}
-{"level":30,"time":1778237495671,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 4 (total: 5)"}
-{"level":30,"time":1778237495674,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"reviewing e.js"}
-MESSAGE_SIZE_CHARS 2222
-MESSAGE_SIZE_KB 2.169921875
+{"level":30,"time":1778525014789,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"N9c6A7, N9c6A7","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.113","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022356-7d3badb06caf9d4f374c5366","content-length":"12388","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"504881f0-4d69-11f1-8395-472879933b61","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=41a69c12513f241feeda5af96b9dabd7dc793732","x-hub-signature-256":"sha256=4e83788e45b821a6e3b3672026be467de03c7dcfd4de653423a85b88904ecff9","x-request-id":"N9c6A7, N9c6A7","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTEzIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTA3NH0.IpM485GjQs8CT2TPXsv25i7rnR7Fml1booPMA3y4wIg","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr"},"remoteAddress":"::ffff:10.16.1.102","remotePort":1713},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":19,"msg":"POST / 200 - 19ms"}
+[AUTOFIX] Grouped into 8 function groups
+[AUTOFIX] Processing group: anonymous (5 issues)
+[AUTOFIX] Calling LLM for 5 issues in anonymous
+MESSAGE_SIZE_CHARS 3038
+MESSAGE_SIZE_KB 2.966796875
 HAS_PARENT_MESSAGE_ID false
 HAS_CONVERSATION_ID false
-MESSAGE_PREVIEW Review this code change. Be strict and concise.
+MESSAGE_PREVIEW You are a precise code fix generator.
 
-File: e.js
+TASK: Fix MULTIPLE issues in the provided function.
 
-## Diff:
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks
+2. Fix ALL listed issues in a single pass
+3. Preserve all existing behavior unless the issue requires changing it
+4. Keep the same function signature and return type
+5. Do not add comments explaining the fixes
+6. Ensure all fixes work together without conflicts
 
-
----new_hunk---
-```
-1: function updateSettings(user, newTheme) {
-2:     const updatedUser = user;
-3:     updatedUser.settings.theme = newTheme;
-4:     return updatedUser;
-5: }
-6: 
-7: const account = { id: 1, settings: { theme: 'dark' } };
-8: const newAccount = updateSettings(account, 'light');
-9: console.log(account.settings.theme);
-\ No newline at end of file
-```
-
----old_hunk---
-```
-\ No newline at end of file
-```
-
-
-
-Initialized AI client with model: llama-3.3-70b-versatile
+OUTPUT FORMAT:
+Return ONLY the complete, fixed function ready to be co
+Initialized AI client with model: openai/gpt-oss-120b:free
 REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (557 tokens) {
-  max_tokens: 600,
-  model: 'llama-3.3-70b-versatile',
+sendMessage (743 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
   temperature: 0,
   top_p: 1,
   presence_penalty: 1,
@@ -336,732 +469,1356 @@ sendMessage (557 tokens) {
       role: 'system',
       content: '\n' +
         'Knowledge cutoff: 2023-12-01\n' +
-        'Current date: 2026-05-08\n' +
+        'Current date: 2026-05-11\n' +
         'IMPORTANT: Entire response must be in ISO code: en-US\n'
     },
     {
       role: 'user',
-      content: 'Review this code change. Be strict and concise.\n' +
+      content: 'You are a precise code fix generator.\n' +
         '\n' +
-        'File: e.js\n' +
+        'TASK: Fix MULTIPLE issues in the provided function.\n' +
         '\n' +
-        '## Diff:\n' +
+        'RULES:\n' +
+        '1. Return ONLY the fixed code - no explanations, no markdown blocks\n' +
+        '2. Fix ALL listed issues in a single pass\n' +
+        '3. Preserve all existing behavior unless the issue requires changing it\n' +
+        '4. Keep the same function signature and return type\n' +
+        '5. Do not add comments explaining the fixes\n' +
+        '6. Ensure all fixes work together without conflicts\n' +
         '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function ready to be copy-pasted.\n' +
         '\n' +
-        '---new_hunk---\n' +
+        'CURRENT FUNCTION: anonymous\n' +
+        'File: lib/utils/heavy-logic.ts\n' +
+        '\n' +
+        'FUNCTION CODE:\n' +
+        '```typescript\n' +
+        '(val) => {\n' +
+        '        let found = null;\n' +
+        '        for (let i = 0; i < currentData.length; i++) {\n' +
+        '            for (let j = 0; j < currentData.length; j++) {\n' +
+        '                if (currentData[i].value > val && currentData[j].value < val) {\n' +
+        '                    found = { ...currentData[i], matched: currentData[j].id };\n' +
+        '                }\n' +
+        '            }\n' +
+        '        }\n' +
+        '        return found;\n' +
+        '    }\n' +
         '```\n' +
-        '1: function updateSettings(user, newTheme) {\r\n' +
-        '2:     const updatedUser = user;\r\n' +
-        '3:     updatedUser.settings.theme = newTheme;\r\n' +
-        '4:     return updatedUser;\r\n' +
-        '5: }\r\n' +
-        '6: \r\n' +
-        "7: const account = { id: 1, settings: { theme: 'dark' } };\r\n" +
-        "8: const newAccount = updateSettings(account, 'light');\r\n" +
-        '9: console.log(account.settings.theme);\n' +
-        '\\ No newline at end of file\n' +
+        '\n' +
+        'ISSUES TO FIX (5):\n' +
+        '\n' +
+        '1. [PERFORMANCE] Quadratic search algorithm (findInefficient)\n' +
+        '   Severity: major\n' +
+        '   Location: lines 1022-1022\n' +
+        '   Description: Quadratic search algorithm (findInefficient): The `findInefficient` function uses two nested loops over `currentData`, resulting in O(N²) complexity. For each call it iterates over the entire data set twice, which is unnecessary for the described condition and can be replaced with a single pass or a more efficient data structure.\n' +
+        '\n' +
+        '2. [RELIABILITY] Potential logical error in `findInefficient` result\n' +
+        '   Severity: minor\n' +
+        '   Location: lines 1020-1020\n' +
+        '   Description: Potential logical error in `findInefficient` result: The function continues iterating even after a match is found, overwriting `found` with later matches. If multiple pairs satisfy the condition, only the last one is returned, which may not be the intended behavior.\n' +
+        '\n' +
+        '3. [RELIABILITY] Potential undefined access\n' +
+        '   Severity: critical\n' +
+        '   Location: lines 1015-1015\n' +
+        '   Description: Potential undefined access: If `currentData` is empty, the nested loops will never execute and `found` remains `null`. While this is handled, the function could be clearer about returning `null` vs `undefined`.\n' +
+        '\n' +
+        '4. [PERFORMANCE] Quadratic time search algorithm\n' +
+        '   Severity: major\n' +
+        '   Location: lines 1022-1022\n' +
+        '   Description: Quadratic time search algorithm: The `findInefficient` function uses two nested loops over `currentData`, resulting in O(n²) complexity for each call. With 1,000 items this can be costly, especially if the function is called frequently.\n' +
+        '\n' +
+        '5. [SYNTAX] Missing type for `val` parameter\n' +
+        '   Severity: minor\n' +
+        '   Location: lines 1015-1015\n' +
+        '   Description: Missing type for `val` parameter: `findInefficient` receives a `val` argument without a type annotation, leading to an implicit `any` type.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix ALL 5 issues listed above\n' +
+        "- Ensure fixes don't conflict with each other\n" +
+        '- Preserve all existing behavior not related to the issues\n' +
+        '- Return the complete fixed function\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED FUNCTION NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+{"level":30,"time":1778525021223,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"LMFE1F, LMFE1F","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.24","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022354-3603e9831264dc6a7fa419da","content-length":"10458","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"4ed87730-4d69-11f1-9bbc-7584b7531b14","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=7a038ae94697356f030e7a28ee652e6bc0d46af0","x-hub-signature-256":"sha256=29bc786d7c24a68d2b9dab48fbb7dc62f9d79328cc5211fafc076f5df240ae98","x-request-id":"LMFE1F, LMFE1F","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjQiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI1MDcyfQ.OjB7kBxl6f9ReguAInkc3ZZo6g3y57O5HZoCSjs6xmQ","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr"},"remoteAddress":"::ffff:10.16.42.153","remotePort":12341},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9001,"msg":"POST / 202 - 9001ms"}
+MEMORY_USAGE {
+  rss: '243 MB',
+  heapUsed: '101 MB',
+  heapTotal: '104 MB',
+  external: '21 MB'
+}
+{
+  id: 'gen-1778525015-wCvknnmKRpGgQ0THDIoV',
+  object: 'chat.completion',
+  created: 1778525015,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 820,
+    completion_tokens: 307,
+    total_tokens: 1127,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 157, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 19084 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 704,
+  outputTokens: 167,
+  totalTokens: 871,
+  responseLength: 658,
+  timestamp: '2026-05-11T18:43:54.323Z'
+}
+[AUTOFIX] LLM generated 658 chars for multi-fix
+[PATCH] Applying to lib/utils/heavy-logic.ts
+[AUTOFIX] ✗ Multi-fix failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: deepMerge (1 issues)
+[AUTOFIX] Processing issue: Incorrect deep merge implementation (reliability)
+[AUTOFIX] Extracting context for app/api/debug/route.ts:163
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1879
+MESSAGE_SIZE_KB 1.8349609375
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (447 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: RELIABILITY\n' +
+        'Severity: CRITICAL\n' +
+        'File: app/api/debug/route.ts\n' +
+        'Function: deepMerge\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'Incorrect deep merge implementation\n' +
+        '\n' +
+        'Incorrect deep merge implementation: `deepMerge` mutates the `source` object and uses `Object.assign(source[key], ...)` which can throw when `target[key]` is undefined. It also returns the mutated `target` but the recursion logic is flawed, leading to lost properties or runtime errors.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 155-163):\n' +
+        '```typescript\n' +
+        'function deepMerge(target: any, source: any) {\n' +
+        '    for (const key in source) {\n' +
+        '        if (source[key] instanceof Object) {\n' +
+        '            Object.assign(source[key], deepMerge(target[key], source[key]));\n' +
+        '        }\n' +
+        '    }\n' +
+        '    Object.assign(target || {}, source);\n' +
+        '    return target;\n' +
+        '}\n' +
         '```\n' +
         '\n' +
-        '---old_hunk---\n' +
+        'NOTE: The issue is located at lines 163-163 within the function above.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the reliability issue: Incorrect deep merge implementation\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED CODE NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+MEMORY_USAGE {
+  rss: '309 MB',
+  heapUsed: '139 MB',
+  heapTotal: '169 MB',
+  external: '21 MB'
+}
+{
+  id: 'gen-1778525035-PMaEmYfXCf3bXqOyQ1IC',
+  object: 'chat.completion',
+  created: 1778525035,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 517,
+    completion_tokens: 529,
+    total_tokens: 1046,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 465, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 26062 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 408,
+  outputTokens: 131,
+  totalTokens: 539,
+  responseLength: 564,
+  timestamp: '2026-05-11T18:44:21.908Z'
+}
+[AUTOFIX] LLM generated 564 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to app/api/debug/route.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: DELETE (1 issues)
+[AUTOFIX] Processing issue: DELETE handler does not validate `id` (reliability)
+[AUTOFIX] Extracting context for app/api/debug/route.ts:60
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1658
+MESSAGE_SIZE_KB 1.619140625
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (406 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: RELIABILITY\n' +
+        'Severity: CRITICAL\n' +
+        'File: app/api/debug/route.ts\n' +
+        'Function: DELETE\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'DELETE handler does not validate `id`\n' +
+        '\n' +
+        'DELETE handler does not validate `id`: `id` is taken from query parameters and used directly in the response message without checking for null/undefined.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 56-61):\n' +
+        '```typescript\n' +
+        'export async function DELETE(req: NextRequest) {\n' +
+        '    const url = new URL(req.url);\n' +
+        "    const id = url.searchParams.get('id');\n" +
+        '\n' +
+        '    return NextResponse.json({ message: `user ${id} deleted` });\n' +
+        '}\n' +
         '```\n' +
-        '\\ No newline at end of file\n' +
-        '```\n' +
         '\n' +
+        'NOTE: The issue is located at lines 60-60 within the function above.\n' +
         '\n' +
-        '---end_change_section---\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the reliability issue: DELETE handler does not validate `id`\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
         '\n' +
-        '\n' +
-        '## Context:\n' +
-        '$file_content\n' +
-        '\n' +
-        '$static_analysis\n' +
-        '\n' +
-        '## Instructions:\n' +
-        '- Identify real bugs only (security, logic errors, performance issues)\n' +
-        '- DO NOT suggest fixes or code changes\n' +
-        '- Format: "[startLine-endLine]: [LEVEL] | [TYPE] - [brief issue]"\n' +
-        '- No issues: respond "LGTM"\n' +
-        '\n' +
-        '## TIERED SEVERITY APPROACH:\n' +
-        '\n' +
-        '### BLOCKING ISSUES (VERY AGGRESSIVE - ALWAYS REPORT):\n' +
-        'These MUST be caught. Report even with small suspicion.\n' +
-        '- Syntax errors\n' +
-        '- Runtime failures\n' +
-        '- Invalid references/imports\n' +
-        '- Undefined variables\n' +
-        '- Disconnected logic\n' +
-        '- Crashes\n' +
-        '- Security vulnerabilities\n' +
-        '- AST failures\n' +
-        '- Type mismatches causing execution failure\n' +
-        '\n' +
-        '### IMPORTANT ENGINEERING ISSUES (BALANCED):\n' +
-        '- Bad null handling\n' +
-        '- Missing validation\n' +
-        '- Race conditions\n' +
-        '- Risky assumptions\n' +
-        '- Unsafe mutations\n' +
-        '- Auth/security concerns\n' +
-        '- Performance traps\n' +
-        '\n' +
-        '### STYLE/SPECULATIVE ISSUES (CONSERVATIVE):\n' +
-        '- Theoretical performance concerns\n' +
-        '- Hypothetical edge cases\n' +
-        '- Stylistic opinions\n' +
-        '- "Could maybe" issues\n' +
-        '- Overengineering concerns\n' +
-        '\n' +
-        '## CRITICAL QUALITY RULES:\n' +
-        '- PRIORITIZE blocking issues above all else\n' +
-        '- Be moderately strict on important engineering issues\n' +
-        '- Be conservative on style/speculative issues\n' +
-        '- Prefer catching real breaking issues over avoiding false positives\n' +
-        '- If code may fail at runtime, report it\n' +
-        '- ONLY report issues directly caused by the changed code\n' +
-        '- DO NOT mention hypothetical edge cases unless clearly relevant\n' +
-        '- DO NOT suggest speculative performance concerns\n' +
-        '- DO NOT mention integer overflow for Python integers\n' +
-        '- Ignore missing type validation unless the project already enforces strict typing\n' +
-        '\n' +
-        'Levels: Critical, Major, Minor, Info\n' +
-        'Types: Security, Bug, Performance, Syntax, Mutation, Null-Safety, Async, Logic, Memory\n',
+        'RETURN THE FIXED CODE NOW:',
       name: undefined
     }
   ],
   stream: false
 }
 {
-  id: 'chatcmpl-75746018-590f-412a-9d8a-e709a64b5916',
+  id: 'gen-1778525062-79BxdIwKcL27ehkvvL6I',
   object: 'chat.completion',
-  created: 1778237495,
-  model: 'llama-3.3-70b-versatile',
+  created: 1778525062,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
   choices: [
     {
       index: 0,
-      message: [Object],
       logprobs: null,
-      finish_reason: 'stop'
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
     }
   ],
   usage: {
-    queue_time: 0.037157543,
-    prompt_tokens: 587,
-    prompt_time: 0.033150919,
-    completion_tokens: 35,
-    completion_time: 0.16048988,
-    total_tokens: 622,
-    total_time: 0.193640799
-  },
-  usage_breakdown: null,
-  system_fingerprint: 'fp_43d97c5965',
-  x_groq: { id: 'req_01kr3kdpe5fpr9gm3etwsagjf3', seed: 1180868597 },
-  service_tier: 'on_demand'
+    prompt_tokens: 476,
+    completion_tokens: 117,
+    total_tokens: 593,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 40, image_tokens: 0, audio_tokens: 0 }
+  }
 }
-AI response time: 313 ms
-{"level":30,"time":1778237495999,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"RAW AI RESPONSE:\n1-5: Critical | Bug - Mutable object modification: The `updateSettings` function modifies the original `user` object, which could lead to unintended side effects."}
-{"level":30,"time":1778237496001,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Structured parsing failed, falling back to legacy regex"}
-{"level":30,"time":1778237496004,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Stored legacy comment for line range 1-5"}
-{"level":30,"time":1778237496004,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: fallbackParse = 2 (total: 6)"}
-{"level":30,"time":1778237496016,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"Parser: Legacy fallback extracted 1 review(s)"}
-{"level":30,"time":1778237496016,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"📊 Parser metric: strictParse = 5 (total: 7)"}
+AI response time: 10513 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 367,
+  outputTokens: 75,
+  totalTokens: 442,
+  responseLength: 301,
+  timestamp: '2026-05-11T18:44:32.923Z'
+}
+[AUTOFIX] LLM generated 301 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to app/api/debug/route.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: HEAD (1 issues)
+[AUTOFIX] Processing issue: Memory leak in HEAD handler (performance)
+[AUTOFIX] Extracting context for app/api/debug/route.ts:80
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1690
+MESSAGE_SIZE_KB 1.650390625
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (418 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: PERFORMANCE\n' +
+        'Severity: CRITICAL\n' +
+        'File: app/api/debug/route.ts\n' +
+        'Function: HEAD\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'Memory leak in HEAD handler\n' +
+        '\n' +
+        'Memory leak in HEAD handler: The HEAD endpoint creates a new array of 1,000,000 strings and stores it in a global object on every request. This memory is never released, causing unbounded memory growth.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 77-81):\n' +
+        '```typescript\n' +
+        'export async function HEAD(req: NextRequest) {\n' +
+        '    const key = Math.random().toString();\n' +
+        "    globalCache[key] = new Array(1000000).fill('leak');\n" +
+        '    return new NextResponse(null, { status: 200 });\n' +
+        '}\n' +
+        '```\n' +
+        '\n' +
+        'NOTE: The issue is located at lines 80-80 within the function above.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the performance issue: Memory leak in HEAD handler\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED CODE NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+MEMORY_USAGE {
+  rss: '250 MB',
+  heapUsed: '104 MB',
+  heapTotal: '108 MB',
+  external: '21 MB'
+}
+{
+  id: 'gen-1778525073-VLdzgX7QwoqcejoTQy1O',
+  object: 'chat.completion',
+  created: 1778525073,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 489,
+    completion_tokens: 132,
+    total_tokens: 621,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 74, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 15658 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 379,
+  outputTokens: 61,
+  totalTokens: 440,
+  responseLength: 281,
+  timestamp: '2026-05-11T18:44:48.848Z'
+}
+[AUTOFIX] LLM generated 281 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to app/api/debug/route.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: unhandledPromise (1 issues)
+[AUTOFIX] Processing issue: Unhandled promise rejection (reliability)
+[AUTOFIX] Extracting context for app/api/debug/route.ts:100
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1678
+MESSAGE_SIZE_KB 1.638671875
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (401 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: RELIABILITY\n' +
+        'Severity: MAJOR\n' +
+        'File: app/api/debug/route.ts\n' +
+        'Function: unhandledPromise\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'Unhandled promise rejection\n' +
+        '\n' +
+        'Unhandled promise rejection: `unhandledPromise` creates a promise that rejects after a timeout, but the rejection is never caught. This results in an unhandled promise rejection warning and can terminate the process in future Node versions.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 96-100):\n' +
+        '```typescript\n' +
+        'async function unhandledPromise() {\n' +
+        '    new Promise((resolve, reject) => {\n' +
+        "        setTimeout(() => reject('uncaught'), 1000);\n" +
+        '    });\n' +
+        '}\n' +
+        '```\n' +
+        '\n' +
+        'NOTE: The issue is located at lines 100-100 within the function above.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the reliability issue: Unhandled promise rejection\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED CODE NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+{
+  id: 'gen-1778525089-k0oJwJ8ufSYa8LQRH4cU',
+  object: 'chat.completion',
+  created: 1778525089,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 472,
+    completion_tokens: 203,
+    total_tokens: 675,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 194, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 16574 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 362,
+  outputTokens: 34,
+  totalTokens: 396,
+  responseLength: 143,
+  timestamp: '2026-05-11T18:45:06.022Z'
+}
+[AUTOFIX] LLM generated 143 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to app/api/debug/route.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: inefficientSearch (1 issues)
+[AUTOFIX] Processing issue: Inefficient O(n²) search (performance)
+[AUTOFIX] Extracting context for app/api/debug/route.ts:192
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1798
+MESSAGE_SIZE_KB 1.755859375
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (456 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: PERFORMANCE\n' +
+        'Severity: MINOR\n' +
+        'File: app/api/debug/route.ts\n' +
+        'Function: inefficientSearch\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'Inefficient O(n²) search\n' +
+        '\n' +
+        'Inefficient O(n²) search: `inefficientSearch` loops over `heavyData` twice, but only needs a single pass to find a matching value. The inner loop does not use its index, making the algorithm quadratic.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 183-193):\n' +
+        '```typescript\n' +
+        'function inefficientSearch(val: number) {\n' +
+        '    let found = null;\n' +
+        '    for (let i = 0; i < heavyData.length; i++) {\n' +
+        '        for (let j = 0; j < heavyData.length; j++) {\n' +
+        '            if (heavyData[i].value === val) {\n' +
+        '                found = heavyData[i];\n' +
+        '            }\n' +
+        '        }\n' +
+        '    }\n' +
+        '    return found;\n' +
+        '}\n' +
+        '```\n' +
+        '\n' +
+        'NOTE: The issue is located at lines 192-192 within the function above.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the performance issue: Inefficient O(n²) search\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED CODE NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+{"level":30,"time":1778525106520,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"70hTIJ, 70hTIJ","method":"GET","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"10.0.89.212","x-forwarded-proto":"https","x-forwarded-port":"443","host":"proxy.spaces.internal.huggingface.tech","x-amzn-trace-id":"Root=1-6a0223b2-127852921d71623279abc576","x-host":"rachit-tw-prininit.hf.space","accept":"text/html","user-agent":"HuggingFace (production)","accept-language":"*","sec-fetch-mode":"cors","accept-encoding":"br, gzip, deflate","x-request-id":"70hTIJ, 70hTIJ","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwLjAuODkuMjEyIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTE2Nn0.5UYQOk46IkoBJbocy78cXiSV-2t_ZgnXSFUWerTVQ5c","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr"},"remoteAddress":"::ffff:10.16.1.102","remotePort":56043},"res":{"statusCode":302,"headers":{"x-powered-by":"Express","location":"/probot","vary":"Accept","content-type":"text/html; charset=utf-8","content-length":"36"}},"responseTime":2,"msg":"GET / 302 - 2ms"}
+{"level":30,"time":1778525106527,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"aDveTf, aDveTf","method":"GET","url":"/probot","query":{},"params":{},"headers":{"x-forwarded-for":"10.0.89.212","x-forwarded-proto":"https","x-forwarded-port":"443","host":"proxy.spaces.internal.huggingface.tech","x-amzn-trace-id":"Root=1-6a0223b2-63f1270d7862738628d68fe6","x-host":"rachit-tw-prininit.hf.space","accept":"text/html","user-agent":"HuggingFace (production)","accept-language":"*","sec-fetch-mode":"cors","accept-encoding":"br, gzip, deflate","x-request-id":"aDveTf, aDveTf","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwLjAuODkuMjEyIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTE2Nn0.5UYQOk46IkoBJbocy78cXiSV-2t_ZgnXSFUWerTVQ5c","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr/probot"},"remoteAddress":"::ffff:10.16.29.229","remotePort":23513},"res":{"statusCode":200,"headers":{"x-powered-by":"Express","content-type":"text/html; charset=utf-8","content-length":"1414","etag":"W/\"586-Gk7OX4sVHC/bgKeepl+mk/Cd3c0\""}},"responseTime":5,"msg":"GET /probot 200 - 5ms"}
+MEMORY_USAGE {
+  rss: '305 MB',
+  heapUsed: '138 MB',
+  heapTotal: '163 MB',
+  external: '21 MB'
+}
+{
+  id: 'gen-1778525106-Aq8qZqNWD5MfnwnD0QUQ',
+  object: 'chat.completion',
+  created: 1778525106,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 527,
+    completion_tokens: 121,
+    total_tokens: 648,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 57, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 15206 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 417,
+  outputTokens: 63,
+  totalTokens: 480,
+  responseLength: 243,
+  timestamp: '2026-05-11T18:45:21.700Z'
+}
+[AUTOFIX] LLM generated 243 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to app/api/debug/route.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: PROPFIND (1 issues)
+[AUTOFIX] Processing issue: Artificial delay in PROPFIND endpoint (performance)
+[AUTOFIX] Extracting context for app/api/debug/route.ts:212
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1674
+MESSAGE_SIZE_KB 1.634765625
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (408 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: PERFORMANCE\n' +
+        'Severity: MINOR\n' +
+        'File: app/api/debug/route.ts\n' +
+        'Function: PROPFIND\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'Artificial delay in PROPFIND endpoint\n' +
+        '\n' +
+        'Artificial delay in PROPFIND endpoint: `slowResponse` introduces a 5‑second timeout before responding. Combined with `neverEndingLoop` (which runs a million‑iteration loop), this endpoint is deliberately slow.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 208-212):\n' +
+        '```typescript\n' +
+        'export async function PROPFIND(req: NextRequest) {\n' +
+        '    neverEndingLoop();\n' +
+        '    const data = await slowResponse();\n' +
+        '    return NextResponse.json(data);\n' +
+        '}\n' +
+        '```\n' +
+        '\n' +
+        'NOTE: The issue is located at lines 212-212 within the function above.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the performance issue: Artificial delay in PROPFIND endpoint\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED CODE NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+MEMORY_USAGE {
+  rss: '250 MB',
+  heapUsed: '105 MB',
+  heapTotal: '109 MB',
+  external: '21 MB'
+}
+{
+  id: 'gen-1778525122-Etb7Iy2FpkqPmngqXji3',
+  object: 'chat.completion',
+  created: 1778525122,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 476,
+    completion_tokens: 515,
+    total_tokens: 991,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 256,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 638, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 28640 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 369,
+  outputTokens: 25,
+  totalTokens: 394,
+  responseLength: 109,
+  timestamp: '2026-05-11T18:45:50.628Z'
+}
+[AUTOFIX] LLM generated 109 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to app/api/debug/route.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Processing group: anonymous (1 issues)
+[AUTOFIX] Processing issue: Implicit any for function parameters (reliability)
+[AUTOFIX] Extracting context for lib/utils/heavy-logic.ts:13
+[AUTOFIX] Building prompt
+[AUTOFIX] Calling LLM for patch generation
+MESSAGE_SIZE_CHARS 1710
+MESSAGE_SIZE_KB 1.669921875
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW You are a precise code fix generator.
+
+TASK: Fix the specific issue in the provided code.
+
+RULES:
+1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+2. Preserve all existing behavior unless the issue requires changing it
+3. Keep the same function/class structure and exports
+4. Maintain TypeScript types exactly as they are
+5. Do not add comments explaining the fix unless the original had comments
+6. Match the original code style (indentation, naming, etc)
+
+OU
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (413 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-11\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'You are a precise code fix generator.\n' +
+        '\n' +
+        'TASK: Fix the specific issue in the provided code.\n' +
+        '\n' +
+        'RULES:\n' +
+        `1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"\n` +
+        '2. Preserve all existing behavior unless the issue requires changing it\n' +
+        '3. Keep the same function/class structure and exports\n' +
+        '4. Maintain TypeScript types exactly as they are\n' +
+        '5. Do not add comments explaining the fix unless the original had comments\n' +
+        '6. Match the original code style (indentation, naming, etc)\n' +
+        '\n' +
+        'OUTPUT FORMAT:\n' +
+        'Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.\n' +
+        '\n' +
+        'DO NOT:\n' +
+        '- Add markdown code blocks (```)\n' +
+        '- Explain what you changed\n' +
+        '- Include issue description in output\n' +
+        '- Return partial snippets that break compilation\n' +
+        '\n' +
+        'Issue Type: RELIABILITY\n' +
+        'Severity: MAJOR\n' +
+        'File: lib/utils/heavy-logic.ts\n' +
+        'Function: anonymous\n' +
+        '\n' +
+        'ISSUE:\n' +
+        'Implicit any for function parameters\n' +
+        '\n' +
+        'Implicit any for function parameters: The `processIterationX` functions (e.g., `processIteration1`) accept an `items` parameter without a type annotation. In a TypeScript project with `noImplicitAny` enabled this will cause a compilation error.\n' +
+        '\n' +
+        'CURRENT FUNCTION CODE (lines 12-17):\n' +
+        '```typescript\n' +
+        'item => ({\n' +
+        '            ...item,\n' +
+        '            val1: Math.pow(item.value, 2),\n' +
+        '            status: "inactive",\n' +
+        '            computed: item.value * 1\n' +
+        '        })\n' +
+        '```\n' +
+        '\n' +
+        'NOTE: The issue is located at lines 13-13 within the function above.\n' +
+        '\n' +
+        'REQUIREMENTS:\n' +
+        '- Fix the reliability issue: Implicit any for function parameters\n' +
+        '- Preserve all existing behavior\n' +
+        '- Do not remove any functionality\n' +
+        '- Keep the same TypeScript types\n' +
+        '- Return the complete fixed function/class\n' +
+        '- NO explanations, ONLY code\n' +
+        '\n' +
+        'RETURN THE FIXED CODE NOW:',
+      name: undefined
+    }
+  ],
+  stream: false
+}
+MEMORY_USAGE {
+  rss: '250 MB',
+  heapUsed: '105 MB',
+  heapTotal: '109 MB',
+  external: '21 MB'
+}
+{
+  id: 'gen-1778525151-3Gt65WsbQLAzQfDIneXi',
+  object: 'chat.completion',
+  created: 1778525151,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 485,
+    completion_tokens: 226,
+    total_tokens: 711,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 64,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 176, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 32001 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 374,
+  outputTokens: 56,
+  totalTokens: 430,
+  responseLength: 208,
+  timestamp: '2026-05-11T18:46:23.137Z'
+}
+[AUTOFIX] LLM generated 208 chars of code
+[AUTOFIX] Applying patch
+[PATCH] Applying to lib/utils/heavy-logic.ts
+[AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] ✗ Failed: Patch application failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[AUTOFIX] Enhanced 25 suggestions with LLM-generated fixes
+🔧 PR Setup: owner=ShaikhWarsi, repo=AscendPrep, branch=prix/fix/pr-1-d7cbd08, base=main
+✅ Processing 25 fix(es) (0 fully verified, 0 partial)
+🔄 Fetching remote origin...
+🔀 GIT_OPERATION: Setting up branch: prix/fix/pr-1-d7cbd08
+error: pathspec 'prix/fix/pr-1-d7cbd08' did not match any file(s) known to git
+🔄 GIT_OPERATION: Branch doesn't exist, creating from PR head: d7cbd08
+🔄 GIT_OPERATION: Fetching PR head commit d7cbd08 from fork...
+From https://github.com/Rachit-Tiwari-7/AscendPrep-mm
+ * branch            d7cbd080071e9959b8c3446e05faa946a4d09100 -> FETCH_HEAD
+✅ GIT_OPERATION: Fetched PR head commit
+HEAD is now at d7cbd08 Introduce large-scale buggy code for stress testing
+✅ GIT_OPERATION: Checked out PR head commit: d7cbd08
+Switched to a new branch 'prix/fix/pr-1-d7cbd08'
+✅ GIT_OPERATION: Created new branch: prix/fix/pr-1-d7cbd08 from d7cbd08
+🔄 GIT_OPERATION: Configuring git user...
+✅ GIT_OPERATION: Git user configured
+📝 Applying fixes to files...
+✅ Applied 8 fix(es) to lib/utils/heavy-logic.ts
+✅ Applied 17 fix(es) to app/api/debug/route.ts
+📦 Staging changes...
+🔄 GIT_OPERATION: Committing changes for 2 file(s)...
+✅ GIT_OPERATION: Successfully committed fixes for 2 file(s)
+🚀 Pushing to origin/prix/fix/pr-1-d7cbd08...
+🔍 Remote branch check: exists
+🔄 GIT_OPERATION: Fetching remote branch before force push...
+From https://github.com/ShaikhWarsi/AscendPrep
+ * branch            prix/fix/pr-1-d7cbd08 -> FETCH_HEAD
+✅ GIT_OPERATION: Successfully fetched remote branch
+🔄 GIT_OPERATION: Force-pushing branch with lease check...
+To https://github.com/ShaikhWarsi/AscendPrep.git
+ ! [rejected]        prix/fix/pr-1-d7cbd08 -> prix/fix/pr-1-d7cbd08 (stale info)
+error: failed to push some refs to 'https://github.com/ShaikhWarsi/AscendPrep.git'
+⚠️ GIT_OPERATION: Push failed: Command failed: git push origin 'prix/fix/pr-1-d7cbd08' --force-with-lease
+To https://github.com/ShaikhWarsi/AscendPrep.git
+ ! [rejected]        prix/fix/pr-1-d7cbd08 -> prix/fix/pr-1-d7cbd08 (stale info)
+error: failed to push some refs to 'https://github.com/ShaikhWarsi/AscendPrep.git'
+. Trying force push...
+🔄 GIT_OPERATION: Last resort force push...
+To https://github.com/ShaikhWarsi/AscendPrep.git
+ + 91b6f28...ac9dfdf prix/fix/pr-1-d7cbd08 -> prix/fix/pr-1-d7cbd08 (forced update)
+✅ GIT_OPERATION: Successfully force-pushed branch (last resort)
+🔍 Checking for existing PR...
+✅ Existing open PR found: #9
+🔄 GITHUB_MUTATION: Updating PR #9 description...
+✅ GITHUB_MUTATION: Successfully updated PR #9 description
+[ISSUE COMMAND] Remedy PR creation result: {
+  success: true,
+  prNumber: 9,
+  prUrl: 'https://github.com/ShaikhWarsi/AscendPrep/pull/9',
+  branchName: 'prix/fix/pr-1-d7cbd08'
+}
+{"level":30,"time":1778525187500,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","msg":"Received pull_request.synchronize for PR #9"}
+[ANALYTICS] {"timestamp":"2026-05-11T18:46:27.501Z","event":"PR_REVIEW_STARTED","prNumber":9,"repo":"ShaikhWarsi/AscendPrep","action":"synchronize"}
 [WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'deleted',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:37.210Z'
+  event: 'pull_request',
+  action: 'synchronize',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T18:46:27.504Z'
 }
-{"level":30,"time":1778237497213,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"cj3DXC, cj3DXC","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.154","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc039-4aab758d10f2f25369bbf829","content-length":"26907","user-agent":"GitHub-Hookshot/8cdced8","accept":"*/*","content-type":"application/json","x-github-delivery":"e295af10-4acb-11f1-8f03-69654bcfa022","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=7930b726ffa7b7bd0752a2b9d3e7adc6adb4f16d","x-hub-signature-256":"sha256=f865fa739f113f4fe53d6e64b17b8a06ccf1762f74926300efad322d4f1e35ea","x-request-id":"cj3DXC, cj3DXC","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTU0IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU1N30.6dItoNwq3BNhPShvKD3FI0e41xEeXDWVrp4q0QsbA7E","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":64958},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":28,"msg":"POST / 200 - 28ms"}
-{"level":30,"time":1778237498281,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"o6Yp1x, o6Yp1x","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.93","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc031-277482726c31ae8d6d6e7ab5","content-length":"23141","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=86b9b8fed33744ef65633ea138c3036f9b7386b5","x-hub-signature-256":"sha256=17ab5d69502485217513805a6b256116c7bbb9b664e3c28de757681db8f24cfa","x-request-id":"o6Yp1x, o6Yp1x","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuOTMiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTQ5fQ.e46ry9po7PjVCq1ceGo55JolEyrmVejCZArbKFqHZsU","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":38515},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9002,"msg":"POST / 202 - 9003ms"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'deleted',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:38.394Z'
+[ANALYTICS] {"timestamp":"2026-05-11T18:46:28.667Z","event":"AUTO_FIX_COMPLETED","repo":"ShaikhWarsi/AscendPrep","tier":"base","quota":{"used":1,"limit":75,"remaining":74,"resetDate":"2026-06-01T00:00:00.000Z"}}
+[ISSUE COMMAND] Fix generation completed {
+  repo: 'ShaikhWarsi/AscendPrep',
+  quota: {
+    used: 1,
+    limit: 75,
+    remaining: 74,
+    resetDate: '2026-06-01T00:00:00.000Z'
+  }
 }
-{"level":30,"time":1778237498401,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"nhoSBJ, nhoSBJ","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.242","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc03a-5a04b90968873b3a21bcd5f5","content-length":"26866","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e332e8fc-4acb-11f1-9c6b-19786ba614f7","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=bfd2bef44e64d17eeb588413e7ef7153487086c0","x-hub-signature-256":"sha256=99d71e0f94e99ce6e76bab67ff358ec5e3f69a55938fb80a68b169c4f5bef8f5","x-request-id":"nhoSBJ, nhoSBJ","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjQyIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU1OH0.aELSuzSoZoXNrf_hZjHmFQjypMoUypS0QFSUfqnv-Uk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":38515},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":18,"msg":"POST / 200 - 18ms"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'deleted',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:39.361Z'
-}
-{"level":30,"time":1778237499366,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"ugahhe, ugahhe","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.108","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc03b-14ab127a34b9391238e99b98","content-length":"26751","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e3c8e122-4acb-11f1-8868-e065cb8deb89","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=31904ca639efd472590ab4af73a20811f74d2793","x-hub-signature-256":"sha256=144dd722ed8b8af7b321aac7444e6737aa4208eec6e68376e9fd36679bc6de81","x-request-id":"ugahhe, ugahhe","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTA4IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU1OX0.PmSS7MdSffBwkUnIeIaavyLIyG8Uwnvmx6YsV4OFH8o","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":64958},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":31,"msg":"POST / 200 - 31ms"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'deleted',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:40.517Z'
-}
-{"level":30,"time":1778237500518,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"DylXt8, DylXt8","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.158","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc03c-22a6fc1603a49b677f6d3634","content-length":"26882","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"e4642b5a-4acb-11f1-8885-d99942231f82","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=88ee07349b11f4dffeefa90c115cda8cb0033822","x-hub-signature-256":"sha256=99ed7d3b1da5cca9e74e3216cf0470291985c354ac545ac545aa5a7e9862309d","x-request-id":"DylXt8, DylXt8","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTU4IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU2MH0.OJ5i9uCKrvWAaJlWwIzQkGujRqSs-1fVY6asZ86PTgE","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":38515},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":10,"msg":"POST / 200 - 10ms"}
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-Failed to delete review comment: HttpError: Not Found
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'deleted',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:53.361Z'
-}
-{"level":30,"time":1778237513362,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"4MsoEB, 4MsoEB","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.110","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc049-04047f6c0383bf507f5df9f9","content-length":"26684","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ec1e2af8-4acb-11f1-859d-675407d2c4af","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=77e8aec1a0cd36418005e8d9b3223d7d42a7a8e0","x-hub-signature-256":"sha256=4fb940c1c8a70cdb0ebae48d47d73204b3e77a7569c23e89be7f968e0987c9bd","x-request-id":"4MsoEB, 4MsoEB","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTEwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3M30.7nIvGvfGEN8kV2pr_HqbdcZytbwKKGIqifsSmHtLBlY","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.14.160","remotePort":10536},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":12,"msg":"POST / 200 - 12ms"}
-Submitting review for PR #86, total comments: 5, review id: 4251670612
-{"level":30,"time":1778237516561,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","name":"event","id":"dd90b1e0-4acb-11f1-8759-27e9d567ca4b","msg":"PRIX Audit completed for PR #86"}
-[ANALYTICS] {"timestamp":"2026-05-08T10:51:56.562Z","event":"PR_REVIEW_COMPLETED","prNumber":86,"repo":"Rachit-Tiwari-7/TEST-PRIX"}
-[PR REVIEW COMMENT RECEIVED] {
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  prNumber: 86,
-  commentId: 3208164163,
-  commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX AI Review\n' +
-    '\n' +
-    '🔴 Critical issue | 🔴 Critical\n' +
-    '\n' +
-    '*Syntax error in this code*\n' +
-    '\n' +
-    '`calc.py`: this code contains invalid syntax that prevents execution.\n' +
-    '\n' +
-    '**Confidence:** High\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '### 💡 Why this matters\n' +
-    '\n' +
-    '- **Execution blocked:** Code cannot run\n' +
-    '- **Parse error:** Invalid syntax prevents compilation, making future changes harder\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '\n' +
-    '\n' +
-    '### 🤖 AI Assistant\n' +
-    '\n' +
-    '<details>\n' +
-    '<summary>🤖 Prompt for AI</summary>\n' +
-    '\n' +
-    '```txt\n' +
-    'In `calc.py`, fix the syntax error in this code.\n' +
-    '\n' +
-    'Requirements:\n' +
-    '- Correct invalid tokens or incomplete statements\n' +
-    '- Verify all brackets, quotes, and semicolons are balanced\n' +
-    '- Ensure the code can parse and execute\n' +
-    '- Preserve the intended logic\n' +
-    '```\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '<details>\n' +
-    '<summary>⚙️ Validation</summary>\n' +
-    '\n' +
-    '- **AST:** Passed\n' +
-    '- **Auto-fix:** Not available\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '💡 Fixed or reviewed by **PRIX AI**  \n' +
-    '🚀 https://prixai.xyz\n' +
-    '\n' +
-    '<!-- This is an auto-generated comment by PRIX AI -->',
-  timestamp: '2026-05-08T10:51:56.917Z'
-}
-[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
+[ISSUE COMMAND] Cleaned up temp directory: /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778525013708
+[ISSUE COMMENT EVENT RECEIVED] {
   action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:56.918Z'
-}
-{"level":30,"time":1778237516930,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"LozJBB, LozJBB","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.151","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-2f704467643e0f9202ca9fbe","content-length":"26875","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ee373cd0-4acb-11f1-9c76-011ecd66d324","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=07b6448a7ce34bfa0e3af3ff8ec7657a56c6309b","x-hub-signature-256":"sha256=17acbf7c55c3865086d54527de041b0fba383a791fa2a5ceee9a639c3fa601b6","x-request-id":"LozJBB, LozJBB","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTUxIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3Nn0.LREIiIWVw6k8vCxawP5gQ3PzlfIv6DOVsrbOmfnRQg8","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.14.160","remotePort":16441},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":53,"msg":"POST / 200 - 53ms"}
-[PR REVIEW COMMENT RECEIVED] {
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  prNumber: 86,
-  commentId: 3208164158,
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
   commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX AI Review\n' +
+  body: '## 🤖 PRIX Auto-PR Update\n' +
     '\n' +
-    '🔴 Critical issue | 🔴 Critical\n' +
+    '✅ **Existing PR updated**\n' +
     '\n' +
-    '*Undefined `ded` referenced in this code*\n' +
-    '\n' +
-    '`calc.py`: this code accesses this value without validation. This throws a runtime error.\n' +
-    '\n' +
-    '**Confidence:** High\n' +
+    'PR #9 has been updated with the latest fixes: https://github.com/ShaikhWarsi/AscendPrep/pull/9\n' +
     '\n' +
     '---\n' +
-    '\n' +
-    '### 💡 Why this matters\n' +
-    '\n' +
-    '- **Runtime error:** This will likely trigger error at runtime or crash the UI\n' +
-    '- **Execution failure:** Code will not run as intended\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '\n' +
-    '\n' +
-    '### 🤖 AI Assistant\n' +
-    '\n' +
-    '<details>\n' +
-    '<summary>🤖 Prompt for AI</summary>\n' +
-    '\n' +
-    '```txt\n' +
-    'In `calc.py`, remove or correctly define the undefined `ded` reference.\n' +
-    '\n' +
-    'Requirements:\n' +
-    '- Ensure the file executes without runtime errors\n' +
-    '- Remove disconnected statements\n' +
-    '- Preserve existing arithmetic behavior\n' +
-    '- Keep main execution flow intact\n' +
-    '```\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '<details>\n' +
-    '<summary>⚙️ Validation</summary>\n' +
-    '\n' +
-    '- **AST:** Passed\n' +
-    '- **Auto-fix:** Not available\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '💡 Fixed or reviewed by **PRIX AI**  \n' +
-    '🚀 https://prixai.xyz\n' +
-    '\n' +
-    '<!-- This is an auto-generated comment by PRIX AI -->',
-  timestamp: '2026-05-08T10:51:56.964Z'
+    '*Auto-generated by PRIX AI*',
+  isPR: true,
+  timestamp: '2026-05-11T18:46:28.734Z'
 }
-[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
 [WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
+  event: 'issue_comment',
   action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:56.967Z'
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T18:46:28.734Z'
 }
-{"level":30,"time":1778237516968,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"ePRhlD, ePRhlD","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.58","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-4362e2e65444f4e92d4e6d10","content-length":"26918","user-agent":"GitHub-Hookshot/8cdced8","accept":"*/*","content-type":"application/json","x-github-delivery":"ee2f74a0-4acb-11f1-983d-e9f39f9c841b","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=d2a478c3876acb9e8b86d9a5317d6aedb2f81d34","x-hub-signature-256":"sha256=1af61fa1d5d73f25292a63c4873738373ea5515b427d7cbe16a71fd01f7779c9","x-request-id":"ePRhlD, ePRhlD","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNTgiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTc2fQ.4gDEGy6GNYaomZ93NVjwKG5zFqtH9_oS893Nqb-N1-M","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.229","remotePort":38103},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":36,"msg":"POST / 200 - 36ms"}
-[PR REVIEW COMMENT RECEIVED] {
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  prNumber: 86,
-  commentId: 3208164172,
+{"level":30,"time":1778525188736,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"LXaG2b, LXaG2b","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.72","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022404-7aec00740f603fe21b287066","content-length":"12522","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"b816c1c0-4d69-11f1-8d0d-9f60f403aae5","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=dcc356e332a67845c15b75aaa950d388c5a3e9d3","x-hub-signature-256":"sha256=d72c84ab6ace7d1372ef2c97ec753992d5865663d2527a0f2fff9c6de505fdf3","x-request-id":"LXaG2b, LXaG2b","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNzIiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI1MjQ4fQ.SPblveh_YOHizhaGEA1-3SZpnuXrJm-tGGocUIZoos0","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr"},"remoteAddress":"::ffff:10.16.14.160","remotePort":2978},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":17,"msg":"POST / 200 - 17ms"}
+[ISSUE COMMENT EVENT RECEIVED] {
+  action: 'edited',
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
   commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX AI Review\n' +
+  body: '✅ **Automated fixes generated and PR created!**\n' +
     '\n' +
-    '🔴 Critical issue | 🔴 Critical\n' +
+    '- **PR:** #9\n' +
+    '- **Branch:** `prix/fix/pr-1-d7cbd08`\n' +
+    '- **URL:** https://github.com/ShaikhWarsi/AscendPrep/pull/9\n' +
     '\n' +
-    '*B in `e.js`*\n' +
-    '\n' +
-    'ug - Mutable object modification: The updateSettings function modifies the original user object, which could lead to ...\n' +
-    '\n' +
-    '**Confidence:** High\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '\n' +
-    '\n' +
-    '### 🤖 AI Assistant\n' +
-    '\n' +
-    '<details>\n' +
-    '<summary>🤖 Prompt for AI</summary>\n' +
-    '\n' +
-    '```txt\n' +
-    'In `e.js`, fix the B in `updateSettings`: ug - Mutable object modification: The `updateSettings` function modifies the original `user` object, which could lead to unintended side effects..\n' +
-    '\n' +
-    'Requirements:\n' +
-    '- Address the specific issue described above\n' +
-    '- Preserve existing functionality\n' +
-    '- Ensure no regressions\n' +
-    '```\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '<details>\n' +
-    '<summary>⚙️ Validation</summary>\n' +
-    '\n' +
-    '- **AST:** Passed\n' +
-    '- **Auto-fix:** Not available\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '💡 Fixed or reviewed by **PRIX AI**  \n' +
-    '🚀 https://prixai.xyz\n' +
-    '\n' +
-    '<!-- This is an auto-generated comment by PRIX AI -->',
-  timestamp: '2026-05-08T10:51:57.017Z'
+    '*25 issues fixed from review comments*',
+  isPR: true,
+  timestamp: '2026-05-11T18:46:29.022Z'
 }
-[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[ISSUE COMMENT] Ignoring non-created action { action: 'edited' }
 [WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:57.020Z'
+  event: 'issue_comment',
+  action: 'edited',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T18:46:29.023Z'
 }
-{"level":30,"time":1778237517022,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"itRJGC, itRJGC","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.110","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-4fd8013b5448169654d113e6","content-length":"26643","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ee3c6cf0-4acb-11f1-8e40-c2ed4d983d86","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=9136c63c640c6ef8bb2223813a5429eaf6ca250e","x-hub-signature-256":"sha256=2c38de59ae66ac1e94e0ab578861b2494f3f93e704c347f19db56c8f8141941a","x-request-id":"itRJGC, itRJGC","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTEwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3Nn0.ez4DiT4mbzvw0Qt1ILNDTS6n96Vdbl2q_V9fqx0xZ5w","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.42.153","remotePort":48962},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":51,"msg":"POST / 200 - 51ms"}
-[PR REVIEW COMMENT RECEIVED] {
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  prNumber: 86,
-  commentId: 3208164174,
-  commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX AI Review\n' +
-    '\n' +
-    '⚠️ Suggestion | 🟢 Info\n' +
-    '\n' +
-    "*Yntax - Missing parentheses when calling 'ded'*\n" +
-    '\n' +
-    "yntax - Missing parentheses when calling 'ded'\n" +
-    '\n' +
-    '**Confidence:** Low\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '\n' +
-    '\n' +
-    '### 🤖 AI Assistant\n' +
-    '\n' +
-    '<details>\n' +
-    '<summary>🤖 Prompt for AI</summary>\n' +
-    '\n' +
-    '```txt\n' +
-    "In `calc.py`, fix the S in this code: yntax - Missing parentheses when calling 'ded'..\n" +
-    '\n' +
-    'Requirements:\n' +
-    '- Address the specific issue described above\n' +
-    '- Preserve existing functionality\n' +
-    '- Ensure no regressions\n' +
-    '```\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '<details>\n' +
-    '<summary>⚙️ Validation</summary>\n' +
-    '\n' +
-    '- **AST:** Passed\n' +
-    '- **Auto-fix:** Not available\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '💡 Fixed or reviewed by **PRIX AI**  \n' +
-    '🚀 https://prixai.xyz\n' +
-    '\n' +
-    '<!-- This is an auto-generated comment by PRIX AI -->',
-  timestamp: '2026-05-08T10:51:57.063Z'
+{"level":30,"time":1778525189023,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"ac7BbA, ac7BbA","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.28","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022405-59d246c12efcd839570c0314","content-length":"12625","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"b843c530-4d69-11f1-82dd-c3aeee6a2bbe","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=be080e9fc63776cdb6537d4bdace05c1b7b82241","x-hub-signature-256":"sha256=76282178910803d454842bf6e2e47f7f4096ae3ceca244b0ab9440f17b754b2d","x-request-id":"ac7BbA, ac7BbA","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjgiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI1MjQ5fQ.NTFXnNUxBLJpVeS_Ce_oVjPCOF5XPAge8BzYbc1N1AY","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr"},"remoteAddress":"::ffff:10.16.29.107","remotePort":16727},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":13,"msg":"POST / 200 - 13ms"}
+{"level":30,"time":1778525189069,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","msg":"Eligibility verified for ShaikhWarsi/AscendPrep (Plan: pro)"}
+Cloning ShaikhWarsi/AscendPrep (shallow)...
+Initialized AI client with model: openai/gpt-oss-120b:free
+Initialized AI client with model: openai/gpt-oss-120b:free
+{"level":30,"time":1778525189728,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","name":"event","id":"b7390bf0-4d69-11f1-9ed6-7f3ba2a3a7ef","msg":"PRIX Audit starting for PR #9"}
+{"level":30,"time":1778525189785,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","name":"event","id":"b7390bf0-4d69-11f1-9ed6-7f3ba2a3a7ef","msg":"Skipped: PR #9 appears to be bot-generated, skipping to prevent recursive audit"}
+{"level":30,"time":1778525189785,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","name":"event","id":"b7390bf0-4d69-11f1-9ed6-7f3ba2a3a7ef","msg":"PRIX Audit completed for PR #9"}
+[ANALYTICS] {"timestamp":"2026-05-11T18:46:29.786Z","event":"PR_REVIEW_COMPLETED","prNumber":9,"repo":"ShaikhWarsi/AscendPrep"}
+{"level":30,"time":1778525190704,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","msg":"Successfully logged audit completion for ShaikhWarsi/AscendPrep PR #9"}
+{"level":30,"time":1778525190714,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"probot","msg":"Successfully processed audit for PR #9"}
+{"level":30,"time":1778525190714,"pid":26,"hostname":"r-rachit-tw-prininit-yjy9undf-04736-f5qgr","name":"probot","name":"server","name":"http","req":{"id":"XcylTP, XcylTP","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.127","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022403-29f89015338ce8e33f78638e","content-length":"26782","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"b7390bf0-4d69-11f1-9ed6-7f3ba2a3a7ef","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=54e6613262f6a995c9b1931ac55b9b4f537f76d1","x-hub-signature-256":"sha256=cde0e60027a15be063aeb46ec6174299e5df5c2d5b86fd3f5a0638e14ed2699e","x-request-id":"XcylTP, XcylTP","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTI3IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTI0N30.MvNya41UsuH8rOZUlSxI1h2ej3vnK9ICKweUXeS4Aqw","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/f5qgr"},"remoteAddress":"::ffff:10.16.14.160","remotePort":64570},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":3231,"msg":"POST / 200 - 3231ms"}
+MEMORY_USAGE {
+  rss: '299 MB',
+  heapUsed: '107 MB',
+  heapTotal: '157 MB',
+  external: '53 MB'
 }
-[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:57.066Z'
+MEMORY_USAGE {
+  rss: '252 MB',
+  heapUsed: '106 MB',
+  heapTotal: '110 MB',
+  external: '53 MB'
 }
-{"level":30,"time":1778237517069,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"-va_g0, -va_g0","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.46","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04c-78ec784c2d092b8546d3c5b5","content-length":"26661","user-agent":"GitHub-Hookshot/ff93580","accept":"*/*","content-type":"application/json","x-github-delivery":"ee426060-4acb-11f1-9b47-61daeecc0a32","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=04395f099cda2d183feea64ab62e32b9250c73aa","x-hub-signature-256":"sha256=4656a506d3e31f6019d67b9b9b345aae999dbb1b532e8baa4658d25daef30327","x-request-id":"-va_g0, -va_g0","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDYiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4MjM3NTc2fQ.SpLagA_4X7fvTWrzLA3z5fsCZZ5v5-P6reDr1AV6YqE","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":43328},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":39,"msg":"POST / 200 - 39ms"}
-[PR REVIEW COMMENT RECEIVED] {
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  prNumber: 86,
-  commentId: 3208164179,
-  commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX AI Review\n' +
-    '\n' +
-    '⚠️ Suggestion | 🟢 Info\n' +
-    '\n' +
-    '*B in `calc.py`*\n' +
-    '\n' +
-    'ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters\n' +
-    '\n' +
-    '**Confidence:** Low\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '\n' +
-    '\n' +
-    '### 🤖 AI Assistant\n' +
-    '\n' +
-    '<details>\n' +
-    '<summary>🤖 Prompt for AI</summary>\n' +
-    '\n' +
-    '```txt\n' +
-    'In `calc.py`, fix the B in this code: ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters..\n' +
-    '\n' +
-    'Requirements:\n' +
-    '- Address the specific issue described above\n' +
-    '- Preserve existing functionality\n' +
-    '- Ensure no regressions\n' +
-    '```\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '<details>\n' +
-    '<summary>⚙️ Validation</summary>\n' +
-    '\n' +
-    '- **AST:** Passed\n' +
-    '- **Auto-fix:** Not available\n' +
-    '\n' +
-    '</details>\n' +
-    '\n' +
-    '---\n' +
-    '\n' +
-    '💡 Fixed or reviewed by **PRIX AI**  \n' +
-    '🚀 https://prixai.xyz\n' +
-    '\n' +
-    '<!-- This is an auto-generated comment by PRIX AI -->',
-  timestamp: '2026-05-08T10:51:57.171Z'
-}
-[PR REVIEW COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
-[WEBHOOK RECEIVED] {
-  event: 'pull_request_review_comment',
-  action: 'created',
-  repo: 'Rachit-Tiwari-7/TEST-PRIX',
-  timestamp: '2026-05-08T10:51:57.173Z'
-}
-{"level":30,"time":1778237517175,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"server","name":"http","req":{"id":"N6bI2D, N6bI2D","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.115","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-69fdc04d-3135b87c58bda33177d6702f","content-length":"26763","user-agent":"GitHub-Hookshot/8cdced8","accept":"*/*","content-type":"application/json","x-github-delivery":"ee46cd30-4acb-11f1-8df6-b5c86717c532","x-github-event":"pull_request_review_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=1b62a3df8c07c7c192edc373cdb8d8f5538a9ab7","x-hub-signature-256":"sha256=1d61209edadc19122a671b9e252948900cdfa6ca75662b4134edcacd0ab97b55","x-request-id":"N6bI2D, N6bI2D","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTE1IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODIzNzU3N30.Hug8LQKWGsMrHfLzd-Y5AvZp31wplN74xvzCYJnTqDw","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/q5xrc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":30427},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":40,"msg":"POST / 200 - 40ms"}
-{"level":30,"time":1778237518765,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Successfully logged audit completion for Rachit-Tiwari-7/TEST-PRIX PR #86"}
-{"level":30,"time":1778237518796,"pid":27,"hostname":"r-rachit-tw-prininit-4x862iz9-b10dd-q5xrc","name":"probot","name":"probot","msg":"Successfully processed audit for PR #86"}
-
-
-prix-ai-automation Bot
-left a comment
-🤖 PRIX AI Review
-Reviewing 2 files...
-
-⚠️ Issues detected: 5
-5 issues need attention
-🛠 Fix all issues instantly
-calc.py
-e.js
-📂 Files affected
-calc.py
-e.js
-💡 Use !prix fix to automatically generate fixes for the issues above.
-
-🤖 Master AI Prompt
-Review and fix all issues identified in this PR.
-
-Requirements:
-- Preserve existing functionality
-- Maintain project coding style
-- Avoid modifying unrelated logic
-- Handle edge cases safely
-- Ensure tests continue passing
-
-Files requiring attention:
-- calc.py
-- e.js
-
-Issues:
-1. [Critical] Undefined `ded` referenced in this code (calc.py)
-2. [Critical] Syntax error in this code (calc.py)
-3. [💡 related to nearby change (original lines 14–15)
-
-critical] Yntax - Missing parentheses when calling 'ded' (calc.py)
-4. [💡 related to nearby change (original lines 11–15)
-
-major] B in `calc.py` (calc.py)
-5. [Critical] B in `e.js` (e.js)
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz
-
-calc.py
-Comment on lines 7 to +14
-    if b == 0:
-        raise ValueError("Cannot divide by zero.")
-    return a / b
-
-ded()
-if __name__ == "__main__":
-    print(f"Addition: {add(10, 5)}")
-    print(f"Division: {divide(10, 5)}") No newline at end of file
-    print(f"Division: {divide(10, 5)}")
-    ded
-@prix-ai-automation
-prix-ai-automation Bot
-1 hour ago
-🤖 PRIX AI Review
-🔴 Critical issue | 🔴 Critical
-
-Undefined ded referenced in this code
-
-calc.py: this code accesses this value without validation. This throws a runtime error.
-
-Confidence: High
-
-💡 Why this matters
-Runtime error: This will likely trigger error at runtime or crash the UI
-Execution failure: Code will not run as intended
-🤖 AI Assistant
-🤖 Prompt for AI
-In `calc.py`, remove or correctly define the undefined `ded` reference.
-
-Requirements:
-- Ensure the file executes without runtime errors
-- Remove disconnected statements
-- Preserve existing arithmetic behavior
-- Keep main execution flow intact
-⚙️ Validation
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz
-
-@ShaikhWarsi	Reply...
-calc.py
-Comment on lines 7 to +14
-    if b == 0:
-        raise ValueError("Cannot divide by zero.")
-    return a / b
-
-ded()
-if __name__ == "__main__":
-    print(f"Addition: {add(10, 5)}")
-    print(f"Division: {divide(10, 5)}") No newline at end of file
-    print(f"Division: {divide(10, 5)}")
-    ded
-@prix-ai-automation
-prix-ai-automation Bot
-1 hour ago
-🤖 PRIX AI Review
-🔴 Critical issue | 🔴 Critical
-
-Syntax error in this code
-
-calc.py: this code contains invalid syntax that prevents execution.
-
-Confidence: High
-
-💡 Why this matters
-Execution blocked: Code cannot run
-Parse error: Invalid syntax prevents compilation, making future changes harder
-🤖 AI Assistant
-🤖 Prompt for AI
-In `calc.py`, fix the syntax error in this code.
-
-Requirements:
-- Correct invalid tokens or incomplete statements
-- Verify all brackets, quotes, and semicolons are balanced
-- Ensure the code can parse and execute
-- Preserve the intended logic
-⚙️ Validation
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz
-
-@ShaikhWarsi	Reply...
-e.js
-Comment on lines +1 to +5
-function updateSettings(user, newTheme) {
-    const updatedUser = user;
-    updatedUser.settings.theme = newTheme;
-    return updatedUser;
-}
-@prix-ai-automation
-prix-ai-automation Bot
-1 hour ago
-🤖 PRIX AI Review
-🔴 Critical issue | 🔴 Critical
-
-B in e.js
-
-ug - Mutable object modification: The updateSettings function modifies the original user object, which could lead to ...
-
-Confidence: High
-
-🤖 AI Assistant
-🤖 Prompt for AI
-In `e.js`, fix the B in `updateSettings`: ug - Mutable object modification: The `updateSettings` function modifies the original `user` object, which could lead to unintended side effects..
-
-Requirements:
-- Address the specific issue described above
-- Preserve existing functionality
-- Ensure no regressions
-⚙️ Validation
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz
-
-@ShaikhWarsi	Reply...
-calc.py
-Comment on lines 7 to +14
-    if b == 0:
-        raise ValueError("Cannot divide by zero.")
-    return a / b
-
-ded()
-if __name__ == "__main__":
-    print(f"Addition: {add(10, 5)}")
-    print(f"Division: {divide(10, 5)}") No newline at end of file
-    print(f"Division: {divide(10, 5)}")
-    ded
-@prix-ai-automation
-prix-ai-automation Bot
-1 hour ago
-🤖 PRIX AI Review
-⚠️ Suggestion | 🟢 Info
-
-Yntax - Missing parentheses when calling 'ded'
-
-yntax - Missing parentheses when calling 'ded'
-
-Confidence: Low
-
-🤖 AI Assistant
-🤖 Prompt for AI
-In `calc.py`, fix the S in this code: yntax - Missing parentheses when calling 'ded'..
-
-Requirements:
-- Address the specific issue described above
-- Preserve existing functionality
-- Ensure no regressions
-⚙️ Validation
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz
-
-@ShaikhWarsi	Reply...
-calc.py
-Comment on lines 7 to +14
-    if b == 0:
-        raise ValueError("Cannot divide by zero.")
-    return a / b
-
-ded()
-if __name__ == "__main__":
-    print(f"Addition: {add(10, 5)}")
-    print(f"Division: {divide(10, 5)}") No newline at end of file
-    print(f"Division: {divide(10, 5)}")
-    ded
-@prix-ai-automation
-prix-ai-automation Bot
-1 hour ago
-🤖 PRIX AI Review
-⚠️ Suggestion | 🟢 Info
-
-B in calc.py
-
-ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters
-
-Confidence: Low
-
-🤖 AI Assistant
-🤖 Prompt for AI
-In `calc.py`, fix the B in this code: ug - The code is missing a newline at the end of the file, which can cause issues with some compilers and linters..
-
-Requirements:
-- Address the specific issue described above
-- Preserve existing functionality
-- Ensure no regressions
-⚙️ Validation
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz
-

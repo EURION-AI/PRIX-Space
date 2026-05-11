@@ -1816,7 +1816,8 @@ ${hunks.oldHunk}
                 {
                   apiCheckout: new ApiCheckout(context),
                   enabledCategories: autofixableCategories,
-                  maxSeverity: 'major'
+                  maxSeverity: 'major',
+                  dryRun: true
                 },
                 heavyBot,
                 context // Use the context object directly
@@ -1847,17 +1848,17 @@ ${hunks.oldHunk}
                   newLines,
                   review.startLine,
                   review.endLine
-                )
+                ) || newLines.slice(review.startLine - 1, review.endLine).join('\n')
 
-                if (changedContent) {
+                if (changedContent || newCode) {
                   info(
                     `[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`
                   )
-                  ;(review as any).remedy = changedContent
-                  ;(review as any).validationConfidence = 'partial' // Will be validated during PR creation
+                  ;(review as any).remedy = changedContent || 'Full function replacement'
+                  ;(review as any).validationConfidence = 'partial' 
                   ;(review as any).autoPREligible = true
 
-                  // Collect for verified suggestions (file will be modified during PR creation)
+                  // Collect for verified suggestions
                   const hasCollision = verifiedSuggestions.some(
                     s =>
                       s.filename === filename &&
@@ -1874,13 +1875,12 @@ ${hunks.oldHunk}
                       endLine: review.endLine,
                       suggestion: changedContent,
                       astValid: true,
-                      // Store the full patched content for PR creation
                       fullPatchedContent: newCode
                     })
                   }
                 } else {
                   warning(
-                    `[AUTOFIX] Could not extract changed content from patch for ${filename}`
+                    `[AUTOFIX] Could not extract changed content or new code from patch for ${filename}`
                   )
                   ;(review as any).remedyUnverified = true
                 }
