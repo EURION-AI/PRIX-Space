@@ -1,12 +1,13 @@
 /**
  * Context Extractor for AI Autofix
- * 
+ *
  * Extracts localized code context around issues WITHOUT sending entire files.
  * Goal: 200-800 token context instead of 59k tokens.
  */
 
 import * as fs from 'fs'
 import * as path from 'path'
+import {Project, SyntaxKind, Node} from 'ts-morph'
 
 export interface IssueLocation {
   filename: string
@@ -72,7 +73,9 @@ export function extractIssueContext(
     const containingFunction = findContainingFunction(
       lines,
       location.startLine,
-      language
+      language,
+      absPath,
+      content
     )
 
     // 4. Extract imports (critical for type resolution)
@@ -103,19 +106,287 @@ export function extractIssueContext(
 
 /**
  * Find the containing function for a given line
- * Enables function-level replacement instead of line-range patching
+ * Uses ts-morph AST for reliable function detection (supports const/let/var/async/generics/exports)
+ * Falls back to improved regex for Python and other languages
  */
 function findContainingFunction(
   lines: string[],
   targetLine: number,
+  language: string,
+  absPath?: string,
+  fileContent?: string
+): { name: string; startLine: number; endLine: number; code: string } | undefined {
+
+  // Use ts-morph for TypeScript/JavaScript files (most reliable)
+  if ((language === 'typescript' || language === 'javascript') && fileContent && absPath) {
+    const result = findFunctionWithTsMorph(fileContent, targetLine, absPath, language)
+    if (result) return result
+  }
+
+  // Fallback: regex-based detection for Python and other languages, or when ts-morph fails
+  return findFunctionWithRegex(lines, targetLine, language)
+}
+
+/**
+ * Find containing function using ts-morph AST
+ * Handles: function declarations, arrow functions (const/let/var), exports, async, generics
+ */
+function findFunctionWithTsMorph(
+  content: string,
+  targetLine: number,
+  filePath: string,
   language: string
 ): { name: string; startLine: number; endLine: number; code: string } | undefined {
-  
-  const functionPatterns: Record<string, RegExp> = {
-    typescript: /^(?:export\s+)?(?:async\s+)?(?:function|const|let|var)\s+(\w+)|^(?:export\s+)?(?:async\s+)?(\w+)\s*\([^)]*\)\s*[:\{]|^\s*(\w+)\s*[=:]\s*(?:async\s*)?\([^)]*\)\s*=>/,
-    javascript: /^(?:export\s+)?(?:async\s+)?(?:function|const|let|var)\s+(\w+)|^(?:export\s+)?(?:async\s+)?(\w+)\s*\([^)]*\)\s*[:\{]|^\s*(\w+)\s*[=:]\s*(?:async\s*)?\([^)]*\)\s*=>/,
-    python: /^(?:async\s+)?def\s+(\w+)|^\s*(\w+)\s*=\s*(?:lambda|(?:async\s*)?def)/
+  try {
+    const project = new Project({
+      useInMemoryFileSystem: true,
+      compilerOptions: {
+        target: 99 // ESNext
+      }
+    })
+
+    const sourceFile = project.createSourceFile(filePath, content, { overwrite: true })
+
+    // Get all function-like declarations
+    const functions: Array<{
+      name: string
+      start: number
+      end: number
+      kind: string
+    }> = []
+
+    // Collect function declarations (function foo() {})
+    for (const func of sourceFile.getFunctions()) {
+      functions.push({
+        name: func.getName() || 'anonymous',
+        start: func.getStartLineNumber(),
+        end: func.getEndLineNumber(),
+        kind: 'function'
+      })
+    }
+
+    // Collect arrow functions assigned to variables (const foo = () => {})
+    // This is the KEY fix - ts-morph handles const/let/var/export/async/generics natively
+    for (const varDecl of sourceFile.getVariableDeclarations()) {
+      const initializer = varDecl.getInitializer()
+      if (!initializer) continue
+
+      const initializerKind = initializer.getKind()
+
+      // Arrow function: const foo = () => {} or const foo = async () => {}
+      if (initializerKind === SyntaxKind.ArrowFunction) {
+        const name = varDecl.getNameNode()?.getText() || 'anonymous'
+        // Get the parent VariableStatement for the full range including 'const/let/var'
+        const varStmt = varDecl.getParent()
+        const fullStart = varStmt ? varStmt.getStartLineNumber() : initializer.getStartLineNumber()
+        functions.push({
+          name,
+          start: fullStart,
+          end: initializer.getEndLineNumber(),
+          kind: 'arrow'
+        })
+      }
+
+      // Function expression: const foo = function() {}
+      if (initializerKind === SyntaxKind.FunctionExpression) {
+        const name = varDecl.getNameNode()?.getText() ||
+                     (initializer as any).getName?.() || 'anonymous'
+        const varStmt = varDecl.getParent()
+        const fullStart = varStmt ? varStmt.getStartLineNumber() : initializer.getStartLineNumber()
+        functions.push({
+          name,
+          start: fullStart,
+          end: initializer.getEndLineNumber(),
+          kind: 'function-expression'
+        })
+      }
+
+      // Method declarations in classes: foo() {}
+      if (initializerKind === SyntaxKind.FunctionExpression || initializerKind === SyntaxKind.ArrowFunction) {
+        // Already handled above
+      }
+    }
+
+    // Collect methods in classes
+    for (const cls of sourceFile.getClasses()) {
+      for (const method of cls.getMethods()) {
+        functions.push({
+          name: method.getName() || 'anonymous',
+          start: method.getStartLineNumber(),
+          end: method.getEndLineNumber(),
+          kind: 'method'
+        })
+      }
+    }
+
+    // Collect exported function declarations
+    for (const exportDecl of sourceFile.getExportedDeclarations()) {
+      for (const decl of exportDecl.getDeclarations()) {
+        const declKind = decl.getKind()
+
+        // Named function export
+        if (declKind === SyntaxKind.FunctionDeclaration) {
+          const name = decl.getName() || 'anonymous'
+          functions.push({
+            name,
+            start: decl.getStartLineNumber(),
+            end: decl.getEndLineNumber(),
+            kind: 'export-function'
+          })
+        }
+
+        // Variable export with arrow/function expression
+        if (declKind === SyntaxKind.VariableDeclaration) {
+          const init = (decl as any).getInitializer?.()
+          if (init) {
+            const initKind = init.getKind()
+            if (initKind === SyntaxKind.ArrowFunction || initKind === SyntaxKind.FunctionExpression) {
+              const varDecl = decl.getParent()
+              const fullStart = varDecl ? varDecl.getStartLineNumber() : decl.getStartLineNumber()
+              functions.push({
+                name: decl.getName() || 'anonymous',
+                start: fullStart,
+                end: init.getEndLineNumber(),
+                kind: 'export-arrow'
+              })
+            }
+          }
+        }
+      }
+    }
+
+    // Sort by start line
+    functions.sort((a, b) => a.start - b.start)
+
+    // Binary search: find the function that contains the target line
+    // We want the innermost function (the one with the latest start that still starts before target)
+    let bestMatch: typeof functions[0] | undefined
+
+    for (const fn of functions) {
+      // targetLine is 1-indexed from the caller
+      if (fn.start <= targetLine && fn.end >= targetLine) {
+        // This function contains the target line
+        if (!bestMatch || fn.start > bestMatch.start) {
+          // Pick the innermost (latest starting) function
+          bestMatch = fn
+        }
+      }
+    }
+
+    if (bestMatch) {
+      const fnCode = lines.slice(bestMatch.start - 1, bestMatch.end).join('\n')
+      return {
+        name: bestMatch.name,
+        startLine: bestMatch.start,
+        endLine: bestMatch.end,
+        code: fnCode
+      }
+    }
+
+    return undefined
+  } catch (e: any) {
+    console.warn(`[CONTEXT] ts-morph function detection failed: ${e.message}`)
+    return undefined
   }
+}
+
+/**
+ * Fallback regex-based function detection
+ * Handles: function declarations, arrow functions, exports (with leading whitespace)
+ */
+function findFunctionWithRegex(
+  lines: string[],
+  targetLine: number,
+  language: string
+): { name: string; startLine: number; endLine: number; code: string } | undefined {
+
+  // Improved regex patterns that support indented functions, const/let/var, exports, async, generics
+  // Key fixes from original:
+  // 1. Added ^\\s* to handle indented functions
+  // 2. Generic arrow: \\w+\\s*<[^>]*>\\s*\\([^)]*\\)\\s*=>
+  // 3. More robust nested paren handling
+  const functionPatterns: Record<string, RegExp> = {
+    typescript: /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*[:=<]\s*(?:async\s*)?(?:\([^)]*\)|\s*<\s*[^>]*\s*>\s*\([^)]*\))\s*=>|(?:const|let|var)\s+(\w+)\s*[:=]\s*(?:async\s*)?\([^)]*\)\s*\{)/,
+    javascript: /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*[:=<]\s*(?:async\s*)?(?:\([^)]*\)|\s*<\s*[^>]*\s*>\s*\([^)]*\))\s*=>|(?:const|let|var)\s+(\w+)\s*[:=]\s*(?:async\s*)?\([^)]*\)\s*\{)/,
+    // Python: def and async def
+    python: /^\s*(?:async\s+)?def\s+(\w+)|^\s*(\w+)\s*=\s*(?:lambda|(?:async\s*)?def)/
+  }
+
+  const pattern = functionPatterns[language]
+  if (!pattern) return undefined
+
+  // Find function start (search backwards from target line)
+  let functionStart = -1
+  let functionName = ''
+
+  for (let i = targetLine - 1; i >= 0; i--) {
+    const line = lines[i]
+    const match = line.match(pattern)
+
+    if (match) {
+      functionStart = i
+      functionName = match[1] || match[2] || match[3] || 'anonymous'
+
+      // For brace-based languages, find the function end
+      if (language === 'typescript' || language === 'javascript') {
+        let braceCount = 0
+        let foundFirstBrace = false
+
+        for (let j = i; j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES; j++) {
+          const checkLine = lines[j]
+
+          // Count braces (count ALL braces in the line, including first line)
+          for (const char of checkLine) {
+            if (char === '{') {
+              braceCount++
+              foundFirstBrace = true
+            } else if (char === '}') {
+              braceCount--
+            }
+          }
+
+          // Function ends when braces balance back to 0 after we've seen opening brace
+          if (foundFirstBrace && braceCount === 0 && j > i) {
+            const functionCode = lines.slice(i, j + 1).join('\n')
+            return {
+              name: functionName,
+              startLine: i + 1, // 1-indexed
+              endLine: j + 1,
+              code: functionCode
+            }
+          }
+        }
+      }
+
+      // For Python or if brace detection failed, use indentation
+      if (language === 'python') {
+        const baseIndent = line.match(/^(\s*)/)?.[1]?.length || 0
+        for (let j = i + 1; j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES; j++) {
+          const checkLine = lines[j]
+          const lineIndent = checkLine.match(/^(\s*)/)?.[1]?.length || 0
+
+          // Empty lines or comments don't count
+          if (checkLine.trim() === '' || checkLine.trim().startsWith('#')) continue
+
+          // Function ends when we hit same or lower indentation
+          if (lineIndent <= baseIndent && checkLine.trim()) {
+            const functionCode = lines.slice(i, j).join('\n')
+            return {
+              name: functionName,
+              startLine: i + 1,
+              endLine: j,
+              code: functionCode
+            }
+          }
+        }
+      }
+
+      break
+    }
+  }
+
+  return undefined
+}
 
   const pattern = functionPatterns[language]
   if (!pattern) return undefined
