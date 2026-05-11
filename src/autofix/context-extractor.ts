@@ -227,7 +227,7 @@ function findFunctionWithTsMorph(
 
         // Named function export
         if (declKind === SyntaxKind.FunctionDeclaration) {
-          const name = decl.getName() || 'anonymous'
+          const name = (decl as any).getName?.() || 'anonymous'
           functions.push({
             name,
             start: decl.getStartLineNumber(),
@@ -245,7 +245,7 @@ function findFunctionWithTsMorph(
               const varDecl = decl.getParent()
               const fullStart = varDecl ? varDecl.getStartLineNumber() : decl.getStartLineNumber()
               functions.push({
-                name: decl.getName() || 'anonymous',
+                name: (decl as any).getName?.() || 'anonymous',
                 start: fullStart,
                 end: init.getEndLineNumber(),
                 kind: 'export-arrow'
