@@ -284,7 +284,7 @@ const adjustWeights = (metrics: LearningStats): void => {
 /**
  * Record PR outcome for learning loop
  */
-const recordPROutcome = (
+export const recordPROutcome = (
   outcome: 'accepted' | 'rejected' | 'modified'
 ): void => {
   if (outcome === 'accepted') learningStats.acceptedPRs++
@@ -4235,61 +4235,6 @@ ${createDraft ? '- Draft Mode: Protected for manual review' : '- Ready for revie
       `❌ **Auto-PR failed** — ${e.message}\n\nPlease check the logs for more details.`
     )
     throw e
-  }
-}
-
-export { recordPROutcome }
-
-export const run = async (
-  probotContext: any,
-  options: Options,
-  prompts: Prompts
-): Promise<void> => {
-  // Setup logger shim using context.log
-  info = (msg: string) => probotContext.log.info(msg)
-  warning = (msg: string) => probotContext.log.warn(msg)
-  error = (msg: string) => probotContext.log.error(msg)
-
-  // ELITE: Start review timing
-  startReviewTimer()
-
-  // global 'context' and 'repo' are now Proxy objects linked to ALS
-  setCommenterContext(probotContext)
-
-  // Legacy shim
-  setOctokit(probotContext.octokit)
-
-  // Initialize bots
-  const lightAIOptions = new AIOptions(
-    options.lightModel,
-    options.lightTokenLimits
-  )
-  const heavyAIOptions = new AIOptions(
-    options.heavyModel,
-    options.heavyTokenLimits
-  )
-
-  const lightBot = new Bot(options, lightAIOptions)
-  const heavyBot = new Bot(options, heavyAIOptions)
-
-  const prNumber = getSafePRNumber(probotContext)
-  if (prNumber === null) {
-    probotContext.log.error('Cannot determine PR number for audit')
-    return
-  }
-
-  probotContext.log.info(
-    `PRIX Audit starting for PR #${prNumber}`
-  )
-
-  try {
-    await codeReview(lightBot, heavyBot, options, prompts)
-    probotContext.log.info(
-      `PRIX Audit completed for PR #${prNumber}`
-    )
-  } catch (err: any) {
-    probotContext.log.error(`PRIX Audit failed: ${err.message}`)
-    throw err
   }
 }
 
