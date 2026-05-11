@@ -1,4 +1,4 @@
-===== Application Startup at 2026-05-11 18:57:51 =====
+===== Application Startup at 2026-05-11 19:18:24 =====
 
 
 > prix-ai-auditor@1.1.0 start
@@ -18,47 +18,109 @@
 [GITHUB APP CONFIG] Configuration validation complete
 
 [SENTRY] Error tracking disabled
-{"level":30,"time":1778525882730,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","msg":"PRIX Service Started"}
-[ANALYTICS] {"timestamp":"2026-05-11T18:58:02.731Z","event":"SERVICE_STARTED","version":"1.1.0"}
-{"level":30,"time":1778525882731,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
-{"level":30,"time":1778525882733,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
-{"level":30,"time":1778525884272,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"JlDaU0, JlDaU0","method":"GET","url":"/?logs=container","query":{"logs":"container"},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0226bc-08e53eb33a45ba22245aeccd","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\"","upgrade-insecure-requests":"1","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","sec-fetch-site":"cross-site","sec-fetch-mode":"navigate","sec-fetch-dest":"iframe","sec-fetch-storage-access":"active","referer":"https://huggingface.co/","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","priority":"u=0, i","x-request-id":"JlDaU0, JlDaU0","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTk0NH0.xONC46Ns-zp0ed6BomyCHxIf1JlElQkUns9jDSnySxo","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9/?logs=container"},"remoteAddress":"::ffff:10.16.14.160","remotePort":22603},"res":{"statusCode":302,"headers":{"x-powered-by":"Express","location":"/probot","vary":"Accept","content-type":"text/html; charset=utf-8","content-length":"36"}},"responseTime":4,"msg":"GET /?logs=container 302 - 4ms"}
-{"level":30,"time":1778525884415,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"KrgdkV, KrgdkV","method":"GET","url":"/?logs=container","query":{"logs":"container"},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0226bc-6a8df8b45a2bbc89759cac11","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\"","upgrade-insecure-requests":"1","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","sec-fetch-site":"cross-site","sec-fetch-mode":"navigate","sec-fetch-dest":"iframe","sec-fetch-storage-access":"active","referer":"https://huggingface.co/","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","priority":"u=0, i","x-request-id":"KrgdkV, KrgdkV","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTk0NH0.xONC46Ns-zp0ed6BomyCHxIf1JlElQkUns9jDSnySxo","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9/?logs=container"},"remoteAddress":"::ffff:10.16.29.107","remotePort":48968},"res":{"statusCode":302,"headers":{"x-powered-by":"Express","location":"/probot","vary":"Accept","content-type":"text/html; charset=utf-8","content-length":"36"}},"responseTime":2,"msg":"GET /?logs=container 302 - 2ms"}
-{"level":30,"time":1778525884765,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"69MwHE, 69MwHE","method":"GET","url":"/probot","query":{},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0226bc-255185a4218f594f7922967a","upgrade-insecure-requests":"1","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","accept":"text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7","sec-fetch-site":"cross-site","sec-fetch-mode":"navigate","sec-fetch-dest":"iframe","sec-fetch-storage-access":"active","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","sec-ch-ua-mobile":"?0","sec-ch-ua-platform":"\"Windows\"","referer":"https://huggingface.co/","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","if-none-match":"W/\"586-Gk7OX4sVHC/bgKeepl+mk/Cd3c0\"","priority":"u=0, i","x-request-id":"69MwHE, 69MwHE","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTk0NH0.xONC46Ns-zp0ed6BomyCHxIf1JlElQkUns9jDSnySxo","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9/probot"},"remoteAddress":"::ffff:10.16.14.160","remotePort":22603},"res":{"statusCode":304,"headers":{"x-powered-by":"Express","etag":"W/\"586-Gk7OX4sVHC/bgKeepl+mk/Cd3c0\""}},"responseTime":27,"msg":"GET /probot 304 - 27ms"}
-{"level":30,"time":1778525885099,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"tPDnvA, tPDnvA","method":"GET","url":"/probot/static/primer.css","query":{},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0226bd-2ebc3c942f952fe5212160da","sec-ch-ua-platform":"\"Windows\"","if-none-match":"W/\"78ae2-19e1858cb88\"","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","if-modified-since":"Mon, 11 May 2026 18:42:13 GMT","sec-ch-ua-mobile":"?0","accept":"text/css,*/*;q=0.1","sec-fetch-site":"same-origin","sec-fetch-mode":"no-cors","sec-fetch-dest":"style","sec-fetch-storage-access":"active","referer":"https://rachit-tw-prininit.hf.space/probot","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","priority":"u=0","x-request-id":"tPDnvA, tPDnvA","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTk0NX0.7pmhJrUQAIiW4JPvURxp_yAAGT_LE_Hj-Wh6M4dcAe0","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9/probot/static/primer.css"},"remoteAddress":"::ffff:10.16.29.107","remotePort":48968},"res":{"statusCode":304,"headers":{"x-powered-by":"Express","accept-ranges":"bytes","cache-control":"public, max-age=0","last-modified":"Mon, 11 May 2026 18:42:13 GMT","etag":"W/\"78ae2-19e1858cb88\""}},"responseTime":2,"msg":"GET /primer.css 304 - 2ms"}
-{"level":30,"time":1778525885110,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"d7G0TM, d7G0TM","method":"GET","url":"/probot/static/robot.svg","query":{},"params":{},"headers":{"x-forwarded-for":"106.219.219.20","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0226bd-223e5f4601b58bad2f0ad585","sec-ch-ua-platform":"\"Windows\"","if-none-match":"W/\"1ae9-19e1858d358\"","user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36","sec-ch-ua":"\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"","if-modified-since":"Mon, 11 May 2026 18:42:15 GMT","sec-ch-ua-mobile":"?0","accept":"image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8","sec-fetch-site":"same-origin","sec-fetch-mode":"no-cors","sec-fetch-dest":"image","sec-fetch-storage-access":"active","referer":"https://rachit-tw-prininit.hf.space/probot","accept-encoding":"gzip, deflate, br, zstd","accept-language":"en-GB,en-US;q=0.9,en;q=0.8","priority":"u=2, i","x-request-id":"d7G0TM, d7G0TM","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjEwNi4yMTkuMjE5LjIwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNTk0NX0.7pmhJrUQAIiW4JPvURxp_yAAGT_LE_Hj-Wh6M4dcAe0","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9/probot/static/robot.svg"},"remoteAddress":"::ffff:10.16.1.102","remotePort":37405},"res":{"statusCode":304,"headers":{"x-powered-by":"Express","accept-ranges":"bytes","cache-control":"public, max-age=0","last-modified":"Mon, 11 May 2026 18:42:15 GMT","etag":"W/\"1ae9-19e1858d358\""}},"responseTime":1,"msg":"GET /robot.svg 304 - 1ms"}
+{"level":30,"time":1778527120200,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","msg":"PRIX Service Started"}
+[ANALYTICS] {"timestamp":"2026-05-11T19:18:40.201Z","event":"SERVICE_STARTED","version":"1.1.0"}
+{"level":30,"time":1778527120201,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
+{"level":30,"time":1778527120203,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
 MEMORY_USAGE {
-  rss: '226 MB',
+  rss: '282 MB',
+  heapUsed: '125 MB',
+  heapTotal: '156 MB',
+  external: '21 MB'
+}
+MEMORY_USAGE {
+  rss: '224 MB',
   heapUsed: '96 MB',
   heapTotal: '99 MB',
   external: '21 MB'
 }
 MEMORY_USAGE {
   rss: '225 MB',
-  heapUsed: '97 MB',
+  heapUsed: '96 MB',
   heapTotal: '99 MB',
   external: '21 MB'
 }
 MEMORY_USAGE {
   rss: '225 MB',
-  heapUsed: '97 MB',
-  heapTotal: '99 MB',
+  heapUsed: '96 MB',
+  heapTotal: '100 MB',
   external: '21 MB'
 }
-📊 PR outcome recorded: rejected (success rate: 0.00, acceptance: NaN)
-[ANALYTICS] {"timestamp":"2026-05-11T18:59:44.500Z","event":"AUTO_PR_REJECTED","prNumber":9,"repo":"ShaikhWarsi/AscendPrep"}
-{"level":30,"time":1778525984500,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","msg":"📊 Learning: Bot PR #9 was closed without merge (rejected)"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request',
-  action: 'closed',
+[ISSUE COMMENT EVENT RECEIVED] {
+  action: 'created',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-11T18:59:44.500Z'
+  issueNumber: 1,
+  commenter: 'ocodoco1-arch',
+  body: '!prix fix',
+  isPR: true,
+  timestamp: '2026-05-11T19:20:43.628Z'
 }
-{"level":30,"time":1778525984502,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"0ZSak8, 0ZSak8","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.43","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022720-681a40b30cff07c00f6f6bf0","content-length":"26515","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"9236a450-4d6b-11f1-9f14-87993c07ea2a","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=97ce1e3640e045115961fb6c7e078bdb979379da","x-hub-signature-256":"sha256=f39c1c800d07ea7398ff4107116c932e19b2186049c83a52a35d3072ecef9965","x-request-id":"0ZSak8, 0ZSak8","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDMiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI2MDQ0fQ.zZvibuCSrHYJU3LU3qR4M0yzfCMDMMaFL3ztP8ZSMjY","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9"},"remoteAddress":"::ffff:10.16.29.229","remotePort":2088},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":37,"msg":"POST / 200 - 38ms"}
+[ISSUE COMMAND] PR vs Issue detection {
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  isPR: true,
+  type: 'Pull Request'
+}
+[ISSUE COMMAND] Parsed command {
+  isPrixCommand: true,
+  command: 'fix',
+  args: [],
+  rawCommand: '!prix fix'
+}
+FIX_PIPELINE_CONTEXT {
+  event: 'issue_comment',
+  issueNumber: 1,
+  prNumber: 1,
+  hasPullRequestObject: true,
+  isValid: true
+}
+[ISSUE COMMAND] Processing fix command {
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  isPR: true,
+  commenter: 'ocodoco1-arch'
+}
+[ANALYTICS] {"timestamp":"2026-05-11T19:20:43.631Z","event":"AUTO_FIX_STARTED","issueNumber":1,"repo":"ShaikhWarsi/AscendPrep","commenter":"ocodoco1-arch"}
+[ISSUE COMMAND] Authorization check {
+  commenter: 'ocodoco1-arch',
+  prAuthor: 'Rachit-Tiwari-7',
+  repoOwner: 'ShaikhWarsi'
+}
+[WEBHOOK RECEIVED] {
+  event: 'issue_comment',
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T19:20:43.631Z'
+}
+[ISSUE COMMAND] Unauthorized fix attempt { commenter: 'ocodoco1-arch' }
+{"level":30,"time":1778527244679,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"w4LxOO, w4LxOO","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.117","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c0b-75aff2403f729b727e34f692","content-length":"10493","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"80d7e590-4d6e-11f1-81eb-e6f27fd66ca0","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=dda1b5501be3e03f8bfb59bdcc7526f813801706","x-hub-signature-256":"sha256=3ff87bef9e770da9483bb90b7d89208b3f341543e4cc9010588950f7a29f73bf","x-request-id":"w4LxOO, w4LxOO","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTE3IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNzMwM30.9CM-Ti6-_VAE59_LB5BbFVg6xuFzdaNPixIewKMAFTU","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":1809},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":1084,"msg":"POST / 200 - 1084ms"}
+[ISSUE COMMENT EVENT RECEIVED] {
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  commenter: 'prix-ai-automation[bot]',
+  body: '❌ You do not have permission to trigger automated fixes for this pull request.',
+  isPR: true,
+  timestamp: '2026-05-11T19:20:46.453Z'
+}
+[ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'issue_comment',
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T19:20:46.454Z'
+}
+{"level":30,"time":1778527246454,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"Up3Oj3, Up3Oj3","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.50","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c0e-341e36e35e9d2cb61e826433","content-length":"12410","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"826f4e70-4d6e-11f1-91d3-7e2cc88bdf47","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=fe66d8d697aa29fd8eac733d71759b183e286150","x-hub-signature-256":"sha256=37a3850ecd844b4b02d1d68dc956a6b23828ddb4540cc7547a4fdd8d0d663ebc","x-request-id":"Up3Oj3, Up3Oj3","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNTAiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI3MzA2fQ.WUwdQvJALGp5ngFLEfNj8Ky9jgQby_fjjO0ZBNTvYWQ","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":1809},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":17,"msg":"POST / 200 - 17ms"}
 MEMORY_USAGE {
-  rss: '228 MB',
-  heapUsed: '99 MB',
-  heapTotal: '104 MB',
+  rss: '234 MB',
+  heapUsed: '102 MB',
+  heapTotal: '107 MB',
+  external: '21 MB'
+}
+MEMORY_USAGE {
+  rss: '234 MB',
+  heapUsed: '102 MB',
+  heapTotal: '107 MB',
   external: '21 MB'
 }
 [ISSUE COMMENT EVENT RECEIVED] {
@@ -68,7 +130,7 @@ MEMORY_USAGE {
   commenter: 'ShaikhWarsi',
   body: '!prix fix',
   isPR: true,
-  timestamp: '2026-05-11T19:00:06.023Z'
+  timestamp: '2026-05-11T19:21:42.253Z'
 }
 [ISSUE COMMAND] PR vs Issue detection {
   repo: 'ShaikhWarsi/AscendPrep',
@@ -95,7 +157,7 @@ FIX_PIPELINE_CONTEXT {
   isPR: true,
   commenter: 'ShaikhWarsi'
 }
-[ANALYTICS] {"timestamp":"2026-05-11T19:00:06.024Z","event":"AUTO_FIX_STARTED","issueNumber":1,"repo":"ShaikhWarsi/AscendPrep","commenter":"ShaikhWarsi"}
+[ANALYTICS] {"timestamp":"2026-05-11T19:21:42.255Z","event":"AUTO_FIX_STARTED","issueNumber":1,"repo":"ShaikhWarsi/AscendPrep","commenter":"ShaikhWarsi"}
 [ISSUE COMMAND] Authorization check {
   commenter: 'ShaikhWarsi',
   prAuthor: 'Rachit-Tiwari-7',
@@ -105,12 +167,12 @@ FIX_PIPELINE_CONTEXT {
   event: 'issue_comment',
   action: 'created',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-11T19:00:06.025Z'
+  timestamp: '2026-05-11T19:21:42.264Z'
 }
 Initialized AI client with model: openai/gpt-oss-120b:free
 [ISSUE COMMAND] Parsing existing review comments for fixes...
 [FIX PIPELINE] Fetching existing review comments for PR #1...
-[FIX PIPELINE] Found 25 review comments, 81 issue comments
+[FIX PIPELINE] Found 25 review comments, 86 issue comments
 [FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:910
 [FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:910
 [FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
@@ -432,9 +494,9 @@ Each `processIterationX` creates a new array via `map`. Running 100 such iterati
 }
 [ISSUE COMMAND] Fetching PR #1 metadata...
 [ISSUE COMMAND] PR metadata fetched: Introduce large-scale buggy code for stress testing (base: main, head: d7cbd08)
-[ISSUE COMMAND] Checking out repository to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778526007697...
+[ISSUE COMMAND] Checking out repository to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778527303943...
 [ISSUE COMMAND] Cloning ShaikhWarsi/AscendPrep...
-[ISSUE COMMAND] Repository checked out successfully to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778526007697
+[ISSUE COMMAND] Repository checked out successfully to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778527303943
 [ISSUE COMMAND] Creating remedy PR with parsed suggestions...
 [AUTOFIX] Generating LLM remedies for 25 issues...
 Initialized AI client with model: openai/gpt-oss-120b:free
@@ -460,16 +522,16 @@ Initialized AI client with model: openai/gpt-oss-120b:free
   commenter: 'prix-ai-automation[bot]',
   body: '🔄 Generating automated fixes... This may take a moment.',
   isPR: true,
-  timestamp: '2026-05-11T19:00:08.662Z'
+  timestamp: '2026-05-11T19:21:44.919Z'
 }
 [ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
 [WEBHOOK RECEIVED] {
   event: 'issue_comment',
   action: 'created',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-11T19:00:08.663Z'
+  timestamp: '2026-05-11T19:21:44.919Z'
 }
-{"level":30,"time":1778526008663,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"aoy70M, aoy70M","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.112","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022737-54f4076e06760ea8209198fa","content-length":"12388","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"a054d6b0-4d6b-11f1-9e13-71506aa7b51c","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=049427e26617165b2791beb3157b2bb8a6a93420","x-hub-signature-256":"sha256=c0aec9dc9f97d7566370973397c22d75253c678fa2ed03ad2cd60bf5f13884bb","x-request-id":"aoy70M, aoy70M","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTEyIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNjA2N30.8sK8EmfyHAo0MyxKd5UmuE7a6OUaZt8VSlmjxQbVxJo","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9"},"remoteAddress":"::ffff:10.16.42.153","remotePort":37976},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":25,"msg":"POST / 200 - 25ms"}
+{"level":30,"time":1778527304920,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"xIb5X0, xIb5X0","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.42","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c48-234232f572bbcbe20b368bad","content-length":"12388","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"a4fbe930-4d6e-11f1-876e-6f841d9f209d","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=4a38d2676dd196fd910fdef47b5929291ed41c43","x-hub-signature-256":"sha256=eb81288d0b110e9135cfcda8d3a833c43eb428e4072576e27f137ba185db63ff","x-request-id":"xIb5X0, xIb5X0","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNDIiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI3MzY0fQ.TmA5wF-ecX0gcwoAvfYATN1tGpbTpTclRVXOHwvoAco","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.1.102","remotePort":30278},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":25,"msg":"POST / 200 - 25ms"}
 [AUTOFIX] Grouped into 8 function groups
 [AUTOFIX] Processing group: anonymous (5 issues)
 [AUTOFIX] Calling LLM for 5 issues in anonymous
@@ -582,11 +644,11 @@ sendMessage (743 tokens) {
   ],
   stream: false
 }
-{"level":30,"time":1778526015009,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"L-wjs5, L-wjs5","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.169","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022736-0bc2072e1830cfd0435b83c9","content-length":"10458","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"9f36e390-4d6b-11f1-8d1a-c89057994829","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=56efac0a49e5626bd77881ca0120a4b54e673a42","x-hub-signature-256":"sha256=4562f50fa6727e29e5622e98a8e1ca0991bdf0d3652d8cf0280c913296a95921","x-request-id":"L-wjs5, L-wjs5","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTY5IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNjA2Nn0.lB0KeWPcrSNwXtZgDVZzYpXkapTEmGypsEPMN9oihvk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9"},"remoteAddress":"::ffff:10.16.29.107","remotePort":34484},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9000,"msg":"POST / 202 - 9000ms"}
+{"level":30,"time":1778527311225,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"lKdUgP, lKdUgP","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.241","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c46-5cf28b0412e041967ba2772f","content-length":"10458","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"a3c87240-4d6e-11f1-94a5-65a5b147da7a","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=f8726ca8365de5b8a26985a0236b5e9eee0ea367","x-hub-signature-256":"sha256=9953f74580026fa40565f3c7439a3185adc239d5bb57d6f28d470e27489ebeae","x-request-id":"lKdUgP, lKdUgP","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjQxIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNzM2Mn0.sUWRZ_EM9-NB8rL6814tcJcoY3a5DgzH48P8EQGDJog","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.29.107","remotePort":34175},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9001,"msg":"POST / 202 - 9001ms"}
 {
-  id: 'gen-1778526009-DOx9IqxIvBMAymIjrN0I',
+  id: 'gen-1778527305-bqPe9sHFjKP3WJMVfN8O',
   object: 'chat.completion',
-  created: 1778526009,
+  created: 1778527305,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -601,8 +663,8 @@ sendMessage (743 tokens) {
   ],
   usage: {
     prompt_tokens: 820,
-    completion_tokens: 302,
-    total_tokens: 1122,
+    completion_tokens: 309,
+    total_tokens: 1129,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -616,27 +678,27 @@ sendMessage (743 tokens) {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 133, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 157, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 19170 ms
+AI response time: 14962 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 704,
-  outputTokens: 184,
-  totalTokens: 888,
-  responseLength: 746,
-  timestamp: '2026-05-11T19:00:28.412Z'
+  outputTokens: 167,
+  totalTokens: 871,
+  responseLength: 658,
+  timestamp: '2026-05-11T19:22:00.569Z'
 }
-[AUTOFIX] LLM generated 746 chars for multi-fix
+[AUTOFIX] LLM generated 658 chars for multi-fix
 [PATCH] Applying to lib/utils/heavy-logic.ts
+[AUTOFIX] ✗ Multi-fix failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [PATCH] Syntax validation failed for lib/utils/heavy-logic.ts. Attempting heuristic cleanup...
 [PATCH] ✗ Final syntax validation failed for lib/utils/heavy-logic.ts.
 [PATCH] Failed code snippet (first 100 chars): (val: number) => {
     if (!Array.isArray(currentData) || currentData.length === 0) {
         return...
-[AUTOFIX] ✗ Multi-fix failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [AUTOFIX] Processing group: deepMerge (1 issues)
 [AUTOFIX] Processing issue: Incorrect deep merge implementation (reliability)
 [AUTOFIX] Extracting context for app/api/debug/route.ts:163
@@ -746,21 +808,15 @@ sendMessage (589 tokens) {
   stream: false
 }
 MEMORY_USAGE {
-  rss: '307 MB',
-  heapUsed: '139 MB',
-  heapTotal: '168 MB',
-  external: '21 MB'
-}
-MEMORY_USAGE {
-  rss: '245 MB',
-  heapUsed: '104 MB',
-  heapTotal: '106 MB',
+  rss: '232 MB',
+  heapUsed: '103 MB',
+  heapTotal: '107 MB',
   external: '21 MB'
 }
 {
-  id: 'gen-1778526029-WpxAuvJc2fqNg51EzxVB',
+  id: 'gen-1778527321-g9EkXm34B7VdQO6bcyfi',
   object: 'chat.completion',
-  created: 1778526029,
+  created: 1778527321,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -775,8 +831,8 @@ MEMORY_USAGE {
   ],
   usage: {
     prompt_tokens: 658,
-    completion_tokens: 303,
-    total_tokens: 961,
+    completion_tokens: 219,
+    total_tokens: 877,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -790,26 +846,26 @@ MEMORY_USAGE {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 190, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 82, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 40047 ms
+AI response time: 12585 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 550,
-  outputTokens: 123,
-  totalTokens: 673,
-  responseLength: 489,
-  timestamp: '2026-05-11T19:01:09.694Z'
+  outputTokens: 143,
+  totalTokens: 693,
+  responseLength: 668,
+  timestamp: '2026-05-11T19:22:14.440Z'
 }
-[AUTOFIX] LLM generated 489 chars of code
+[AUTOFIX] LLM generated 668 chars of code
 [AUTOFIX] Applying patch
 [PATCH] Applying to app/api/debug/route.ts
 [PATCH] Syntax validation failed for app/api/debug/route.ts. Attempting heuristic cleanup...
 [PATCH] ✗ Final syntax validation failed for app/api/debug/route.ts.
 [PATCH] Failed code snippet (first 100 chars): function deepMerge(target: any, source: any) {
-    if (!target || typeof target !== 'object') {
+    if (!source || typeof source !== 'object') {
     ...
 [AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [AUTOFIX] Processing group: DELETE (1 issues)
@@ -917,16 +973,10 @@ sendMessage (548 tokens) {
   ],
   stream: false
 }
-MEMORY_USAGE {
-  rss: '246 MB',
-  heapUsed: '104 MB',
-  heapTotal: '107 MB',
-  external: '21 MB'
-}
 {
-  id: 'gen-1778526070-BiIRkUWtSBt0hXpeTlmx',
+  id: 'gen-1778527335-CBT1rHBUSBubSL0ZkuHe',
   object: 'chat.completion',
-  created: 1778526070,
+  created: 1778527335,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -941,8 +991,8 @@ MEMORY_USAGE {
   ],
   usage: {
     prompt_tokens: 617,
-    completion_tokens: 127,
-    total_tokens: 744,
+    completion_tokens: 131,
+    total_tokens: 748,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -956,10 +1006,10 @@ MEMORY_USAGE {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 51, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 56, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 24467 ms
+AI response time: 5738 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
@@ -967,7 +1017,7 @@ TOKEN_USAGE {
   outputTokens: 75,
   totalTokens: 584,
   responseLength: 301,
-  timestamp: '2026-05-11T19:01:34.659Z'
+  timestamp: '2026-05-11T19:22:20.942Z'
 }
 [AUTOFIX] LLM generated 301 chars of code
 [AUTOFIX] Applying patch
@@ -1083,9 +1133,9 @@ sendMessage (560 tokens) {
   stream: false
 }
 {
-  id: 'gen-1778526095-scclK54Bx2KjXLYRgTgO',
+  id: 'gen-1778527341-9a5ROzfZS1oerSJ0G0jk',
   object: 'chat.completion',
-  created: 1778526095,
+  created: 1778527341,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -1100,8 +1150,8 @@ sendMessage (560 tokens) {
   ],
   usage: {
     prompt_tokens: 630,
-    completion_tokens: 293,
-    total_tokens: 923,
+    completion_tokens: 244,
+    total_tokens: 874,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -1115,31 +1165,31 @@ sendMessage (560 tokens) {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 263, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 249, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 20481 ms
+AI response time: 10425 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 521,
-  outputTokens: 63,
-  totalTokens: 584,
-  responseLength: 266,
-  timestamp: '2026-05-11T19:01:55.642Z'
+  outputTokens: 24,
+  totalTokens: 545,
+  responseLength: 100,
+  timestamp: '2026-05-11T19:22:31.704Z'
 }
-[AUTOFIX] LLM generated 266 chars of code
+[AUTOFIX] LLM generated 100 chars of code
 [AUTOFIX] Applying patch
 [PATCH] Applying to app/api/debug/route.ts
 [PATCH] Syntax validation failed for app/api/debug/route.ts. Attempting heuristic cleanup...
 [PATCH] ✗ Final syntax validation failed for app/api/debug/route.ts.
 [PATCH] Failed code snippet (first 100 chars): export async function HEAD(req: NextRequest) {
+    return new NextResponse(null, { status: 200 });
 [AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [AUTOFIX] Processing group: unhandledPromise (1 issues)
 [AUTOFIX] Processing issue: Unhandled promise rejection (reliability)
 [AUTOFIX] Extracting context for app/api/debug/route.ts:100
-    const key = Math.random().toString();
-    const t...
+}...
 [AUTOFIX] Building prompt
 [AUTOFIX] Calling LLM for patch generation
 MESSAGE_SIZE_CHARS 2249
@@ -1241,16 +1291,10 @@ sendMessage (543 tokens) {
   ],
   stream: false
 }
-MEMORY_USAGE {
-  rss: '300 MB',
-  heapUsed: '139 MB',
-  heapTotal: '162 MB',
-  external: '21 MB'
-}
 {
-  id: 'gen-1778526116-0WHojnFXB9AVWBJqNGqw',
+  id: 'gen-1778527352-ozJ45jcSjU2nuLRVWhVL',
   object: 'chat.completion',
-  created: 1778526116,
+  created: 1778527352,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -1265,8 +1309,8 @@ MEMORY_USAGE {
   ],
   usage: {
     prompt_tokens: 613,
-    completion_tokens: 194,
-    total_tokens: 807,
+    completion_tokens: 148,
+    total_tokens: 761,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -1280,28 +1324,28 @@ MEMORY_USAGE {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 186, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 127, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 17996 ms
+AI response time: 6930 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 504,
-  outputTokens: 34,
-  totalTokens: 538,
-  responseLength: 143,
-  timestamp: '2026-05-11T19:02:14.080Z'
+  outputTokens: 33,
+  totalTokens: 537,
+  responseLength: 137,
+  timestamp: '2026-05-11T19:22:38.954Z'
 }
-[AUTOFIX] LLM generated 143 chars of code
+[AUTOFIX] LLM generated 137 chars of code
 [AUTOFIX] Applying patch
 [PATCH] Applying to app/api/debug/route.ts
 [PATCH] Syntax validation failed for app/api/debug/route.ts. Attempting heuristic cleanup...
 [PATCH] ✗ Final syntax validation failed for app/api/debug/route.ts.
-[PATCH] Failed code snippet (first 100 chars): async function unhandledPromise() {
-    return new Promise((resolve, reject) => {
-        setTimeout...
 [AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
+[PATCH] Failed code snippet (first 100 chars): async function unhandledPromise() {
+    return new Promise((_, reject) => {
+        setTimeout(() =>...
 [AUTOFIX] Processing group: inefficientSearch (1 issues)
 [AUTOFIX] Processing issue: Inefficient O(n²) search (performance)
 [AUTOFIX] Extracting context for app/api/debug/route.ts:192
@@ -1412,10 +1456,16 @@ sendMessage (598 tokens) {
   ],
   stream: false
 }
+MEMORY_USAGE {
+  rss: '373 MB',
+  heapUsed: '216 MB',
+  heapTotal: '247 MB',
+  external: '21 MB'
+}
 {
-  id: 'gen-1778526134-dwM5xrcSOIfEqXY6yY7x',
+  id: 'gen-1778527359-Hnrwy4UjzoldHpnAreKB',
   object: 'chat.completion',
-  created: 1778526134,
+  created: 1778527359,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -1430,8 +1480,8 @@ sendMessage (598 tokens) {
   ],
   usage: {
     prompt_tokens: 668,
-    completion_tokens: 171,
-    total_tokens: 839,
+    completion_tokens: 104,
+    total_tokens: 772,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -1445,20 +1495,20 @@ sendMessage (598 tokens) {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 133, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 42, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 12827 ms
+AI response time: 4204 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 559,
-  outputTokens: 60,
-  totalTokens: 619,
-  responseLength: 224,
-  timestamp: '2026-05-11T19:02:27.350Z'
+  outputTokens: 63,
+  totalTokens: 622,
+  responseLength: 243,
+  timestamp: '2026-05-11T19:22:43.573Z'
 }
-[AUTOFIX] LLM generated 224 chars of code
+[AUTOFIX] LLM generated 243 chars of code
 [AUTOFIX] Applying patch
 [PATCH] Applying to app/api/debug/route.ts
 [PATCH] Syntax validation failed for app/api/debug/route.ts. Attempting heuristic cleanup...
@@ -1571,16 +1621,10 @@ sendMessage (550 tokens) {
   ],
   stream: false
 }
-MEMORY_USAGE {
-  rss: '301 MB',
-  heapUsed: '137 MB',
-  heapTotal: '163 MB',
-  external: '21 MB'
-}
 {
-  id: 'gen-1778526147-E9lyivVTpAs23YztxxIT',
+  id: 'gen-1778527363-tbw826RixtWN5YnOJ0og',
   object: 'chat.completion',
-  created: 1778526147,
+  created: 1778527363,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -1595,8 +1639,8 @@ MEMORY_USAGE {
   ],
   usage: {
     prompt_tokens: 617,
-    completion_tokens: 162,
-    total_tokens: 779,
+    completion_tokens: 143,
+    total_tokens: 760,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -1610,27 +1654,27 @@ MEMORY_USAGE {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 185, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 142, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 10397 ms
+AI response time: 5335 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 511,
-  outputTokens: 19,
-  totalTokens: 530,
-  responseLength: 86,
-  timestamp: '2026-05-11T19:02:38.218Z'
+  outputTokens: 25,
+  totalTokens: 536,
+  responseLength: 109,
+  timestamp: '2026-05-11T19:22:49.214Z'
 }
-[AUTOFIX] LLM generated 86 chars of code
+[AUTOFIX] LLM generated 109 chars of code
 [AUTOFIX] Applying patch
 [PATCH] Applying to app/api/debug/route.ts
 [PATCH] Syntax validation failed for app/api/debug/route.ts. Attempting heuristic cleanup...
 [PATCH] ✗ Final syntax validation failed for app/api/debug/route.ts.
 [PATCH] Failed code snippet (first 100 chars): export async function PROPFIND(req: NextRequest) {
-    return NextResponse.json({});
-}...
+    const data = {};
+    return NextResponse.json...
 [AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [AUTOFIX] Processing group: anonymous (1 issues)
 [AUTOFIX] Processing issue: Implicit any for function parameters (reliability)
@@ -1738,9 +1782,9 @@ sendMessage (555 tokens) {
   stream: false
 }
 {
-  id: 'gen-1778526158-vgmHillc6kaRQeqf2j3a',
+  id: 'gen-1778527369-Z5Pdawq9Se63B0Kx48fE',
   object: 'chat.completion',
-  created: 1778526158,
+  created: 1778527369,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -1755,8 +1799,8 @@ sendMessage (555 tokens) {
   ],
   usage: {
     prompt_tokens: 626,
-    completion_tokens: 224,
-    total_tokens: 850,
+    completion_tokens: 257,
+    total_tokens: 883,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
@@ -1770,28 +1814,26 @@ sendMessage (555 tokens) {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 200, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 185, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 20806 ms
+AI response time: 13568 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
   inputTokens: 516,
-  outputTokens: 39,
-  totalTokens: 555,
-  responseLength: 161,
-  timestamp: '2026-05-11T19:02:59.511Z'
+  outputTokens: 77,
+  totalTokens: 593,
+  responseLength: 274,
+  timestamp: '2026-05-11T19:23:03.088Z'
 }
-[AUTOFIX] LLM generated 161 chars of code
+[AUTOFIX] LLM generated 274 chars of code
 [AUTOFIX] Applying patch
 [PATCH] Applying to lib/utils/heavy-logic.ts
 [PATCH] Syntax validation failed for lib/utils/heavy-logic.ts. Attempting heuristic cleanup...
 [PATCH] ✗ Final syntax validation failed for lib/utils/heavy-logic.ts.
-[PATCH] Failed code snippet (first 100 chars): (item: any) => ({
-            ...item,
-            val1: Math.pow(item.value, 2),
-            status...
+[PATCH] Failed code snippet (first 100 chars): const processIteration1 = (items: Array<{ value: number; [key: string]: any }>) =>
+    items.map((it...
 [AUTOFIX] Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
 [AUTOFIX] ✗ Failed: Patch failed: Patch application failed: Error: Generated patch introduces syntax errors and was aborted for safety.
@@ -1845,35 +1887,27 @@ error: failed to push some refs to 'https://github.com/ShaikhWarsi/AscendPrep.gi
 . Trying force push...
 🔄 GIT_OPERATION: Last resort force push...
 To https://github.com/ShaikhWarsi/AscendPrep.git
+ + e2c42f1...a480470 prix/fix/pr-1-d7cbd08 -> prix/fix/pr-1-d7cbd08 (forced update)
 ✅ GIT_OPERATION: Successfully force-pushed branch (last resort)
 🔍 Checking for existing PR...
- + ac9dfdf...e2c42f1 prix/fix/pr-1-d7cbd08 -> prix/fix/pr-1-d7cbd08 (forced update)
-MEMORY_USAGE {
-  rss: '310 MB',
-  heapUsed: '143 MB',
-  heapTotal: '172 MB',
-  external: '21 MB'
-}
-ℹ️ Found closed PR #9, creating new PR
-🆕 Creating new pull request...
-🔄 GITHUB_MUTATION: Creating new PR with title "[Draft] AI-generated fixes for PR #1" on branch "prix/fix/pr-1-d7cbd08"...
-✅ GITHUB_MUTATION: Successfully created PR #10 - https://github.com/ShaikhWarsi/AscendPrep/pull/10
-[ANALYTICS] {"timestamp":"2026-05-11T19:03:04.456Z","event":"AUTO_PR_SUCCESS","newPrNumber":10,"originalPrNumber":1,"repo":"ShaikhWarsi/AscendPrep"}
-{"level":30,"time":1778526186511,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","msg":"Received pull_request.opened for PR #10"}
-[ANALYTICS] {"timestamp":"2026-05-11T19:03:06.512Z","event":"PR_REVIEW_STARTED","prNumber":10,"repo":"ShaikhWarsi/AscendPrep","action":"opened"}
-[WEBHOOK RECEIVED] {
-  event: 'pull_request',
-  action: 'opened',
-  repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-11T19:03:06.515Z'
-}
+✅ Existing open PR found: #10
+🔄 GITHUB_MUTATION: Updating PR #10 description...
+✅ GITHUB_MUTATION: Successfully updated PR #10 description
 [ISSUE COMMAND] Remedy PR creation result: {
   success: true,
   prNumber: 10,
   prUrl: 'https://github.com/ShaikhWarsi/AscendPrep/pull/10',
   branchName: 'prix/fix/pr-1-d7cbd08'
 }
-[ANALYTICS] {"timestamp":"2026-05-11T19:03:07.937Z","event":"AUTO_FIX_COMPLETED","repo":"ShaikhWarsi/AscendPrep","tier":"base","quota":{"used":1,"limit":75,"remaining":74,"resetDate":"2026-06-01T00:00:00.000Z"}}
+{"level":30,"time":1778527387667,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","msg":"Received pull_request.synchronize for PR #10"}
+[ANALYTICS] {"timestamp":"2026-05-11T19:23:07.667Z","event":"PR_REVIEW_STARTED","prNumber":10,"repo":"ShaikhWarsi/AscendPrep","action":"synchronize"}
+[WEBHOOK RECEIVED] {
+  event: 'pull_request',
+  action: 'synchronize',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T19:23:07.670Z'
+}
+[ANALYTICS] {"timestamp":"2026-05-11T19:23:08.611Z","event":"AUTO_FIX_COMPLETED","repo":"ShaikhWarsi/AscendPrep","tier":"base","quota":{"used":1,"limit":75,"remaining":74,"resetDate":"2026-06-01T00:00:00.000Z"}}
 [ISSUE COMMAND] Fix generation completed {
   repo: 'ShaikhWarsi/AscendPrep',
   quota: {
@@ -1883,12 +1917,31 @@ MEMORY_USAGE {
     resetDate: '2026-06-01T00:00:00.000Z'
   }
 }
-[ISSUE COMMAND] Cleaned up temp directory: /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778526007697
-{"level":30,"time":1778526187971,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","msg":"Eligibility verified for ShaikhWarsi/AscendPrep (Plan: pro)"}
-Cloning ShaikhWarsi/AscendPrep (shallow)...
-Initialized AI client with model: openai/gpt-oss-120b:free
-Initialized AI client with model: openai/gpt-oss-120b:free
-{"level":30,"time":1778526188733,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","name":"event","id":"0a8e9840-4d6c-11f1-802b-924c7dec064c","msg":"PRIX Audit starting for PR #10"}
+[ISSUE COMMAND] Cleaned up temp directory: /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778527303943
+[ISSUE COMMENT EVENT RECEIVED] {
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  issueNumber: 1,
+  commenter: 'prix-ai-automation[bot]',
+  body: '## 🤖 PRIX Auto-PR Update\n' +
+    '\n' +
+    '✅ **Existing PR updated**\n' +
+    '\n' +
+    'PR #10 has been updated with the latest fixes: https://github.com/ShaikhWarsi/AscendPrep/pull/10\n' +
+    '\n' +
+    '---\n' +
+    '*Auto-generated by PRIX AI*',
+  isPR: true,
+  timestamp: '2026-05-11T19:23:08.829Z'
+}
+[ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
+[WEBHOOK RECEIVED] {
+  event: 'issue_comment',
+  action: 'created',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-11T19:23:08.830Z'
+}
+{"level":30,"time":1778527388831,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"3Tle9J, 3Tle9J","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.32","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c9c-5d0b455d0561d7ae3e40a6d5","content-length":"12524","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"d77004a0-4d6e-11f1-943a-7efc52260740","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=6eb569992c5ba591c7eb71e8af3f609988c9ad58","x-hub-signature-256":"sha256=f25cb2ace37e0437673444f33e86fce42bd5afd7d8ab57a749ca6b2cea76a462","x-request-id":"3Tle9J, 3Tle9J","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMzIiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI3NDQ4fQ.v-oDYKvZpUeFh-dCn6ZCVO74ASaEFwQeIGgwer_t7C4","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.29.229","remotePort":57832},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":15,"msg":"POST / 200 - 15ms"}
 [ISSUE COMMENT EVENT RECEIVED] {
   action: 'edited',
   repo: 'ShaikhWarsi/AscendPrep',
@@ -1902,115 +1955,36 @@ Initialized AI client with model: openai/gpt-oss-120b:free
     '\n' +
     '*25 issues fixed from review comments*',
   isPR: true,
-  timestamp: '2026-05-11T19:03:08.760Z'
+  timestamp: '2026-05-11T19:23:09.043Z'
 }
 [ISSUE COMMENT] Ignoring non-created action { action: 'edited' }
 [WEBHOOK RECEIVED] {
   event: 'issue_comment',
   action: 'edited',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-11T19:03:08.760Z'
+  timestamp: '2026-05-11T19:23:09.043Z'
 }
-{"level":30,"time":1778526188761,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"P8RMCz, P8RMCz","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.154","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0227ec-60a71e6431f55ef77f9c1f7c","content-length":"12627","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"0bca9ab0-4d6c-11f1-9c38-71ba4d6c8e22","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=076229209a75d4b9c4d90eccc912a3789ba45cdd","x-hub-signature-256":"sha256=fa05e911cdd6b8808555b77b7da4d1f0ab1da0607b1bf9542cb57f0daf50aa85","x-request-id":"P8RMCz, P8RMCz","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTU0IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNjI0OH0.qWaPh5uZmsmoxp1skm98ngU-WRSbtfHzdothS-D6mxk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9"},"remoteAddress":"::ffff:10.16.42.153","remotePort":25671},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":17,"msg":"POST / 200 - 17ms"}
-[ISSUE COMMENT EVENT RECEIVED] {
-  action: 'created',
-  repo: 'ShaikhWarsi/AscendPrep',
-  issueNumber: 1,
-  commenter: 'prix-ai-automation[bot]',
-  body: '## 🤖 PRIX Auto-PR Update\n' +
-    '\n' +
-    '🚀 **New PR created**\n' +
-    '\n' +
-    'PR #10 with automated fixes: https://github.com/ShaikhWarsi/AscendPrep/pull/10\n' +
-    '\n' +
-    '---\n' +
-    '*Auto-generated by PRIX AI*',
-  isPR: true,
-  timestamp: '2026-05-11T19:03:08.810Z'
-}
-[ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
-[WEBHOOK RECEIVED] {
-  event: 'issue_comment',
-  action: 'created',
-  repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-11T19:03:08.810Z'
-}
-{"level":30,"time":1778526188811,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"owwKMr, owwKMr","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.250","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0227ec-7df711e82c20c55e7bb6eede","content-length":"12502","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"0be04590-4d6c-11f1-878c-c5ca7e076ce3","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=4c1c2ffb646a619a00838eda0a7a657bc73740a0","x-hub-signature-256":"sha256=d991bef6947e55befb774aa7d88dc929856adcfe06278037ee168c6fc3653824","x-request-id":"owwKMr, owwKMr","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjUwIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNjI0OH0.8kBQjYP8Ku_tdLgVPb3Glb5LRdD4icp9_22ZHaXN46Q","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9"},"remoteAddress":"::ffff:10.16.14.160","remotePort":54769},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":48,"msg":"POST / 200 - 48ms"}
-{"level":30,"time":1778526188815,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","name":"event","id":"0a8e9840-4d6c-11f1-802b-924c7dec064c","msg":"Skipped: PR #10 appears to be bot-generated, skipping to prevent recursive audit"}
-{"level":30,"time":1778526188815,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","name":"event","id":"0a8e9840-4d6c-11f1-802b-924c7dec064c","msg":"PRIX Audit completed for PR #10"}
-[ANALYTICS] {"timestamp":"2026-05-11T19:03:08.815Z","event":"PR_REVIEW_COMPLETED","prNumber":10,"repo":"ShaikhWarsi/AscendPrep"}
-{"level":30,"time":1778526189641,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","msg":"Successfully logged audit completion for ShaikhWarsi/AscendPrep PR #10"}
-{"level":30,"time":1778526189651,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"probot","msg":"Successfully processed audit for PR #10"}
-{"level":30,"time":1778526189652,"pid":26,"hostname":"r-rachit-tw-prininit-n403vmw3-a0627-hm2n9","name":"probot","name":"server","name":"http","req":{"id":"aZD-Yo, aZD-Yo","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.252","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a0227ea-01c9208e41172d2879c55b44","content-length":"26652","user-agent":"GitHub-Hookshot/82d58a0","accept":"*/*","content-type":"application/json","x-github-delivery":"0a8e9840-4d6c-11f1-802b-924c7dec064c","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=9dc2c8424f244d9848a6eb3d199ae802ddd1da04","x-hub-signature-256":"sha256=4dd1670ffbbb9ddfb3770444285e25d7d122fa72c6d9b677aa50bcb67e97d299","x-request-id":"aZD-Yo, aZD-Yo","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjUyIiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODUyNjI0Nn0.lp8LdCfpKaEOmQxtg8sVlWWUZWUyWwUbp_BMR6BahGc","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/hm2n9"},"remoteAddress":"::ffff:10.16.29.107","remotePort":23668},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":3154,"msg":"POST / 200 - 3154ms"}
+{"level":30,"time":1778527389044,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"wp_HAo, wp_HAo","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.80","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c9d-176caad7437abe175cdec017","content-length":"12627","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"d78adfa0-4d6e-11f1-8248-7bb853ebbe6a","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=66575a211a37fd92d1f7b004d82a22a23a72380f","x-hub-signature-256":"sha256=3c73595afada03e7a1c1b320348b7c8174609ed398057b97e72475378a4ccd59","x-request-id":"wp_HAo, wp_HAo","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuODAiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI3NDQ5fQ.Xc_oOkuuE649IV1TtMTu-ee2zcYuOCIls_2oeWBYrpQ","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.14.160","remotePort":47913},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":8,"msg":"POST / 200 - 8ms"}
+{"level":30,"time":1778527389156,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","msg":"Eligibility verified for ShaikhWarsi/AscendPrep (Plan: pro)"}
+Cloning ShaikhWarsi/AscendPrep (shallow)...
+Initialized AI client with model: openai/gpt-oss-120b:free
+Initialized AI client with model: openai/gpt-oss-120b:free
+{"level":30,"time":1778527389826,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","name":"event","id":"d69f6e30-4d6e-11f1-8794-36b234f9ff8e","msg":"PRIX Audit starting for PR #10"}
+{"level":30,"time":1778527389852,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","name":"event","id":"d69f6e30-4d6e-11f1-8794-36b234f9ff8e","msg":"Skipped: PR #10 appears to be bot-generated, skipping to prevent recursive audit"}
+{"level":30,"time":1778527389853,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","name":"event","id":"d69f6e30-4d6e-11f1-8794-36b234f9ff8e","msg":"PRIX Audit completed for PR #10"}
+[ANALYTICS] {"timestamp":"2026-05-11T19:23:09.854Z","event":"PR_REVIEW_COMPLETED","prNumber":10,"repo":"ShaikhWarsi/AscendPrep"}
 MEMORY_USAGE {
-  rss: '248 MB',
-  heapUsed: '106 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
+  rss: '471 MB',
+  heapUsed: '308 MB',
+  heapTotal: '345 MB',
+  external: '54 MB'
 }
+{"level":30,"time":1778527390688,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","msg":"Successfully logged audit completion for ShaikhWarsi/AscendPrep PR #10"}
+{"level":30,"time":1778527390699,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"probot","msg":"Successfully processed audit for PR #10"}
+{"level":30,"time":1778527390699,"pid":27,"hostname":"r-rachit-tw-prininit-0frfv000-17efc-58lfc","name":"probot","name":"server","name":"http","req":{"id":"9ddQoJ, 9ddQoJ","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.62","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a022c9b-660596d6786af71f59bfec2d","content-length":"26798","user-agent":"GitHub-Hookshot/cc6359a","accept":"*/*","content-type":"application/json","x-github-delivery":"d69f6e30-4d6e-11f1-8794-36b234f9ff8e","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=6c8662b5be232e727718020cd5679e8d564119b1","x-hub-signature-256":"sha256=830e51a5afbd3c933841124e6292a9fbb8c6496280ccbe471f244e3b40bcd21e","x-request-id":"9ddQoJ, 9ddQoJ","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNjIiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTI3NDQ3fQ.F8zQMqIDG-aoxT3fd-BKgIzU6Zs-xfPJCiMUKtJTXWk","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/58lfc"},"remoteAddress":"::ffff:10.16.14.160","remotePort":1966},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":3044,"msg":"POST / 200 - 3044ms"}
 MEMORY_USAGE {
-  rss: '248 MB',
-  heapUsed: '106 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
+  rss: '241 MB',
   heapUsed: '107 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '106 MB',
-  heapTotal: '111 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '106 MB',
-  heapTotal: '111 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '107 MB',
-  heapTotal: '111 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '250 MB',
-  heapUsed: '107 MB',
-  heapTotal: '111 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '106 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '106 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '107 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '249 MB',
-  heapUsed: '107 MB',
-  heapTotal: '110 MB',
-  external: '53 MB'
-}
-MEMORY_USAGE {
-  rss: '248 MB',
-  heapUsed: '106 MB',
-  heapTotal: '110 MB',
+  heapTotal: '152 MB',
   external: '53 MB'
 }
