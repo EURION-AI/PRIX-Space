@@ -8,7 +8,7 @@ import {run as runAudit} from './src/review'
 import {run as runChat} from './src/review-comment'
 import {als} from './src/context'
 import {setOctokit} from './src/octokit'
-import {recordPROutcome} from './src/review'
+import {recordPROutcome, type VerifiedSuggestion} from './src/review'
 import {checkoutRepo} from './src/checkout'
 import {rmSync} from 'fs'
 import {join} from 'path'
@@ -34,6 +34,148 @@ import {
   isCommandAllowed,
   type ParsedCommand
 } from './src/command-parser'
+
+// ARCHITECTURE FIX: Parse existing review comments to extract suggestions
+// This ensures fix command uses the SAME issues that were actually posted to GitHub
+interface ParsedReviewComment {
+  filename: string
+  startLine: number
+  endLine: number
+  title: string
+  description: string
+  severity: 'critical' | 'major' | 'minor' | 'info'
+  confidence: number
+  remedy?: string
+}
+
+/**
+ * Fetch and parse existing PR review comments
+ * This is the KEY FIX: instead of rerunning audit (which may produce different results),
+ * we parse the comments that were ALREADY posted to GitHub
+ */
+async function parseExistingReviewComments(
+  octokit: any,
+  owner: string,
+  repo: string,
+  prNumber: number
+): Promise<VerifiedSuggestion[]> {
+  console.log(`[FIX PIPELINE] Fetching existing review comments for PR #${prNumber}...`)
+  
+  try {
+    // Fetch all review comments on the PR
+    const {data: reviewComments} = await octokit.pulls.listReviewComments({
+      owner,
+      repo,
+      pull_number: prNumber,
+      per_page: 100
+    })
+    
+    // Also fetch issue comments (for summary comments)
+    const {data: issueComments} = await octokit.issues.listComments({
+      owner,
+      repo,
+      issue_number: prNumber,
+      per_page: 100
+    })
+    
+    console.log(`[FIX PIPELINE] Found ${reviewComments.length} review comments, ${issueComments.length} issue comments`)
+    
+    const suggestions: VerifiedSuggestion[] = []
+    
+    // Parse review comments (line-specific issues)
+    for (const comment of reviewComments) {
+      // Skip non-bot comments
+      if (!comment.body?.includes('<!-- prix-')) continue
+      
+      const parsed = parseReviewCommentBody(comment.body, comment.path, comment.line || 1)
+      if (parsed) {
+        suggestions.push({
+          filename: parsed.filename,
+          startLine: parsed.startLine,
+          endLine: parsed.endLine,
+          description: `${parsed.title}: ${parsed.description}`,
+          remedy: parsed.remedy || '',
+          confidence: parsed.confidence,
+          severity: parsed.severity
+        })
+      }
+    }
+    
+    // Parse issue comments for summary/batch issues
+    for (const comment of issueComments) {
+      if (!comment.body?.includes('<!-- prix-')) continue
+      
+      // Look for embedded AI prompts or fix instructions
+      const fixMatches = comment.body.match(/```diff\n([\s\S]*?)\n```/g)
+      if (fixMatches) {
+        console.log(`[FIX PIPELINE] Found ${fixMatches.length} embedded fixes in issue comments`)
+      }
+    }
+    
+    console.log(`[FIX PIPELINE] Successfully parsed ${suggestions.length} fixable suggestions from review comments`)
+    return suggestions
+    
+  } catch (err: any) {
+    console.error(`[FIX PIPELINE] Failed to parse review comments: ${err.message}`)
+    return []
+  }
+}
+
+/**
+ * Parse a single review comment body to extract issue metadata
+ */
+function parseReviewCommentBody(
+  body: string,
+  path: string,
+  line: number
+): ParsedReviewComment | null {
+  try {
+    // Extract severity from emoji
+    const severityMatch = body.match(/^(🔴|🟠|🟡|🔵)/m)
+    const severity: 'critical' | 'major' | 'minor' | 'info' = severityMatch ? {
+      '🔴': 'critical' as const,
+      '🟠': 'major' as const,
+      '🟡': 'minor' as const,
+      '🔵': 'info' as const
+    }[severityMatch[1]] || 'minor' : 'minor'
+    
+    // Extract title (italic text after severity line)
+    const titleMatch = body.match(/\*([^*]+)\*/)
+    const title = titleMatch ? titleMatch[1].trim() : 'Unknown Issue'
+    
+    // Extract description (text between title and Confidence)
+    const descMatch = body.match(/\*[^*]+\*\n\n([\s\S]*?)(?=\n\n\*\*Confidence:)/)
+    const description = descMatch ? descMatch[1].trim() : ''
+    
+    // Extract confidence percentage
+    const confidenceMatch = body.match(/\((\d+)%\)/)
+    const confidence = confidenceMatch ? parseInt(confidenceMatch[1]) / 100 : 0.5
+    
+    // Look for embedded fix/diff
+    const fixMatch = body.match(/```diff\n([\s\S]*?)\n```/)
+    const remedy = fixMatch ? fixMatch[1].trim() : undefined
+    
+    // Only include comments that have actionable content
+    if (!description && !remedy) {
+      console.log(`[FIX PIPELINE] Skipping comment without actionable content: ${path}:${line}`)
+      return null
+    }
+    
+    return {
+      filename: path,
+      startLine: line,
+      endLine: line,
+      title,
+      description,
+      severity,
+      confidence,
+      remedy
+    }
+  } catch (err) {
+    console.warn(`[FIX PIPELINE] Failed to parse comment body for ${path}:${line}`)
+    return null
+  }
+}
 
 // Process locking to prevent duplicate plan generation
 const activeIssuePlans = new Map<string, Set<string>>()
@@ -1126,31 +1268,37 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             )
             const bot = new Bot(options, aiOptions)
 
-            // Run the audit to generate fixes
-            const prompts = new Prompts()
-            console.log('[ISSUE COMMAND] Starting audit to generate fixes...')
-            const auditResult = await runAudit(context, options, prompts)
-            console.log('[ISSUE COMMAND] Audit completed, found suggestions:', {
-              count: auditResult.verifiedSuggestions.length,
-              suggestions: auditResult.verifiedSuggestions.map(s => ({ file: s.filename, line: s.startLine }))
+            // ARCHITECTURE FIX: Parse existing review comments instead of rerunning audit
+            // This ensures we use the SAME issues that were actually posted to GitHub
+            console.log('[ISSUE COMMAND] Parsing existing review comments for fixes...')
+            const existingSuggestions = await parseExistingReviewComments(
+              context.octokit,
+              repo.owner,
+              repo.repo,
+              prContext.prNumber!
+            )
+            
+            console.log('[ISSUE COMMAND] Parsed existing suggestions:', {
+              count: existingSuggestions.length,
+              suggestions: existingSuggestions.map(s => ({ file: s.filename, line: s.startLine, severity: s.severity }))
             })
 
             // Create remedy PR if we have suggestions
-            if (auditResult.verifiedSuggestions.length > 0) {
-              console.log('[ISSUE COMMAND] Creating remedy PR with suggestions...')
+            if (existingSuggestions.length > 0) {
+              console.log('[ISSUE COMMAND] Creating remedy PR with parsed suggestions...')
               await createRemedyPR({
-                suggestions: auditResult.verifiedSuggestions,
+                suggestions: existingSuggestions,
                 options
               })
               console.log('[ISSUE COMMAND] Remedy PR creation completed')
             } else {
-              console.log('[ISSUE COMMAND] No suggestions available for PR creation')
+              console.log('[ISSUE COMMAND] No suggestions found in existing review comments')
             }
 
             // Update loading comment with success message
-            const finalMessage = auditResult.verifiedSuggestions.length > 0 
-              ? '✅ Automated fixes generated and PR created successfully!'
-              : '✅ Review completed - no fixes needed'
+            const finalMessage = existingSuggestions.length > 0 
+              ? `✅ Automated fixes generated from ${existingSuggestions.length} existing review issues and PR created successfully!`
+              : '✅ No fixable issues found in existing review comments'
             
             await context.octokit.issues.updateComment({
               owner: repo.owner,

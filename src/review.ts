@@ -3644,11 +3644,15 @@ These suggestions have been validated via AST analysis. Please review carefully 
   }
 }
 
-interface VerifiedSuggestion {
+export interface VerifiedSuggestion {
   filename: string
   startLine: number
   endLine: number
-  suggestion: string
+  description?: string
+  suggestion?: string
+  remedy?: string
+  confidence?: number
+  severity?: 'critical' | 'major' | 'minor' | 'info'
   astValid?: boolean
   validationConfidence?: 'strong' | 'partial' | 'failed'
 }
@@ -4104,7 +4108,8 @@ export const createRemedyPR = async ({
     const buildFixPreview = (fixes: VerifiedSuggestion[]) =>
       fixes
         .map(s => {
-          const preview = s.suggestion.split('\n')[0].substring(0, 50)
+          const content = s.suggestion || s.description || s.remedy || 'No preview available'
+          const preview = content.split('\n')[0].substring(0, 50)
           return `- **${s.filename}:${s.startLine}** - ${preview}${
             preview.length >= 50 ? '...' : ''
           }`
