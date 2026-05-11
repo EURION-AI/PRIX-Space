@@ -18,8 +18,9 @@ export class ApiCheckout {
   private ref: string
   private cache: Map<string, FileInfo> = new Map()
 
-  constructor() {
-    const ctx = getCurrentContext()
+  constructor(probotContext?: any) {
+    // Use passed probotContext or get from async context
+    const ctx = probotContext || getCurrentContext()
     if (!ctx) throw new Error('No context available')
     
     this.octokit = ctx.probotContext.octokit

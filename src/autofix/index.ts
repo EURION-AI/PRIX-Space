@@ -13,6 +13,9 @@ import {ApiCheckout} from '../api-checkout'
 import {buildAutofixPrompt, isAutofixable, IssueDetails, AUTOFIXABLE_CATEGORIES} from './prompt-builder'
 import {applyPatchAPI, rollbackPatchAPI, PatchResult, PatchRequest} from './api-patch-applicator'
 
+// Import probotContext for context passing
+import {getCurrentContext} from '../context'
+
 // Re-export types
 export {ExtractedContext} from './api-context-extractor'
 export {IssueDetails, AutofixPrompt, isAutofixable} from './prompt-builder'
@@ -50,7 +53,8 @@ export async function processIssueForAutofix(
   issue: IssueDetails,
   location: IssueLocation,
   options: AutofixOptions,
-  llmClient: any // Your Bot class or similar
+  llmClient: any, // Your Bot class or similar
+  probotContext?: any // Optional probotContext for API checkout
 ): Promise<AutofixResult> {
   
   console.log(`[AUTOFIX] Processing issue: ${issue.title} (${issue.category})`)

@@ -1732,11 +1732,12 @@ ${hunks.oldHunk}
                 issue,
                 { filename, startLine: review.startLine, endLine: review.endLine },
                 { 
-                  apiCheckout: new ApiCheckout(),
+                  apiCheckout: new ApiCheckout(probotContext),
                   enabledCategories: autofixableCategories,
                   maxSeverity: 'major'
                 },
-                heavyBot
+                heavyBot,
+                probotContext // Pass the context to autofix pipeline
               )
 
               if (autofixResult.success && autofixResult.patchResult?.patchedCode) {
