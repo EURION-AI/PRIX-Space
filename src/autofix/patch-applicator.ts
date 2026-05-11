@@ -1,12 +1,13 @@
 /**
  * Safe Patch Applicator
- * 
+ *
  * Applies LLM-generated code patches SAFELY.
  * Uses function-level replacement, NOT regex hacks.
  */
 
 import * as fs from 'fs'
 import * as path from 'path'
+import {execSync} from 'child_process'
 
 export interface PatchResult {
   success: boolean
@@ -40,7 +41,7 @@ export function applyPatch(
   request: PatchRequest
 ): PatchResult {
   const absPath = path.resolve(workingDir, request.filename)
-  
+
   if (!fs.existsSync(absPath)) {
     return {
       success: false,
@@ -55,16 +56,20 @@ export function applyPatch(
     const lines = originalCode.split('\n')
 
     // Strategy 1: Function-level replacement (preferred)
-    if (request.functionName && request.functionStartLine && request.functionEndLine) {
+    if (
+      request.functionName &&
+      request.functionStartLine &&
+      request.functionEndLine
+    ) {
       const result = applyFunctionLevelPatch(lines, request)
       if (result.success) {
         // Write backup first
         const backupPath = `${absPath}.backup.${Date.now()}`
         fs.writeFileSync(backupPath, originalCode)
-        
+
         // Write patched code
         fs.writeFileSync(absPath, result.patchedCode)
-        
+
         return {
           ...result,
           originalCode,
@@ -81,7 +86,7 @@ export function applyPatch(
         const backupPath = `${absPath}.backup.${Date.now()}`
         fs.writeFileSync(backupPath, originalCode)
         fs.writeFileSync(absPath, result.patchedCode)
-        
+
         return {
           ...result,
           originalCode,
@@ -97,7 +102,6 @@ export function applyPatch(
       originalCode,
       patchedCode: originalCode
     }
-
   } catch (err: any) {
     return {
       success: false,
@@ -117,7 +121,7 @@ function applyFunctionLevelPatch(
   request: PatchRequest
 ): PatchResult {
   const originalCode = lines.join('\n')
-  
+
   if (!request.functionStartLine || !request.functionEndLine) {
     return {
       success: false,
@@ -143,13 +147,13 @@ function applyFunctionLevelPatch(
   // Verify the function exists at expected location (heuristic check)
   const originalFunction = lines.slice(startIdx, endIdx).join('\n')
   const functionName = request.functionName || 'unknown'
-  
+
   // Simple heuristic: check if function name appears in the first line
   const firstLine = lines[startIdx].toLowerCase()
   const expectedName = functionName.toLowerCase()
-  
+
   // Check for function patterns
-  const hasFunctionPattern = 
+  const hasFunctionPattern =
     firstLine.includes('function') ||
     firstLine.includes('=>') ||
     firstLine.includes('def ') || // Python
@@ -170,12 +174,8 @@ function applyFunctionLevelPatch(
   // Build the patched file
   const beforeFunction = lines.slice(0, startIdx)
   const afterFunction = lines.slice(endIdx)
-  
-  const patchedLines = [
-    ...beforeFunction,
-    newCode,
-    ...afterFunction
-  ]
+
+  const patchedLines = [...beforeFunction, newCode, ...afterFunction]
 
   const patchedCode = patchedLines.join('\n')
 
@@ -206,7 +206,7 @@ function applyLineRangePatch(
   request: PatchRequest
 ): PatchResult {
   const originalCode = lines.join('\n')
-  
+
   if (!request.lineStart || !request.lineEnd) {
     return {
       success: false,
@@ -231,7 +231,7 @@ function applyLineRangePatch(
 
   // Get base indentation from the first line being replaced
   const baseIndent = getIndentation(lines[startIdx])
-  
+
   // Normalize and apply new code indentation
   const newCode = normalizeIndentation(request.newCode, lines[startIdx])
   const newCodeLines = newCode.split('\n')
@@ -239,12 +239,8 @@ function applyLineRangePatch(
   // Build the patched file
   const beforeRange = lines.slice(0, startIdx)
   const afterRange = lines.slice(endIdx)
-  
-  const patchedLines = [
-    ...beforeRange,
-    ...newCodeLines,
-    ...afterRange
-  ]
+
+  const patchedLines = [...beforeRange, ...newCodeLines, ...afterRange]
 
   const patchedCode = patchedLines.join('\n')
 
@@ -280,7 +276,7 @@ function getIndentation(line: string): string {
 function normalizeIndentation(newCode: string, referenceLine: string): string {
   const baseIndent = getIndentation(referenceLine)
   const lines = newCode.split('\n')
-  
+
   // Find minimum indentation in new code
   let minIndent = Infinity
   for (const line of lines) {
@@ -289,9 +285,9 @@ function normalizeIndentation(newCode: string, referenceLine: string): string {
       minIndent = Math.min(minIndent, indent)
     }
   }
-  
+
   if (minIndent === Infinity) return newCode
-  
+
   // Remove min indent from all lines and add base indent
   const normalized = lines.map(line => {
     if (!line.trim()) return ''
@@ -299,7 +295,7 @@ function normalizeIndentation(newCode: string, referenceLine: string): string {
     const relativeIndent = currentIndent - minIndent
     return baseIndent + ' '.repeat(relativeIndent) + line.trimStart()
   })
-  
+
   return normalized.join('\n')
 }
 
@@ -320,11 +316,9 @@ export async function validatePatchSemantically(
   filename: string,
   language: string
 ): Promise<ValidationResult> {
-  const {execSync} = require('child_process')
-  
   // Try validation commands in order of preference
   const validationCommands: Array<{cmd: string; label: string}> = []
-  
+
   if (language === 'typescript') {
     // Check for TypeScript compiler
     validationCommands.push(
@@ -332,18 +326,19 @@ export async function validatePatchSemantically(
       {cmd: 'npx tsc --noEmit', label: 'Project-wide TypeScript check'}
     )
   }
-  
+
   // Check for ESLint
   validationCommands.push(
     {cmd: `npx eslint ${filename} --max-warnings=0`, label: 'ESLint'},
     {cmd: 'npx eslint . --max-warnings=0', label: 'Project-wide ESLint'}
   )
-  
+
   // Check for npm test (if tests exist)
-  validationCommands.push(
-    {cmd: 'npm test -- --passWithNoTests --testPathPattern=' + filename, label: 'npm test'}
-  )
-  
+  validationCommands.push({
+    cmd: 'npm test -- --passWithNoTests --testPathPattern=' + filename,
+    label: 'npm test'
+  })
+
   for (const {cmd, label} of validationCommands) {
     try {
       console.log(`[VALIDATION] Running ${label}...`)
@@ -353,7 +348,7 @@ export async function validatePatchSemantically(
         timeout: 60000,
         stdio: ['pipe', 'pipe', 'pipe']
       })
-      
+
       console.log(`[VALIDATION] ✓ ${label} passed`)
       return {
         passed: true,
@@ -364,11 +359,15 @@ export async function validatePatchSemantically(
       }
     } catch (err: any) {
       // Command failed - this might be expected for missing tools
-      if (err.status === 127 || err.message?.includes('not found') || err.message?.includes('ENOENT')) {
+      if (
+        err.status === 127 ||
+        err.message?.includes('not found') ||
+        err.message?.includes('ENOENT')
+      ) {
         console.log(`[VALIDATION] ${label} not available, skipping...`)
         continue // Try next command
       }
-      
+
       // Validation actually failed
       console.log(`[VALIDATION] ✗ ${label} failed (exit ${err.status})`)
       return {
@@ -380,7 +379,7 @@ export async function validatePatchSemantically(
       }
     }
   }
-  
+
   // No validation tools available
   console.log(`[VALIDATION] ⚠ No semantic validation tools available`)
   return {
@@ -403,11 +402,11 @@ function quickSyntaxCheck(code: string, language: string): string | null {
   let bracketCount = 0
   let inString = false
   let stringChar = ''
-  
+
   for (let i = 0; i < code.length; i++) {
     const char = code[i]
     const prevChar = i > 0 ? code[i - 1] : ''
-    
+
     // Handle strings
     if (!inString && (char === '"' || char === "'" || char === '`')) {
       inString = true
@@ -418,9 +417,9 @@ function quickSyntaxCheck(code: string, language: string): string | null {
       inString = false
       continue
     }
-    
+
     if (inString) continue
-    
+
     // Count braces
     if (char === '{') braceCount++
     else if (char === '}') braceCount--
@@ -428,17 +427,20 @@ function quickSyntaxCheck(code: string, language: string): string | null {
     else if (char === ')') parenCount--
     else if (char === '[') bracketCount++
     else if (char === ']') bracketCount--
-    
+
     // Early termination on severe imbalance
     if (braceCount < -2 || parenCount < -2 || bracketCount < -2) {
       return `Unbalanced ${braceCount < 0 ? 'braces' : parenCount < 0 ? 'parentheses' : 'brackets'}`
     }
   }
-  
-  if (braceCount !== 0) return `Unbalanced braces: ${braceCount > 0 ? 'missing' : 'extra'} ${Math.abs(braceCount)} }`
-  if (parenCount !== 0) return `Unbalanced parentheses: ${parenCount > 0 ? 'missing' : 'extra'} ${Math.abs(parenCount)} )`
-  if (bracketCount !== 0) return `Unbalanced brackets: ${bracketCount > 0 ? 'missing' : 'extra'} ${Math.abs(bracketCount)} ]`
-  
+
+  if (braceCount !== 0)
+    return `Unbalanced braces: ${braceCount > 0 ? 'missing' : 'extra'} ${Math.abs(braceCount)} }`
+  if (parenCount !== 0)
+    return `Unbalanced parentheses: ${parenCount > 0 ? 'missing' : 'extra'} ${Math.abs(parenCount)} )`
+  if (bracketCount !== 0)
+    return `Unbalanced brackets: ${bracketCount > 0 ? 'missing' : 'extra'} ${Math.abs(bracketCount)} ]`
+
   // Language-specific checks
   if (language === 'typescript' || language === 'javascript') {
     // Check for common syntax issues
@@ -446,20 +448,23 @@ function quickSyntaxCheck(code: string, language: string): string | null {
       return 'Function without body'
     }
   }
-  
+
   return null
 }
 
 /**
  * Rollback a patch using backup file
  */
-export function rollbackPatch(backupPath: string, originalPath: string): boolean {
+export function rollbackPatch(
+  backupPath: string,
+  originalPath: string
+): boolean {
   try {
     if (!fs.existsSync(backupPath)) {
       console.error(`[PATCH] Backup not found: ${backupPath}`)
       return false
     }
-    
+
     fs.copyFileSync(backupPath, originalPath)
     console.log(`[PATCH] Rolled back ${originalPath} from ${backupPath}`)
     return true
@@ -472,17 +477,20 @@ export function rollbackPatch(backupPath: string, originalPath: string): boolean
 /**
  * Clean up backup files older than specified age
  */
-export function cleanupOldBackups(workingDir: string, maxAgeMs: number = 24 * 60 * 60 * 1000): void {
+export function cleanupOldBackups(
+  workingDir: string,
+  maxAgeMs: number = 24 * 60 * 60 * 1000
+): void {
   try {
     const files = fs.readdirSync(workingDir)
     const now = Date.now()
-    
+
     for (const file of files) {
       if (file.includes('.backup.')) {
         const backupPath = path.join(workingDir, file)
         const stats = fs.statSync(backupPath)
         const age = now - stats.mtimeMs
-        
+
         if (age > maxAgeMs) {
           fs.unlinkSync(backupPath)
           console.log(`[PATCH] Cleaned up old backup: ${file}`)

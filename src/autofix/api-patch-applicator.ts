@@ -24,6 +24,8 @@ export interface PatchResult {
   originalContent?: string
   modifiedContent?: string
   commitSha?: string
+  appliedStartLine?: number
+  appliedEndLine?: number
   // Aliases for compatibility with existing code
   originalCode?: string
   patchedCode?: string
@@ -32,60 +34,73 @@ export interface PatchResult {
 /**
  * Apply a patch using GitHub Contents API
  */
-export async function applyPatchAPI(
+export const applyPatchAPI = async (
   apiCheckout: ApiCheckout,
   request: PatchRequest
-): Promise<PatchResult> {
+): Promise<PatchResult> => {
   try {
     console.log(`[PATCH] Applying to ${request.filename}`)
-    
+
     // Get current file content
     const currentFile = await apiCheckout.getFile(request.filename)
     const originalLines = currentFile.content.split('\n')
-    
+
     // Apply the patch
     let modifiedContent: string
-    
+
     if (request.functionStartLine && request.functionEndLine) {
       // Function-level replacement
       const startIdx = Math.max(0, request.functionStartLine - 1)
       const endIdx = Math.min(originalLines.length, request.functionEndLine)
-      
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
-      
-      modifiedContent = [...before, ...request.newCode.split('\n'), ...after].join('\n')
-      
+
+      modifiedContent = [
+        ...before,
+        ...request.newCode.split('\n'),
+        ...after
+      ].join('\n')
     } else if (request.lineStart && request.lineEnd) {
       // Line-level replacement
       const startIdx = Math.max(0, request.lineStart - 1)
       const endIdx = Math.min(originalLines.length, request.lineEnd)
-      
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
-      
-      modifiedContent = [...before, ...request.newCode.split('\n'), ...after].join('\n')
-      
+
+      modifiedContent = [
+        ...before,
+        ...request.newCode.split('\n'),
+        ...after
+      ].join('\n')
     } else {
-      throw new Error('Invalid patch request: must specify either function or line range')
+      throw new Error(
+        'Invalid patch request: must specify either function or line range'
+      )
     }
-    
+
     // Commit the change via API
     const commitMessage = `Fix: ${request.functionName || 'code issue'} in ${request.filename}`
-    const commitSha = await apiCheckout.updateFile(request.filename, modifiedContent, commitMessage)
-    
+    const commitSha = await apiCheckout.updateFile(
+      request.filename,
+      modifiedContent,
+      commitMessage
+    )
+
     console.log(`[PATCH] ✓ Successfully applied patch to ${request.filename}`)
-    
+
     return {
       success: true,
       originalContent: currentFile.content,
       modifiedContent,
       commitSha,
+      appliedStartLine: request.functionStartLine || request.lineStart,
+      appliedEndLine: request.functionEndLine || request.lineEnd,
       // Set aliases for compatibility
       originalCode: currentFile.content,
       patchedCode: modifiedContent
     }
-    
   } catch (error) {
     return {
       success: false,
@@ -105,18 +120,21 @@ export async function rollbackPatchAPI(
 ): Promise<PatchResult> {
   try {
     console.log(`[ROLLBACK] Rolling back ${filename}`)
-    
+
     // Restore original content
     const commitMessage = `Rollback: Restore ${filename} to previous state`
-    const newCommitSha = await apiCheckout.updateFile(filename, originalContent, commitMessage)
-    
+    const newCommitSha = await apiCheckout.updateFile(
+      filename,
+      originalContent,
+      commitMessage
+    )
+
     console.log(`[ROLLBACK] ✓ Successfully rolled back ${filename}`)
-    
+
     return {
       success: true,
       commitSha: newCommitSha
     }
-    
   } catch (error) {
     return {
       success: false,

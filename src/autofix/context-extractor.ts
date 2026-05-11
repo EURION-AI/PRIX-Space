@@ -48,7 +48,7 @@ export function extractIssueContext(
   location: IssueLocation
 ): ExtractedContext | null {
   const absPath = path.resolve(workingDir, location.filename)
-  
+
   if (!fs.existsSync(absPath)) {
     console.error(`[CONTEXT] File not found: ${absPath}`)
     return null
@@ -65,8 +65,14 @@ export function extractIssueContext(
     const targetLines = lines.slice(targetStart, targetEnd).join('\n')
 
     // 2. Extract surrounding context (40 lines before/after)
-    const contextStart = Math.max(0, location.startLine - 1 - CONTEXT_CONFIG.SURROUNDING_LINES)
-    const contextEnd = Math.min(lines.length, location.endLine + CONTEXT_CONFIG.SURROUNDING_LINES)
+    const contextStart = Math.max(
+      0,
+      location.startLine - 1 - CONTEXT_CONFIG.SURROUNDING_LINES
+    )
+    const contextEnd = Math.min(
+      lines.length,
+      location.endLine + CONTEXT_CONFIG.SURROUNDING_LINES
+    )
     const surroundingContext = lines.slice(contextStart, contextEnd).join('\n')
 
     // 3. Try to identify containing function (for function-level replacement)
@@ -79,9 +85,10 @@ export function extractIssueContext(
     )
 
     // 4. Extract imports (critical for type resolution)
-    const imports = language === 'typescript' || language === 'javascript' 
-      ? extractImports(lines)
-      : undefined
+    const imports =
+      language === 'typescript' || language === 'javascript'
+        ? extractImports(lines)
+        : undefined
 
     const context: ExtractedContext = {
       filename: location.filename,
@@ -94,10 +101,11 @@ export function extractIssueContext(
 
     // Log context size for monitoring
     const totalSize = JSON.stringify(context).length
-    console.log(`[CONTEXT] Extracted ${totalSize} chars for ${location.filename}:${location.startLine}`)
+    console.log(
+      `[CONTEXT] Extracted ${totalSize} chars for ${location.filename}:${location.startLine}`
+    )
 
     return context
-
   } catch (err: any) {
     console.error(`[CONTEXT] Failed to extract context: ${err.message}`)
     return null
@@ -115,11 +123,21 @@ function findContainingFunction(
   language: string,
   absPath?: string,
   fileContent?: string
-): { name: string; startLine: number; endLine: number; code: string } | undefined {
-
+):
+  | {name: string; startLine: number; endLine: number; code: string}
+  | undefined {
   // Use ts-morph for TypeScript/JavaScript files (most reliable)
-  if ((language === 'typescript' || language === 'javascript') && fileContent && absPath) {
-    const result = findFunctionWithTsMorph(fileContent, targetLine, absPath, language)
+  if (
+    (language === 'typescript' || language === 'javascript') &&
+    fileContent &&
+    absPath
+  ) {
+    const result = findFunctionWithTsMorph(
+      fileContent,
+      targetLine,
+      absPath,
+      language
+    )
     if (result) return result
   }
 
@@ -136,7 +154,9 @@ function findFunctionWithTsMorph(
   targetLine: number,
   filePath: string,
   language: string
-): { name: string; startLine: number; endLine: number; code: string } | undefined {
+):
+  | {name: string; startLine: number; endLine: number; code: string}
+  | undefined {
   try {
     const project = new Project({
       useInMemoryFileSystem: true,
@@ -145,7 +165,9 @@ function findFunctionWithTsMorph(
       }
     })
 
-    const sourceFile = project.createSourceFile(filePath, content, { overwrite: true })
+    const sourceFile = project.createSourceFile(filePath, content, {
+      overwrite: true
+    })
 
     // Get all function-like declarations
     const functions: Array<{
@@ -178,7 +200,9 @@ function findFunctionWithTsMorph(
         const name = varDecl.getNameNode()?.getText() || 'anonymous'
         // Get the parent VariableStatement for the full range including 'const/let/var'
         const varStmt = varDecl.getParent()
-        const fullStart = varStmt ? varStmt.getStartLineNumber() : initializer.getStartLineNumber()
+        const fullStart = varStmt
+          ? varStmt.getStartLineNumber()
+          : initializer.getStartLineNumber()
         functions.push({
           name,
           start: fullStart,
@@ -189,10 +213,14 @@ function findFunctionWithTsMorph(
 
       // Function expression: const foo = function() {}
       if (initializerKind === SyntaxKind.FunctionExpression) {
-        const name = varDecl.getNameNode()?.getText() ||
-                     (initializer as any).getName?.() || 'anonymous'
+        const name =
+          varDecl.getNameNode()?.getText() ||
+          (initializer as any).getName?.() ||
+          'anonymous'
         const varStmt = varDecl.getParent()
-        const fullStart = varStmt ? varStmt.getStartLineNumber() : initializer.getStartLineNumber()
+        const fullStart = varStmt
+          ? varStmt.getStartLineNumber()
+          : initializer.getStartLineNumber()
         functions.push({
           name,
           start: fullStart,
@@ -202,7 +230,10 @@ function findFunctionWithTsMorph(
       }
 
       // Method declarations in classes: foo() {}
-      if (initializerKind === SyntaxKind.FunctionExpression || initializerKind === SyntaxKind.ArrowFunction) {
+      if (
+        initializerKind === SyntaxKind.FunctionExpression ||
+        initializerKind === SyntaxKind.ArrowFunction
+      ) {
         // Already handled above
       }
     }
@@ -221,7 +252,9 @@ function findFunctionWithTsMorph(
 
     // Collect exported function declarations
     for (const exportDecl of sourceFile.getExportedDeclarations()) {
-      const declarations = Array.isArray(exportDecl) ? exportDecl[1] : [exportDecl]
+      const declarations = Array.isArray(exportDecl)
+        ? exportDecl[1]
+        : [exportDecl]
       for (const decl of declarations) {
         const declKind = decl.getKind()
 
@@ -241,9 +274,14 @@ function findFunctionWithTsMorph(
           const init = (decl as any).getInitializer?.()
           if (init) {
             const initKind = init.getKind()
-            if (initKind === SyntaxKind.ArrowFunction || initKind === SyntaxKind.FunctionExpression) {
+            if (
+              initKind === SyntaxKind.ArrowFunction ||
+              initKind === SyntaxKind.FunctionExpression
+            ) {
               const varDecl = decl.getParent()
-              const fullStart = varDecl ? varDecl.getStartLineNumber() : decl.getStartLineNumber()
+              const fullStart = varDecl
+                ? varDecl.getStartLineNumber()
+                : decl.getStartLineNumber()
               functions.push({
                 name: (decl as any).getName?.() || 'anonymous',
                 start: fullStart,
@@ -261,7 +299,7 @@ function findFunctionWithTsMorph(
 
     // Binary search: find the function that contains the target line
     // We want the innermost function (the one with the latest start that still starts before target)
-    let bestMatch: typeof functions[0] | undefined
+    let bestMatch: (typeof functions)[0] | undefined
 
     for (const fn of functions) {
       // targetLine is 1-indexed from the caller
@@ -300,18 +338,22 @@ function findFunctionWithRegex(
   lines: string[],
   targetLine: number,
   language: string
-): { name: string; startLine: number; endLine: number; code: string } | undefined {
-
+):
+  | {name: string; startLine: number; endLine: number; code: string}
+  | undefined {
   // Improved regex patterns that support indented functions, const/let/var, exports, async, generics
   // Key fixes from original:
   // 1. Added ^\\s* to handle indented functions
   // 2. Generic arrow: \\w+\\s*<[^>]*>\\s*\\([^)]*\\)\\s*=>
   // 3. More robust nested paren handling
   const functionPatterns: Record<string, RegExp> = {
-    typescript: /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*[:=<]\s*(?:async\s*)?(?:\([^)]*\)|\s*<\s*[^>]*\s*>\s*\([^)]*\))\s*=>|(?:const|let|var)\s+(\w+)\s*[:=]\s*(?:async\s*)?\([^)]*\)\s*\{)/,
-    javascript: /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*[:=<]\s*(?:async\s*)?(?:\([^)]*\)|\s*<\s*[^>]*\s*>\s*\([^)]*\))\s*=>|(?:const|let|var)\s+(\w+)\s*[:=]\s*(?:async\s*)?\([^)]*\)\s*\{)/,
+    typescript:
+      /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*[:=<]\s*(?:async\s*)?(?:\([^)]*\)|\s*<\s*[^>]*\s*>\s*\([^)]*\))\s*=>|(?:const|let|var)\s+(\w+)\s*[:=]\s*(?:async\s*)?\([^)]*\)\s*\{)/,
+    javascript:
+      /^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*[:=<]\s*(?:async\s*)?(?:\([^)]*\)|\s*<\s*[^>]*\s*>\s*\([^)]*\))\s*=>|(?:const|let|var)\s+(\w+)\s*[:=]\s*(?:async\s*)?\([^)]*\)\s*\{)/,
     // Python: def and async def
-    python: /^\s*(?:async\s+)?def\s+(\w+)|^\s*(\w+)\s*=\s*(?:lambda|(?:async\s*)?def)/
+    python:
+      /^\s*(?:async\s+)?def\s+(\w+)|^\s*(\w+)\s*=\s*(?:lambda|(?:async\s*)?def)/
   }
 
   const pattern = functionPatterns[language]
@@ -334,7 +376,11 @@ function findFunctionWithRegex(
         let braceCount = 0
         let foundFirstBrace = false
 
-        for (let j = i; j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES; j++) {
+        for (
+          let j = i;
+          j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES;
+          j++
+        ) {
           const checkLine = lines[j]
 
           // Count braces (count ALL braces in the line, including first line)
@@ -363,12 +409,17 @@ function findFunctionWithRegex(
       // For Python or if brace detection failed, use indentation
       if (language === 'python') {
         const baseIndent = line.match(/^(\s*)/)?.[1]?.length || 0
-        for (let j = i + 1; j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES; j++) {
+        for (
+          let j = i + 1;
+          j < lines.length && j < i + CONTEXT_CONFIG.MAX_FUNCTION_LINES;
+          j++
+        ) {
           const checkLine = lines[j]
           const lineIndent = checkLine.match(/^(\s*)/)?.[1]?.length || 0
 
           // Empty lines or comments don't count
-          if (checkLine.trim() === '' || checkLine.trim().startsWith('#')) continue
+          if (checkLine.trim() === '' || checkLine.trim().startsWith('#'))
+            continue
 
           // Function ends when we hit same or lower indentation
           if (lineIndent <= baseIndent && checkLine.trim()) {
@@ -395,7 +446,7 @@ function findFunctionWithRegex(
  */
 function extractImports(lines: string[]): string[] {
   const imports: string[] = []
-  
+
   for (const line of lines) {
     // TypeScript/JavaScript import patterns
     if (/^\s*import\s+/.test(line) || /^\s*export\s+.*\s+from\s+/.test(line)) {
@@ -405,16 +456,21 @@ function extractImports(lines: string[]): string[] {
     else if (/^\s*(?:const|let|var)\s+.*\s+=\s+require\s*\(/.test(line)) {
       imports.push(line.trim())
     }
-    
+
     // Stop after we hit non-import code (imports are usually at top)
-    if (imports.length > 0 && line.trim() && !line.startsWith('import') && !line.startsWith('//')) {
+    if (
+      imports.length > 0 &&
+      line.trim() &&
+      !line.startsWith('import') &&
+      !line.startsWith('//')
+    ) {
       // Continue a bit more for type imports
       if (!line.includes('from ') && !line.includes('require')) {
         break
       }
     }
   }
-  
+
   return imports.slice(0, 20) // Cap at 20 imports
 }
 
@@ -423,7 +479,7 @@ function extractImports(lines: string[]): string[] {
  */
 function detectLanguage(filename: string): string {
   const ext = path.extname(filename).toLowerCase()
-  
+
   const langMap: Record<string, string> = {
     '.ts': 'typescript',
     '.tsx': 'typescript',
@@ -437,7 +493,7 @@ function detectLanguage(filename: string): string {
     '.c': 'c',
     '.rb': 'ruby'
   }
-  
+
   return langMap[ext] || 'unknown'
 }
 
@@ -447,38 +503,41 @@ function detectLanguage(filename: string): string {
  */
 export function formatContextForLLM(context: ExtractedContext): string {
   const parts: string[] = []
-  
+
   parts.push(`File: ${context.filename}`)
   parts.push(`Language: ${context.language}`)
-  
+
   if (context.imports && context.imports.length > 0) {
     parts.push(`\nRelevant Imports:`)
     context.imports.forEach(imp => parts.push(imp))
   }
-  
+
   if (context.containingFunction) {
     parts.push(`\nContaining Function: ${context.containingFunction.name}`)
     parts.push(`\n\`\`\`${context.language}`)
     parts.push(context.containingFunction.code)
     parts.push('```')
-    
+
     // Highlight the specific problematic lines within the function
     const targetStart = context.containingFunction.startLine
     const issueStartInFunc = targetStart
-    const issueEndInFunc = targetStart + context.targetLines.split('\n').length - 1
-    parts.push(`\n[ISSUE LOCATION: lines ${issueStartInFunc}-${issueEndInFunc} within function]`)
+    const issueEndInFunc =
+      targetStart + context.targetLines.split('\n').length - 1
+    parts.push(
+      `\n[ISSUE LOCATION: lines ${issueStartInFunc}-${issueEndInFunc} within function]`
+    )
   } else {
     // Fallback: show surrounding context
     parts.push(`\nCode Context:`)
     parts.push(`\n\`\`\`${context.language}`)
     parts.push(context.surroundingContext)
     parts.push('```')
-    
+
     parts.push(`\n[ISSUE LOCATION: target code]`)
     parts.push(`\n\`\`\`${context.language}`)
     parts.push(context.targetLines)
     parts.push('```')
   }
-  
+
   return parts.join('\n')
 }

@@ -14,9 +14,7 @@ import {type Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Bot} from './bot'
 import {type Prompts} from './prompts'
-
 import {getTokenCount} from './tokenizer'
-
 import {als} from './context'
 
 export const context: any = new Proxy({} as any, {

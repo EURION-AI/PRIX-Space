@@ -4,10 +4,7 @@ import {minimatch} from 'minimatch'
 
 import {TokenLimits} from './limits'
 
-
-
 export class Options {
-
   debug: boolean
 
   disableReview: boolean
@@ -50,10 +47,7 @@ export class Options {
 
   enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
 
-
-
   static readonly HEAVY_MODELS = [
-
     'openai/gpt-oss-120b',
 
     'openai/gpt-oss-120b:free',
@@ -69,11 +63,9 @@ export class Options {
     'openai/gpt-oss-20b',
 
     'meta-llama/llama-4-scout-17b-16e-instruct'
-
   ]
 
   static readonly LIGHT_MODELS = [
-
     'llama-3.1-8b-instant',
 
     'groq/compound',
@@ -81,11 +73,9 @@ export class Options {
     'groq/compound-mini',
 
     'llama-3.2-11b-vision-preview'
-
   ]
 
   static readonly SECURITY_MODELS = [
-
     'openai/gpt-oss-safeguard-20b',
 
     'meta-llama/llama-guard-4-12b',
@@ -93,13 +83,9 @@ export class Options {
     'meta-llama/llama-prompt-guard-2-86m',
 
     'meta-llama/llama-prompt-guard-2-22m'
-
   ]
 
-
-
   constructor(
-
     debug = true,
 
     disableReview = false,
@@ -137,9 +123,7 @@ export class Options {
     createRemedyPR = false,
 
     enableAutoPR = false
-
   ) {
-
     this.debug = debug
 
     this.disableReview = disableReview
@@ -178,20 +162,14 @@ export class Options {
 
     this.enableAutoPR = enableAutoPR
 
-
-
     this.lightTokenLimits = new TokenLimits(this.lightModel)
 
     this.heavyTokenLimits = new TokenLimits(this.heavyModel)
-
   }
-
-
 
   // print all options using core.info
 
   print(): void {
-
     info(`debug: ${this.debug}`)
 
     info(`disable_review: ${this.disableReview}`)
@@ -233,72 +211,42 @@ export class Options {
     info(`create_remedy_pr: ${this.createRemedyPR}`)
 
     info(`enable_auto_pr: ${this.enableAutoPR}`)
-
   }
 
-
-
   checkPath(path: string): boolean {
-
     const ok = this.pathFilters.check(path)
 
     info(`checking path: ${path} => ${ok}`)
 
     return ok
-
   }
-
 }
 
-
-
 export class PathFilter {
-
   private readonly rules: Array<[string /* rule */, boolean /* exclude */]>
 
-
-
   constructor(rules: string[] | null = null) {
-
     this.rules = []
 
     if (rules != null) {
-
       for (const rule of rules) {
-
         const trimmed = rule?.trim()
 
         if (trimmed) {
-
           if (trimmed.startsWith('!')) {
-
             this.rules.push([trimmed.substring(1).trim(), true])
-
           } else {
-
             this.rules.push([trimmed, false])
-
           }
-
         }
-
       }
-
     }
-
   }
 
-
-
   check(path: string): boolean {
-
     if (this.rules.length === 0) {
-
       return true
-
     }
-
-
 
     let included = false
 
@@ -306,65 +254,39 @@ export class PathFilter {
 
     let inclusionRuleExists = false
 
-
-
     for (const [rule, exclude] of this.rules) {
-
       if (minimatch(path, rule)) {
-
         if (exclude) {
-
           excluded = true
-
         } else {
-
           included = true
-
         }
-
       }
 
       if (!exclude) {
-
         inclusionRuleExists = true
-
       }
-
     }
 
-
-
     return (!inclusionRuleExists || included) && !excluded
-
   }
-
 }
 
-
-
 export class AIOptions {
-
   model: string
 
   tokenLimits: TokenLimits
 
-
-
-  constructor(model = 'openai/gpt-oss-120b:free', tokenLimits: TokenLimits | null = null) {
-
+  constructor(
+    model = 'openai/gpt-oss-120b:free',
+    tokenLimits: TokenLimits | null = null
+  ) {
     this.model = model
 
     if (tokenLimits != null) {
-
       this.tokenLimits = tokenLimits
-
     } else {
-
       this.tokenLimits = new TokenLimits(model)
-
     }
-
   }
-
 }
-

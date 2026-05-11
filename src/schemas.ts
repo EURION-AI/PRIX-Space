@@ -1,13 +1,40 @@
 /**
  * STRUCTURED OUTPUT SCHEMAS
- * 
+ *
  * This file defines JSON schemas for LLM responses to replace fragile regex parsing.
  * All LLM outputs should be validated against these schemas before use.
  */
 
 export interface ReviewIssue {
-  severity: 'critical' | 'major' | 'minor' | 'info' | 'error' | 'warning' | 'performance' | 'security' | 'bug'
-  type: 'security' | 'bug' | 'performance' | 'mutation' | 'syntax' | 'null-safety' | 'async' | 'memory' | 'best-practice' | 'logic' | 'error' | 'warning' | 'refactor' | 'style' | 'maintainability' | 'reliability' | 'usability' | 'accessibility'
+  severity:
+    | 'critical'
+    | 'major'
+    | 'minor'
+    | 'info'
+    | 'error'
+    | 'warning'
+    | 'performance'
+    | 'security'
+    | 'bug'
+  type:
+    | 'security'
+    | 'bug'
+    | 'performance'
+    | 'mutation'
+    | 'syntax'
+    | 'null-safety'
+    | 'async'
+    | 'memory'
+    | 'best-practice'
+    | 'logic'
+    | 'error'
+    | 'warning'
+    | 'refactor'
+    | 'style'
+    | 'maintainability'
+    | 'reliability'
+    | 'usability'
+    | 'accessibility'
   title: string
   description: string
   impact: string
@@ -39,14 +66,20 @@ export interface FixResponse {
  * Validate ReviewResponse against schema with PER-ISSUE TOLERANT validation
  * CRITICAL FIX: One malformed issue should not invalidate the entire response
  */
-export function validateReviewResponse(data: any): { valid: boolean; error?: string; parsed?: ReviewResponse; issuesRecovered?: number; totalIssues?: number } {
+export function validateReviewResponse(data: any): {
+  valid: boolean
+  error?: string
+  parsed?: ReviewResponse
+  issuesRecovered?: number
+  totalIssues?: number
+} {
   try {
     if (!data || typeof data !== 'object') {
-      return { valid: false, error: 'Response is not an object' }
+      return {valid: false, error: 'Response is not an object'}
     }
 
     if (!Array.isArray(data.issues)) {
-      return { valid: false, error: 'Missing or invalid issues array' }
+      return {valid: false, error: 'Missing or invalid issues array'}
     }
 
     const totalIssues = data.issues.length
@@ -65,8 +98,8 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
     }
 
     if (validIssues.length === 0) {
-      return { 
-        valid: false, 
+      return {
+        valid: false,
         error: `No valid issues found. Errors: ${errors.join('; ')}`,
         issuesRecovered: 0,
         totalIssues
@@ -79,16 +112,18 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
       issues: validIssues
     }
 
-    console.log(`PARSER: ✅ Per-issue validation: ${validIssues.length}/${totalIssues} issues recovered`)
-    
-    return { 
-      valid: true, 
+    console.log(
+      `PARSER: ✅ Per-issue validation: ${validIssues.length}/${totalIssues} issues recovered`
+    )
+
+    return {
+      valid: true,
       parsed: partialResponse as ReviewResponse,
       issuesRecovered: validIssues.length,
       totalIssues
     }
   } catch (e) {
-    return { valid: false, error: `Validation error: ${e}` }
+    return {valid: false, error: `Validation error: ${e}`}
   }
 }
 
@@ -96,8 +131,37 @@ export function validateReviewResponse(data: any): { valid: boolean; error?: str
  * Validate individual ReviewIssue
  */
 function validateReviewIssue(issue: any): string | null {
-  const validSeverities = ['critical', 'major', 'minor', 'info', 'error', 'warning', 'performance', 'security', 'bug']
-  const validTypes = ['security', 'bug', 'performance', 'mutation', 'syntax', 'null-safety', 'async', 'memory', 'best-practice', 'logic', 'error', 'warning', 'refactor', 'style', 'maintainability', 'reliability', 'usability', 'accessibility']
+  const validSeverities = [
+    'critical',
+    'major',
+    'minor',
+    'info',
+    'error',
+    'warning',
+    'performance',
+    'security',
+    'bug'
+  ]
+  const validTypes = [
+    'security',
+    'bug',
+    'performance',
+    'mutation',
+    'syntax',
+    'null-safety',
+    'async',
+    'memory',
+    'best-practice',
+    'logic',
+    'error',
+    'warning',
+    'refactor',
+    'style',
+    'maintainability',
+    'reliability',
+    'usability',
+    'accessibility'
+  ]
 
   if (!validSeverities.includes(issue.severity)) {
     return `Invalid severity: ${issue.severity}`
@@ -111,7 +175,10 @@ function validateReviewIssue(issue: any): string | null {
     return 'Missing or empty title'
   }
 
-  if (typeof issue.description !== 'string' || issue.description.trim().length === 0) {
+  if (
+    typeof issue.description !== 'string' ||
+    issue.description.trim().length === 0
+  ) {
     return 'Missing or empty description'
   }
 
@@ -119,7 +186,11 @@ function validateReviewIssue(issue: any): string | null {
     return 'Missing or empty impact'
   }
 
-  if (typeof issue.confidence !== 'number' || issue.confidence < 0 || issue.confidence > 1) {
+  if (
+    typeof issue.confidence !== 'number' ||
+    issue.confidence < 0 ||
+    issue.confidence > 1
+  ) {
     return 'Invalid confidence value'
   }
 
@@ -138,25 +209,29 @@ function validateReviewIssue(issue: any): string | null {
  * Parse JSON from LLM response with EXTREME tolerance for malformed outputs
  * This is CRITICAL - many valid detections are lost due to parser strictness
  */
-export function parseStructuredResponse(raw: string): { success: boolean; data?: ReviewResponse; error?: string } {
+export function parseStructuredResponse(raw: string): {
+  success: boolean
+  data?: ReviewResponse
+  error?: string
+} {
   // CRITICAL: Add null check to prevent substring error
   if (!raw) {
     console.log('PARSER: Null or empty response received')
-    return { success: false, error: 'Null or empty response' }
+    return {success: false, error: 'Null or empty response'}
   }
-  
+
   console.log('PARSER: Attempting to parse response, length:', raw.length)
   console.log('PARSER: Response preview:', raw.substring(0, 200))
-  
+
   let jsonStr = raw
-  
+
   // 1. Try to extract JSON from markdown code blocks (most common)
   const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
   if (jsonMatch) {
     jsonStr = jsonMatch[1]
     console.log('PARSER: Extracted from markdown block')
   }
-  
+
   // 2. Try to find JSON object boundaries if no markdown
   if (!jsonMatch) {
     const braceStart = raw.indexOf('{')
@@ -166,25 +241,25 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
       console.log('PARSER: Extracted using brace boundaries')
     }
   }
-  
+
   // 3. Clean common JSON issues
   jsonStr = jsonStr
-    .replace(/,\s*}/g, '}')  // Remove trailing commas
-    .replace(/,\s*]/g, ']')  // Remove trailing commas in arrays
-    .replace(/\\/g, '\\\\')  // Escape backslashes
+    .replace(/,\s*}/g, '}') // Remove trailing commas
+    .replace(/,\s*]/g, ']') // Remove trailing commas in arrays
+    .replace(/\\/g, '\\\\') // Escape backslashes
     .trim()
-  
+
   console.log('PARSER: Cleaned JSON string length:', jsonStr.length)
-  
+
   // 4. Try parsing with multiple fallback strategies
   try {
     console.log('PARSER: Attempting direct JSON parse...')
     const parsed = JSON.parse(jsonStr)
     const validation = validateReviewResponse(parsed)
-    
+
     if (validation.valid && validation.parsed) {
       console.log('PARSER: ✅ Direct parse successful')
-      return { success: true, data: validation.parsed }
+      return {success: true, data: validation.parsed}
     } else {
       console.log('PARSER: ❌ Validation failed:', validation.error)
       // Don't give up - try fixing common issues
@@ -192,38 +267,42 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
   } catch (e) {
     console.log('PARSER: ❌ Direct parse failed:', e)
   }
-  
+
   // 5. Attempt aggressive JSON repair for common LLM output issues
   try {
     console.log('PARSER: Attempting JSON repair...')
     const repaired = attemptJSONRepair(jsonStr)
     const parsed = JSON.parse(repaired)
     const validation = validateReviewResponse(parsed)
-    
+
     if (validation.valid && validation.parsed) {
       console.log('PARSER: ✅ Repair successful')
-      return { success: true, data: validation.parsed }
+      return {success: true, data: validation.parsed}
     } else {
       console.log('PARSER: ❌ Repair validation failed:', validation.error)
     }
   } catch (e) {
     console.log('PARSER: ❌ Repair failed:', e)
   }
-  
+
   // 6. Last resort: try to extract partial issues array
   try {
     console.log('PARSER: Attempting partial extraction...')
     const partial = extractPartialIssues(raw)
     if (partial.issues.length > 0) {
-      console.log('PARSER: ✅ Partial extraction successful, found', partial.issues.length, 'issues')
-      return { success: true, data: partial }
+      console.log(
+        'PARSER: ✅ Partial extraction successful, found',
+        partial.issues.length,
+        'issues'
+      )
+      return {success: true, data: partial}
     }
   } catch (e) {
     console.log('PARSER: ❌ Partial extraction failed:', e)
   }
-  
+
   console.log('PARSER: ❌ All parsing methods failed')
-  return { success: false, error: 'All parsing methods failed' }
+  return {success: false, error: 'All parsing methods failed'}
 }
 
 /**
@@ -231,26 +310,32 @@ export function parseStructuredResponse(raw: string): { success: boolean; data?:
  */
 function attemptJSONRepair(jsonStr: string): string {
   let repaired = jsonStr
-  
+
   // Fix unquoted property names
-  repaired = repaired.replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)/g, '$1"$2"$3')
-  
+  repaired = repaired.replace(
+    /([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)/g,
+    '$1"$2"$3'
+  )
+
   // Fix single quotes to double quotes
   repaired = repaired.replace(/'/g, '"')
-  
+
   // Fix missing quotes around string values
-  repaired = repaired.replace(/([{,]\s*"[^"]+"\s*:\s*)([^"\[\{\d][^,\[\{]*?)(\s*[},])/g, '$1"$2"$3')
-  
+  repaired = repaired.replace(
+    /([{,]\s*"[^"]+"\s*:\s*)([^"\[\{\d][^,\[\{]*?)(\s*[},])/g,
+    '$1"$2"$3'
+  )
+
   // Remove comments
   repaired = repaired.replace(/\/\*[\s\S]*?\*\//g, '')
   repaired = repaired.replace(/\/\/.*$/gm, '')
-  
+
   // Fix boolean values
   repaired = repaired.replace(/"(true|false)"/g, '$1')
-  
+
   // Fix null values
   repaired = repaired.replace(/"null"/g, 'null')
-  
+
   return repaired
 }
 
@@ -259,28 +344,30 @@ function attemptJSONRepair(jsonStr: string): string {
  */
 function extractPartialIssues(raw: string): ReviewResponse {
   const issues: ReviewIssue[] = []
-  
+
   // Improved regex pattern to handle malformed escape sequences
   // More permissive: allows for escaped quotes, backticks, and other malformed content
   const issuePattern = /\{[\s\S]*?"confidence"\s*:\s*[\d.]+\s*[\s\S]*?\}/g
   const matches = raw.match(issuePattern)
-  
+
   if (matches) {
-    console.log(`PARSER: Found ${matches.length} potential issue objects with improved regex`)
-    
+    console.log(
+      `PARSER: Found ${matches.length} potential issue objects with improved regex`
+    )
+
     for (const match of matches) {
       try {
         // Pre-repair: fix common escape sequence issues
-        let repairedMatch = match
+        const repairedMatch = match
           .replace(/\\"/g, '"') // Fix double-escaped quotes
           .replace(/\\`/g, '`') // Fix escaped backticks
           .replace(/\\\\/g, '\\') // Fix double backslashes
           .replace(/"__main__\\":/g, '"__main__":') // Fix specific malformed escape
-        
+
         // Try to parse individual issue objects
         const fixed = attemptJSONRepair(repairedMatch)
         const issue = JSON.parse(fixed)
-        
+
         // Minimal validation - if it has required fields, keep it
         if (issue.startLine && issue.severity && issue.title) {
           issues.push(issue as ReviewIssue)
@@ -292,8 +379,10 @@ function extractPartialIssues(raw: string): ReviewResponse {
       }
     }
   }
-  
-  console.log(`PARSER: Partial extraction complete: ${issues.length}/${matches?.length || 0} issues recovered`)
+
+  console.log(
+    `PARSER: Partial extraction complete: ${issues.length}/${matches?.length || 0} issues recovered`
+  )
   return {
     issues,
     confidence: 0.5 // Low confidence for partial extraction
@@ -305,7 +394,6 @@ function extractPartialIssues(raw: string): ReviewResponse {
  */
 function generateFixDirection(issue: ReviewIssue): string | null {
   const desc = issue.description.toLowerCase()
-  const title = issue.title.toLowerCase()
 
   // Null check
   if (desc.includes('null') || desc.includes('undefined')) {
@@ -313,12 +401,20 @@ function generateFixDirection(issue: ReviewIssue): string | null {
   }
 
   // Async/await
-  if (desc.includes('async') || desc.includes('await') || desc.includes('promise')) {
+  if (
+    desc.includes('async') ||
+    desc.includes('await') ||
+    desc.includes('promise')
+  ) {
     return 'Ensure async operations are properly awaited or handled with Promise chaining.'
   }
 
   // Type mismatch
-  if (desc.includes('type') || desc.includes('string') || desc.includes('number')) {
+  if (
+    desc.includes('type') ||
+    desc.includes('string') ||
+    desc.includes('number')
+  ) {
     return 'Validate input types and add type coercion or type guards as needed.'
   }
 
@@ -333,7 +429,11 @@ function generateFixDirection(issue: ReviewIssue): string | null {
   }
 
   // Division by zero
-  if (desc.includes('division') || desc.includes('divide') || desc.includes('/')) {
+  if (
+    desc.includes('division') ||
+    desc.includes('divide') ||
+    desc.includes('/')
+  ) {
     return 'Validate denominator is not zero before performing division.'
   }
 
@@ -343,48 +443,65 @@ function generateFixDirection(issue: ReviewIssue): string | null {
 /**
  * Render ReviewResponse to markdown comment with PROMINENT confidence display
  */
-export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astValid: boolean; remedy?: string; skipImpact?: boolean }): string {
-  const severityEmoji = {
-    critical: '🔴',
-    major: '🟠',
-    minor: '🟡',
-    info: '🔵',
-    error: '🔴',
-    warning: '🟠',
-    performance: '⚡',
-    security: '🔒',
-    bug: '🐛'
-  }[issue.severity] || '⚪'
+export function renderReviewComment(
+  issue: ReviewIssue,
+  validationInfo?: {astValid: boolean; remedy?: string; skipImpact?: boolean}
+): string {
+  const severityEmoji =
+    {
+      critical: '🔴',
+      major: '🟠',
+      minor: '🟡',
+      info: '🔵',
+      error: '🔴',
+      warning: '🟠',
+      performance: '⚡',
+      security: '🔒',
+      bug: '🐛'
+    }[issue.severity] || '⚪'
 
-  const severityLabel = {
-    critical: 'Critical',
-    major: 'Major',
-    minor: 'Minor',
-    info: 'Info',
-    error: 'Error',
-    warning: 'Warning',
-    performance: 'Performance',
-    security: 'Security',
-    bug: 'Bug'
-  }[issue.severity] || 'Unknown'
+  const severityLabel =
+    {
+      critical: 'Critical',
+      major: 'Major',
+      minor: 'Minor',
+      info: 'Info',
+      error: 'Error',
+      warning: 'Warning',
+      performance: 'Performance',
+      security: 'Security',
+      bug: 'Bug'
+    }[issue.severity] || 'Unknown'
 
-  const confidenceLevel = issue.confidence >= 0.8 ? 'High' : issue.confidence >= 0.5 ? 'Medium' : 'Low'
-  const confidenceEmoji = issue.confidence >= 0.8 ? '✅' : issue.confidence >= 0.5 ? '⚠️' : '❌'
+  const confidenceLevel =
+    issue.confidence >= 0.8
+      ? 'High'
+      : issue.confidence >= 0.5
+        ? 'Medium'
+        : 'Low'
+  const confidenceEmoji =
+    issue.confidence >= 0.8 ? '✅' : issue.confidence >= 0.5 ? '⚠️' : '❌'
   const confidencePercent = Math.round(issue.confidence * 100)
 
   // PROMINENT confidence display at the top
   let markdown = `${severityEmoji} ${issue.type} | ${severityLabel}\n\n*${issue.title}*\n\n${issue.description}\n\n**Confidence:** ${confidenceEmoji} **${confidenceLevel}** (${confidencePercent}%)\n`
 
   // Add risk level based on severity and confidence
-  const riskLevel = issue.severity === 'critical' && issue.confidence >= 0.8 ? '🔴 HIGH RISK' :
-                   issue.severity === 'major' && issue.confidence >= 0.7 ? '🟠 MEDIUM RISK' :
-                   issue.severity === 'critical' && issue.confidence < 0.7 ? '🟠 MEDIUM RISK' :
-                   '🟡 LOW RISK'
-  
+  const riskLevel =
+    issue.severity === 'critical' && issue.confidence >= 0.8
+      ? '🔴 HIGH RISK'
+      : issue.severity === 'major' && issue.confidence >= 0.7
+        ? '🟠 MEDIUM RISK'
+        : issue.severity === 'critical' && issue.confidence < 0.7
+          ? '🟠 MEDIUM RISK'
+          : '🟡 LOW RISK'
+
   markdown += `**Risk:** ${riskLevel}\n\n`
 
   if (validationInfo) {
-    const validationStatus = validationInfo.astValid ? '✅ Validated' : '⚠️ Unvalidated'
+    const validationStatus = validationInfo.astValid
+      ? '✅ Validated'
+      : '⚠️ Unvalidated'
     markdown += `**Validated:** ${validationStatus}\n\n`
   }
 
@@ -393,23 +510,32 @@ export function renderReviewComment(issue: ReviewIssue, validationInfo?: { astVa
   }
 
   // EXTREMELY SAFE FIXES ONLY: Only show for high-confidence, AST-validated, simple issues
-  const isSafeFixType = ['null check', 'missing await', 'typo', 'condition', 'unused variable'].some(safe =>
-    issue.title.toLowerCase().includes(safe) || issue.description.toLowerCase().includes(safe)
+  const isSafeFixType = [
+    'null check',
+    'missing await',
+    'typo',
+    'condition',
+    'unused variable'
+  ].some(
+    safe =>
+      issue.title.toLowerCase().includes(safe) ||
+      issue.description.toLowerCase().includes(safe)
   )
-  const isExtremelySafe = (
+  const isExtremelySafe =
     issue.fix &&
     validationInfo?.astValid &&
     issue.confidence >= 0.9 &&
     issue.severity !== 'critical' &&
     isSafeFixType
-  )
 
   if (isExtremelySafe) {
     markdown += `<details>\n<summary>🛠 Suggested Fix</summary>\n\n\`\`\`diff\n${issue.fix}\n\`\`\`\n\n</details>\n\n---\n\n`
   }
 
   if (validationInfo) {
-    const validationStatus = validationInfo.astValid ? '✅ AST validation passed' : '❌ AST validation failed'
+    const validationStatus = validationInfo.astValid
+      ? '✅ AST validation passed'
+      : '❌ AST validation failed'
     markdown += `<details>\n<summary>⚙️ Validation</summary>\n\n${validationStatus}\n\n</details>\n\n`
   }
 

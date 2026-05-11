@@ -47,25 +47,25 @@ function normalizePath(path: string): string {
  */
 function normalizeType(type: string): string {
   const typeMap: Record<string, string> = {
-    'mutation': 'mutation',
-    'mutating': 'mutation',
-    'mutate': 'mutation',
-    'async': 'async',
-    'race': 'async',
-    'promise': 'async',
+    mutation: 'mutation',
+    mutating: 'mutation',
+    mutate: 'mutation',
+    async: 'async',
+    race: 'async',
+    promise: 'async',
     'null-safety': 'null-safety',
-    'null': 'null-safety',
-    'undefined': 'null-safety',
-    'security': 'security',
-    'vulnerability': 'security',
-    'performance': 'performance',
-    'slow': 'performance',
-    'syntax': 'syntax',
-    'error': 'syntax',
-    'bug': 'bug',
-    'logic': 'bug'
+    null: 'null-safety',
+    undefined: 'null-safety',
+    security: 'security',
+    vulnerability: 'security',
+    performance: 'performance',
+    slow: 'performance',
+    syntax: 'syntax',
+    error: 'syntax',
+    bug: 'bug',
+    logic: 'bug'
   }
-  
+
   const normalized = type.toLowerCase()
   return typeMap[normalized] || normalized
 }
@@ -87,7 +87,7 @@ function normalizeLineRange(start: number, end: number): string {
  */
 function extractSemanticMeaning(description: string, type: string): string {
   // Remove weak phrases and normalize
-  let normalized = description
+  const normalized = description
     .toLowerCase()
     .replace(/\b(may|might|could|possibly|perhaps|seems|appears)\b/g, '')
     .replace(/\b(the|a|an|is|are|was|were|be|been|being)\b/g, '')
@@ -107,7 +107,10 @@ function extractSemanticMeaning(description: string, type: string): string {
  * Generate n-grams from text for similarity comparison
  */
 function generateNGrams(text: string, n: number = 2): Set<string> {
-  const words = text.toLowerCase().split(/\s+/).filter(w => w.length > 0)
+  const words = text
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(w => w.length > 0)
   const ngrams = new Set<string>()
 
   for (let i = 0; i <= words.length - n; i++) {
@@ -135,8 +138,16 @@ function jaccardSimilarity(set1: Set<string>, set2: Set<string>): number {
  */
 function calculateSemanticSimilarity(desc1: string, desc2: string): number {
   // Normalize descriptions
-  const normalized1 = desc1.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
-  const normalized2 = desc2.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalized1 = desc1
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const normalized2 = desc2
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 
   // Generate bigrams for both descriptions
   const ngrams1 = generateNGrams(normalized1, 2)
@@ -168,7 +179,7 @@ function generateSemanticHash(
     lineRange: normalizeLineRange(startLine, endLine),
     semantic: extractSemanticMeaning(description, type)
   }
-  
+
   const signatureString = JSON.stringify(signature)
   return simpleHash(signatureString)
 }
@@ -246,7 +257,11 @@ export async function isDuplicateIssue(
 
   // Check for paraphrases using semantic similarity
   const SIMILARITY_THRESHOLD = 0.6 // 60% similarity threshold for paraphrases
-  const normalizedDesc = description.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalizedDesc = description
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 
   for (const [cachedHash, cachedDesc] of semanticCache.entries()) {
     const similarity = calculateSemanticSimilarity(normalizedDesc, cachedDesc)
@@ -270,7 +285,11 @@ export async function registerIssue(
   description: string
 ): Promise<void> {
   const hash = generateSemanticHash(path, type, startLine, endLine, description)
-  const normalizedDesc = description.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalizedDesc = description
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 
   // Store in dedup cache
   await dedupCache.add(hash)
@@ -290,8 +309,8 @@ export async function clearDedupCache(): Promise<void> {
 /**
  * Get dedup cache statistics
  */
-export async function getDedupStats(): Promise<{ size: number }> {
-  return { size: await dedupCache.size() }
+export async function getDedupStats(): Promise<{size: number}> {
+  return {size: await dedupCache.size()}
 }
 
 /**

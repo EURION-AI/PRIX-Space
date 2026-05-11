@@ -1,6 +1,6 @@
 /**
  * Prompt Builder for AI Autofix
- * 
+ *
  * Constructs focused, deterministic prompts for code generation.
  * Goal: Get raw code patches, not explanations.
  */
@@ -11,7 +11,12 @@ export interface IssueDetails {
   title: string
   description: string
   severity: 'critical' | 'major' | 'minor' | 'info'
-  category: 'performance' | 'security' | 'reliability' | 'maintainability' | 'syntax'
+  category:
+    | 'performance'
+    | 'security'
+    | 'reliability'
+    | 'maintainability'
+    | 'syntax'
   lineStart: number
   lineEnd: number
 }
@@ -26,16 +31,16 @@ export interface AutofixPrompt {
  * Issues that are deterministically autofixable vs require human judgment
  */
 export const AUTOFIXABLE_CATEGORIES = [
-  'performance',      // O(n²)→O(n), memory leaks, etc
-  'security',         // SQL injection, XSS, unsafe eval
-  'reliability',      // Null checks, error handling, race conditions
-  'syntax'            // Missing semicolons, type errors
+  'performance', // O(n²)→O(n), memory leaks, etc
+  'security', // SQL injection, XSS, unsafe eval
+  'reliability', // Null checks, error handling, race conditions
+  'syntax' // Missing semicolons, type errors
 ] as const
 
 export const REVIEW_ONLY_CATEGORIES = [
-  'maintainability',  // "consider refactoring", "too complex"
-  'architecture',     // Design pattern suggestions
-  'vague'             // Ambiguous suggestions
+  'maintainability', // "consider refactoring", "too complex"
+  'architecture', // Design pattern suggestions
+  'vague' // Ambiguous suggestions
 ]
 
 /**
@@ -44,16 +49,18 @@ export const REVIEW_ONLY_CATEGORIES = [
 export function isAutofixable(issue: IssueDetails): boolean {
   // Never autofix critical without review
   if (issue.severity === 'critical') return false
-  
+
   // Only autofix specific categories
-  const autofixable = (AUTOFIXABLE_CATEGORIES as readonly string[]).includes(issue.category)
-  
+  const autofixable = (AUTOFIXABLE_CATEGORIES as readonly string[]).includes(
+    issue.category
+  )
+
   // High severity + autofixable category = still needs caution
   if (issue.severity === 'major' && issue.category === 'security') {
     // Major security issues should be flagged for review but we can suggest
     return true // But mark as draft
   }
-  
+
   return autofixable
 }
 
@@ -64,7 +71,6 @@ export function buildAutofixPrompt(
   context: ExtractedContext,
   issue: IssueDetails
 ): AutofixPrompt {
-  
   const systemPrompt = `You are a precise code fix generator.
 
 TASK: Fix the specific issue in the provided code.
@@ -87,20 +93,25 @@ DO NOT:
 - Return partial snippets that break compilation`
 
   const userPrompt = buildUserPrompt(context, issue)
-  
+
   return {
     systemPrompt,
     userPrompt,
-    expectedFormat: context.containingFunction ? 'function_replacement' : 'code_only'
+    expectedFormat: context.containingFunction
+      ? 'function_replacement'
+      : 'code_only'
   }
 }
 
 /**
  * Build the user-facing portion of the prompt
  */
-function buildUserPrompt(context: ExtractedContext, issue: IssueDetails): string {
+function buildUserPrompt(
+  context: ExtractedContext,
+  issue: IssueDetails
+): string {
   const parts: string[] = []
-  
+
   // Issue header
   parts.push(`Issue Type: ${issue.category.toUpperCase()}`)
   parts.push(`Severity: ${issue.severity.toUpperCase()}`)
@@ -109,24 +120,28 @@ function buildUserPrompt(context: ExtractedContext, issue: IssueDetails): string
     parts.push(`Function: ${context.containingFunction.name}`)
   }
   parts.push('')
-  
+
   // Issue description
   parts.push(`ISSUE:`)
   parts.push(issue.title)
   parts.push('')
   parts.push(issue.description)
   parts.push('')
-  
+
   // Code context - ONLY show complete function, no misleading line ranges
   if (context.containingFunction) {
-    parts.push(`CURRENT FUNCTION CODE (lines ${context.containingFunction.startLine}-${context.containingFunction.endLine}):`)
+    parts.push(
+      `CURRENT FUNCTION CODE (lines ${context.containingFunction.startLine}-${context.containingFunction.endLine}):`
+    )
     parts.push('```' + context.language)
     parts.push(context.containingFunction.code)
     parts.push('```')
     parts.push('')
-    
+
     // Note: Issue is within this function, model should identify the problem from description
-    parts.push(`NOTE: The issue is located at lines ${issue.lineStart}-${issue.lineEnd} within the function above.`)
+    parts.push(
+      `NOTE: The issue is located at lines ${issue.lineStart}-${issue.lineEnd} within the function above.`
+    )
     parts.push('')
   } else {
     // Fallback: show surrounding context
@@ -135,14 +150,14 @@ function buildUserPrompt(context: ExtractedContext, issue: IssueDetails): string
     parts.push(context.surroundingContext)
     parts.push('```')
     parts.push('')
-    
+
     parts.push(`TARGET LINES (${issue.lineStart}-${issue.lineEnd}):`)
     parts.push('```' + context.language)
     parts.push(context.targetLines)
     parts.push('```')
     parts.push('')
   }
-  
+
   // Requirements
   parts.push(`REQUIREMENTS:`)
   parts.push(`- Fix the ${issue.category} issue: ${issue.title}`)
@@ -152,10 +167,10 @@ function buildUserPrompt(context: ExtractedContext, issue: IssueDetails): string
   parts.push(`- Return the complete fixed function/class`)
   parts.push(`- NO explanations, ONLY code`)
   parts.push('')
-  
+
   // Final instruction
   parts.push(`RETURN THE FIXED CODE NOW:`)
-  
+
   return parts.join('\n')
 }
 

@@ -14,7 +14,9 @@ let githubLimitInstance: ReturnType<typeof pLimit> | null = null
 export function getAiLimit(limit: number = 1): ReturnType<typeof pLimit> {
   if (!aiLimitInstance) {
     aiLimitInstance = pLimit(limit)
-    console.log(`[CONCURRENCY] Initialized global AI queue with limit: ${limit}`)
+    console.log(
+      `[CONCURRENCY] Initialized global AI queue with limit: ${limit}`
+    )
   }
   return aiLimitInstance
 }
@@ -25,7 +27,9 @@ export function getAiLimit(limit: number = 1): ReturnType<typeof pLimit> {
 export function getGithubLimit(limit: number = 20): ReturnType<typeof pLimit> {
   if (!githubLimitInstance) {
     githubLimitInstance = pLimit(limit)
-    console.log(`[CONCURRENCY] Initialized global GitHub queue with limit: ${limit}`)
+    console.log(
+      `[CONCURRENCY] Initialized global GitHub queue with limit: ${limit}`
+    )
   }
   return githubLimitInstance
 }

@@ -15,24 +15,43 @@ export class ApiCheckout {
   private octokit: any
   private owner: string
   private repo: string
-  private ref: string
+  private commitSha: string
+  private branchName?: string
   private cache: Map<string, FileInfo> = new Map()
 
-  constructor(probotContext?: any) {
+  constructor(
+    probotContext?: any,
+    options?: {owner?: string; repo?: string; ref?: string; branch?: string}
+  ) {
     // Use passed probotContext or get from async context
     const ctx = probotContext || getCurrentContext()
-    if (!ctx) throw new Error('No context available')
-    
-    this.octokit = ctx.probotContext.octokit
-    this.owner = ctx.repo.owner
-    this.repo = ctx.repo.repo
-    
-    // Safely access pull_request head
-    const pullRequest = ctx.probotContext.payload?.pull_request
-    if (!pullRequest?.head?.sha) {
-      throw new Error('Pull request head information not available')
+    if (!ctx && !options)
+      throw new Error('No context available and no options provided')
+
+    this.octokit = ctx?.probotContext?.octokit || ctx?.octokit
+    this.owner = options?.owner || ctx?.repo?.owner
+    this.repo = options?.repo || ctx?.repo?.repo
+
+    // Primary source: options
+    if (options?.ref) {
+      this.commitSha = options.ref
+    } else {
+      // Fallback: pull_request payload
+      const pullRequest =
+        ctx?.probotContext?.payload?.pull_request || ctx?.payload?.pull_request
+      if (pullRequest?.head?.sha) {
+        this.commitSha = pullRequest.head.sha
+      } else {
+        throw new Error(
+          'No commit SHA (ref) available for checkout. For issue_comment events, please provide ref in options.'
+        )
+      }
     }
-    this.ref = pullRequest.head.sha
+
+    this.branchName =
+      options?.branch ||
+      ctx?.probotContext?.payload?.pull_request?.head?.ref ||
+      ctx?.payload?.pull_request?.head?.ref
   }
 
   /**
@@ -49,7 +68,7 @@ export class ApiCheckout {
         owner: this.owner,
         repo: this.repo,
         path: path,
-        ref: this.ref
+        ref: this.commitSha
       })
 
       // Handle both file and directory responses
@@ -57,7 +76,9 @@ export class ApiCheckout {
         throw new Error(`Path ${path} is a directory, not a file`)
       }
 
-      const content = Buffer.from(response.data.content, 'base64').toString('utf-8')
+      const content = Buffer.from(response.data.content, 'base64').toString(
+        'utf-8'
+      )
       const fileInfo: FileInfo = {
         path,
         content,
@@ -67,7 +88,6 @@ export class ApiCheckout {
       // Cache the result
       this.cache.set(path, fileInfo)
       return fileInfo
-
     } catch (error) {
       throw new Error(`Failed to get file ${path}: ${error}`)
     }
@@ -76,9 +96,13 @@ export class ApiCheckout {
   /**
    * Update file content via GitHub API
    */
-  async updateFile(path: string, newContent: string, message: string): Promise<string> {
+  async updateFile(
+    path: string,
+    newContent: string,
+    message: string
+  ): Promise<string> {
     const currentFile = await this.getFile(path)
-    
+
     try {
       const response = await this.octokit.repos.createOrUpdateFileContents({
         owner: this.owner,
@@ -87,7 +111,7 @@ export class ApiCheckout {
         message: message,
         content: Buffer.from(newContent).toString('base64'),
         sha: currentFile.sha,
-        branch: this.ref
+        branch: this.branchName || this.commitSha
       })
 
       // Update cache
@@ -99,7 +123,6 @@ export class ApiCheckout {
       this.cache.set(path, updatedFile)
 
       return response.data.commit.sha
-
     } catch (error) {
       throw new Error(`Failed to update file ${path}: ${error}`)
     }
@@ -108,7 +131,11 @@ export class ApiCheckout {
   /**
    * Create a new file via GitHub API
    */
-  async createFile(path: string, content: string, message: string): Promise<string> {
+  async createFile(
+    path: string,
+    content: string,
+    message: string
+  ): Promise<string> {
     try {
       const response = await this.octokit.repos.createOrUpdateFileContents({
         owner: this.owner,
@@ -116,7 +143,7 @@ export class ApiCheckout {
         path: path,
         message: message,
         content: Buffer.from(content).toString('base64'),
-        branch: this.ref
+        branch: this.branchName || this.commitSha
       })
 
       // Update cache
@@ -128,7 +155,6 @@ export class ApiCheckout {
       this.cache.set(path, newFile)
 
       return response.data.commit.sha
-
     } catch (error) {
       throw new Error(`Failed to create file ${path}: ${error}`)
     }
@@ -143,7 +169,7 @@ export class ApiCheckout {
         owner: this.owner,
         repo: this.repo,
         path: path,
-        ref: this.ref
+        ref: this.commitSha
       })
 
       if (!Array.isArray(response.data)) {
@@ -153,7 +179,6 @@ export class ApiCheckout {
       return response.data
         .filter((item: any) => item.type === 'file')
         .map((item: any) => item.path)
-
     } catch (error) {
       throw new Error(`Failed to get directory ${path}: ${error}`)
     }
@@ -167,14 +192,13 @@ export class ApiCheckout {
       const response = await this.octokit.git.getTree({
         owner: this.owner,
         repo: this.repo,
-        tree_sha: this.ref,
+        tree_sha: this.commitSha,
         recursive: true
       })
 
       return response.data.tree
         .filter((item: any) => item.type === 'blob')
         .map((item: any) => item.path)
-
     } catch (error) {
       throw new Error(`Failed to get repository tree: ${error}`)
     }

@@ -1,17 +1,29 @@
 /**
  * Autofix Orchestrator
- * 
+ *
  * Main entry point for AI-driven code fixing.
  * Replaces heuristic patches with LLM-generated targeted fixes.
- * 
+ *
  * Architecture:
  *   Review Issue → Extract Context → Build Prompt → LLM Generates Patch → Safe Apply → Verify
  */
 
-import {extractIssueContextAPI, formatContextForLLMAPI, IssueLocation} from './api-context-extractor'
+import {
+  extractIssueContextAPI,
+  IssueLocation
+} from './api-context-extractor'
 import {ApiCheckout} from '../api-checkout'
-import {buildAutofixPrompt, isAutofixable, IssueDetails, AUTOFIXABLE_CATEGORIES} from './prompt-builder'
-import {applyPatchAPI, rollbackPatchAPI, PatchResult, PatchRequest} from './api-patch-applicator'
+import {
+  buildAutofixPrompt,
+  isAutofixable,
+  IssueDetails,
+  AUTOFIXABLE_CATEGORIES
+} from './prompt-builder'
+import {
+  applyPatchAPI,
+  PatchResult,
+  PatchRequest
+} from './api-patch-applicator'
 
 // Import probotContext for context passing
 import {getCurrentContext} from '../context'
@@ -56,16 +68,19 @@ export async function processIssueForAutofix(
   llmClient: any, // Your Bot class or similar
   probotContext?: any // Optional probotContext for API checkout
 ): Promise<AutofixResult> {
-  
   console.log(`[AUTOFIX] Processing issue: ${issue.title} (${issue.category})`)
 
   // Step 1: Check if issue is autofixable
-  const enabledCategories = options.enabledCategories || [...AUTOFIXABLE_CATEGORIES]
+  const enabledCategories = options.enabledCategories || [
+    ...AUTOFIXABLE_CATEGORIES
+  ]
   const categoryEnabled = enabledCategories.includes(issue.category)
   const severityAllowed = !options.maxSeverity || issue.severity !== 'critical'
-  
+
   if (!isAutofixable(issue) || !categoryEnabled || !severityAllowed) {
-    console.log(`[AUTOFIX] Issue skipped: category=${issue.category}, severity=${issue.severity}`)
+    console.log(
+      `[AUTOFIX] Issue skipped: category=${issue.category}, severity=${issue.severity}`
+    )
     return {
       success: false,
       issue,
@@ -77,13 +92,11 @@ export async function processIssueForAutofix(
   }
 
   // Step 2: Extract localized context
-  console.log(`[AUTOFIX] Extracting context for ${location.filename}:${location.startLine}`)
+  console.log(
+    `[AUTOFIX] Extracting context for ${location.filename}:${location.startLine}`
+  )
   const context = await extractIssueContextAPI(options.apiCheckout, location)
-  
-  // Step 3: Build LLM prompt
-  console.log(`[AUTOFIX] Building prompt`)
-  const prompt = buildAutofixPrompt(context, issue)
-  
+
   if (!context) {
     return {
       success: false,
@@ -102,16 +115,16 @@ export async function processIssueForAutofix(
   // Step 4: Call LLM to generate patch
   console.log(`[AUTOFIX] Calling LLM for patch generation`)
   let generatedCode: string | null = null
-  
+
   try {
     // Use your existing Bot class
     const [response] = await llmClient.chat(
       `${prompt.systemPrompt}\n\n${prompt.userPrompt}`,
       {}
     )
-    
+
     generatedCode = cleanLLMResponse(response)
-    
+
     if (!generatedCode) {
       return {
         success: false,
@@ -125,7 +138,6 @@ export async function processIssueForAutofix(
     }
 
     console.log(`[AUTOFIX] LLM generated ${generatedCode.length} chars of code`)
-
   } catch (err: any) {
     return {
       success: false,
@@ -192,17 +204,21 @@ export async function batchProcessIssues(
   options: AutofixOptions,
   llmClient: any
 ): Promise<AutofixResult[]> {
-  
   const results: AutofixResult[] = []
-  
+
   for (const {issue, location} of issues) {
-    const result = await processIssueForAutofix(issue, location, options, llmClient)
+    const result = await processIssueForAutofix(
+      issue,
+      location,
+      options,
+      llmClient
+    )
     results.push(result)
-    
+
     // Small delay to avoid rate limits
     await new Promise(r => setTimeout(r, 500))
   }
-  
+
   return results
 }
 
@@ -214,30 +230,39 @@ export function extractChangedContent(
   originalLines: string[],
   newLines: string[],
   startLine: number,
-  endLine: number
+  endLine: number,
+  remedyOverride?: string
 ): string | null {
-  // Simple approach: find the diff and extract changed lines
-  // In a real implementation, this would use a proper diff algorithm
-  
+  // If we have an explicit remedy from the LLM, use it!
+  // This is much safer than trying to extract it from the patched file.
+  if (remedyOverride) {
+    return remedyOverride
+  }
+
+  // Fallback: robust extraction
   // If line counts are same, extract the changed region
   if (originalLines.length === newLines.length) {
     const changedLines: string[] = []
     let foundChange = false
-    
-    for (let i = 0; i < originalLines.length; i++) {
+
+    // We only care about the region around the suspected change
+    const startIdx = Math.max(0, startLine - 5)
+    const endIdx = Math.min(newLines.length, endLine + 5)
+
+    for (let i = startIdx; i < endIdx; i++) {
       if (originalLines[i] !== newLines[i]) {
         changedLines.push(newLines[i])
         foundChange = true
       }
     }
-    
+
     if (foundChange) {
       return changedLines.join('\n')
     }
   }
-  
-  // If different lengths, return the whole function or region
-  // This is a simplified version - real implementation would be smarter
+
+  // If different lengths or no specific change found, return the slice of the new code
+  // representing the requested range.
   return newLines.slice(startLine - 1, endLine).join('\n') || null
 }
 
@@ -294,34 +319,57 @@ function cleanLLMResponse(response: string): string | null {
 /**
  * Classification helper: Determine issue category from title/description
  */
-export function classifyIssue(title: string, description: string): IssueDetails['category'] {
+export function classifyIssue(
+  title: string,
+  description: string
+): IssueDetails['category'] {
   const text = `${title} ${description}`.toLowerCase()
-  
+
   // Performance patterns
-  if (/\b(n²|quadratic|o\(n\^2\)|inefficient|slow|performance|memory leak|cache|optimize|complexity)\b/.test(text)) {
+  if (
+    /\b(n²|quadratic|o\(n\^2\)|inefficient|slow|performance|memory leak|cache|optimize|complexity)\b/.test(
+      text
+    )
+  ) {
     return 'performance'
   }
-  
+
   // Security patterns
-  if (/\b(sql injection|xss|unsafe eval|injection|escape|sanitize|auth|permission|csrf|cve)\b/.test(text)) {
+  if (
+    /\b(sql injection|xss|unsafe eval|injection|escape|sanitize|auth|permission|csrf|cve)\b/.test(
+      text
+    )
+  ) {
     return 'security'
   }
-  
+
   // Reliability/Null safety patterns
-  if (/\b(null|undefined|check|handle|error|exception|crash|promise|async|await|race condition|deadlock)\b/.test(text)) {
+  if (
+    /\b(null|undefined|check|handle|error|exception|crash|promise|async|await|race condition|deadlock)\b/.test(
+      text
+    )
+  ) {
     return 'reliability'
   }
-  
+
   // Maintainability (usually not autofixable)
-  if (/\b(refactor|complex|clean code|maintain|readable|naming|structure)\b/.test(text)) {
+  if (
+    /\b(refactor|complex|clean code|maintain|readable|naming|structure)\b/.test(
+      text
+    )
+  ) {
     return 'maintainability'
   }
-  
+
   // Syntax patterns
-  if (/\b(syntax|semicolon|type error|missing|typo|undefined variable)\b/.test(text)) {
+  if (
+    /\b(syntax|semicolon|type error|missing|typo|undefined variable)\b/.test(
+      text
+    )
+  ) {
     return 'syntax'
   }
-  
+
   return 'maintainability' // Default to review-only
 }
 
@@ -364,13 +412,13 @@ export async function groupIssuesByFunction(
   options: AutofixOptions
 ): Promise<FunctionIssueGroup[]> {
   const groups: Map<string, FunctionIssueGroup> = new Map()
-  
+
   for (const item of issues) {
     const {issue, location} = item
-    
+
     // Extract context to find containing function
     const context = await extractIssueContextAPI(options.apiCheckout, location)
-    
+
     if (!context?.containingFunction) {
       // No function found - treat as individual issue
       const key = `${location.filename}:${location.startLine}`
@@ -384,10 +432,10 @@ export async function groupIssuesByFunction(
       })
       continue
     }
-    
+
     const func = context.containingFunction
     const key = `${location.filename}:${func.startLine}-${func.endLine}`
-    
+
     if (!groups.has(key)) {
       groups.set(key, {
         functionName: func.name,
@@ -398,10 +446,10 @@ export async function groupIssuesByFunction(
         issues: []
       })
     }
-    
+
     groups.get(key)!.issues.push(item)
   }
-  
+
   return Array.from(groups.values())
 }
 
@@ -416,21 +464,27 @@ function buildMultiIssuePrompt(
   issues: IssueDetails[]
 ): string {
   const parts: string[] = []
-  
+
   parts.push(`You are a precise code fix generator.`)
   parts.push(``)
   parts.push(`TASK: Fix MULTIPLE issues in the provided function.`)
   parts.push(``)
   parts.push(`RULES:`)
-  parts.push(`1. Return ONLY the fixed code - no explanations, no markdown blocks`)
+  parts.push(
+    `1. Return ONLY the fixed code - no explanations, no markdown blocks`
+  )
   parts.push(`2. Fix ALL listed issues in a single pass`)
-  parts.push(`3. Preserve all existing behavior unless the issue requires changing it`)
+  parts.push(
+    `3. Preserve all existing behavior unless the issue requires changing it`
+  )
   parts.push(`4. Keep the same function signature and return type`)
   parts.push(`5. Do not add comments explaining the fixes`)
   parts.push(`6. Ensure all fixes work together without conflicts`)
   parts.push(``)
   parts.push(`OUTPUT FORMAT:`)
-  parts.push(`Return ONLY the complete, fixed function ready to be copy-pasted.`)
+  parts.push(
+    `Return ONLY the complete, fixed function ready to be copy-pasted.`
+  )
   parts.push(``)
   parts.push(`CURRENT FUNCTION: ${functionName}`)
   parts.push(`File: ${filename}`)
@@ -440,7 +494,7 @@ function buildMultiIssuePrompt(
   parts.push(functionCode)
   parts.push('```')
   parts.push(``)
-  
+
   // List all issues
   parts.push(`ISSUES TO FIX (${issues.length}):`)
   issues.forEach((issue, idx) => {
@@ -450,7 +504,7 @@ function buildMultiIssuePrompt(
     parts.push(`   Location: lines ${issue.lineStart}-${issue.lineEnd}`)
     parts.push(`   Description: ${issue.description}`)
   })
-  
+
   parts.push(``)
   parts.push(`REQUIREMENTS:`)
   parts.push(`- Fix ALL ${issues.length} issues listed above`)
@@ -460,7 +514,7 @@ function buildMultiIssuePrompt(
   parts.push(`- NO explanations, ONLY code`)
   parts.push(``)
   parts.push(`RETURN THE FIXED FUNCTION NOW:`)
-  
+
   return parts.join('\n')
 }
 
@@ -473,20 +527,28 @@ export async function processGroupedIssues(
   options: AutofixOptions,
   llmClient: any
 ): Promise<AutofixResult[]> {
-  
   console.log(`[AUTOFIX] Grouping ${issues.length} issues by function...`)
-  
+
   // Group issues by containing function
   const groups = await groupIssuesByFunction(issues, options)
   console.log(`[AUTOFIX] Grouped into ${groups.length} function groups`)
-  
+
   const allResults: AutofixResult[] = []
-  
+
   for (const group of groups) {
-    const {functionName, filename, functionStartLine, functionEndLine, functionCode, issues: groupIssues} = group
-    
-    console.log(`[AUTOFIX] Processing group: ${functionName} (${groupIssues.length} issues)`)
-    
+    const {
+      functionName,
+      filename,
+      functionStartLine,
+      functionEndLine,
+      functionCode,
+      issues: groupIssues
+    } = group
+
+    console.log(
+      `[AUTOFIX] Processing group: ${functionName} (${groupIssues.length} issues)`
+    )
+
     // If single issue, use normal flow
     if (groupIssues.length === 1) {
       const result = await processIssueForAutofix(
@@ -498,19 +560,22 @@ export async function processGroupedIssues(
       allResults.push(result)
       continue
     }
-    
+
     // Multiple issues - process together
     const issueDetails = groupIssues.map(g => g.issue)
     const language = filename.endsWith('.ts') ? 'typescript' : 'javascript'
-    
+
     // Check if all issues are autofixable
-    const enabledCategories = options.enabledCategories || [...AUTOFIXABLE_CATEGORIES]
+    const enabledCategories = options.enabledCategories || [
+      ...AUTOFIXABLE_CATEGORIES
+    ]
     const fixableIssues = issueDetails.filter(issue => {
       const categoryEnabled = enabledCategories.includes(issue.category)
-      const severityAllowed = !options.maxSeverity || issue.severity !== 'critical'
+      const severityAllowed =
+        !options.maxSeverity || issue.severity !== 'critical'
       return isAutofixable(issue) && categoryEnabled && severityAllowed
     })
-    
+
     if (fixableIssues.length === 0) {
       console.log(`[AUTOFIX] No fixable issues in group ${functionName}`)
       for (const {issue, location} of groupIssues) {
@@ -525,7 +590,7 @@ export async function processGroupedIssues(
       }
       continue
     }
-    
+
     // Build multi-issue prompt
     const prompt = buildMultiIssuePrompt(
       functionCode,
@@ -534,19 +599,23 @@ export async function processGroupedIssues(
       language,
       fixableIssues
     )
-    
-    console.log(`[AUTOFIX] Calling LLM for ${fixableIssues.length} issues in ${functionName}`)
-    
+
+    console.log(
+      `[AUTOFIX] Calling LLM for ${fixableIssues.length} issues in ${functionName}`
+    )
+
     try {
       const [response] = await llmClient.chat(prompt, {})
       const generatedCode = cleanLLMResponse(response)
-      
+
       if (!generatedCode) {
         throw new Error('LLM returned empty response')
       }
-      
-      console.log(`[AUTOFIX] LLM generated ${generatedCode.length} chars for multi-fix`)
-      
+
+      console.log(
+        `[AUTOFIX] LLM generated ${generatedCode.length} chars for multi-fix`
+      )
+
       // Apply patch
       const patchRequest: PatchRequest = {
         filename,
@@ -556,15 +625,15 @@ export async function processGroupedIssues(
         newCode: generatedCode,
         language
       }
-      
+
       const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)
-      
+
       if (!patchResult.success) {
         throw new Error(`Patch failed: ${patchResult.error}`)
       }
-      
+
       console.log(`[AUTOFIX] ✓ Applied multi-fix to ${functionName}`)
-      
+
       // Mark all fixable issues as success
       for (const issue of fixableIssues) {
         const location = groupIssues.find(g => g.issue === issue)!.location
@@ -578,9 +647,11 @@ export async function processGroupedIssues(
           patchResult
         })
       }
-      
+
       // Mark non-fixable issues as failed
-      for (const issue of issueDetails.filter(i => !fixableIssues.includes(i))) {
+      for (const issue of issueDetails.filter(
+        i => !fixableIssues.includes(i)
+      )) {
         const location = groupIssues.find(g => g.issue === issue)!.location
         allResults.push({
           success: false,
@@ -591,7 +662,6 @@ export async function processGroupedIssues(
           error: 'Not autofixable'
         })
       }
-      
     } catch (err: any) {
       console.log(`[AUTOFIX] ✗ Multi-fix failed: ${err.message}`)
       // All issues in group fail
@@ -606,10 +676,10 @@ export async function processGroupedIssues(
         })
       }
     }
-    
+
     // Delay between groups
     await new Promise(r => setTimeout(r, 500))
   }
-  
+
   return allResults
 }

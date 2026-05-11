@@ -27,7 +27,6 @@ function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
   // Check for common Python issues
   lines.forEach((line, idx) => {
     const lineNum = idx + 1
-    const trimmed = line.trim()
 
     // Check for unmatched brackets
     const openBrackets = (line.match(/\(/g) || []).length
@@ -67,7 +66,6 @@ function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
   // Check for common JS/TS issues
   lines.forEach((line, idx) => {
     const lineNum = idx + 1
-    const trimmed = line.trim()
 
     // Check for unmatched brackets
     const openBrackets = (line.match(/\(/g) || []).length
@@ -176,11 +174,24 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
     }
 
     // Check for missing semicolons (warning)
-    if (trimmed && !trimmed.endsWith(';') && !trimmed.endsWith('{') && !trimmed.endsWith('}') && 
-        !trimmed.startsWith('//') && !trimmed.startsWith('/*') && !trimmed.startsWith('*') &&
-        !trimmed.includes('return ') && !trimmed.includes('break') && !trimmed.includes('continue') &&
-        !trimmed.includes('import ') && !trimmed.includes('export ') && !trimmed.includes('class ') &&
-        !trimmed.includes('interface ') && !trimmed.includes('type ') && !trimmed.includes('enum ')) {
+    if (
+      trimmed &&
+      !trimmed.endsWith(';') &&
+      !trimmed.endsWith('{') &&
+      !trimmed.endsWith('}') &&
+      !trimmed.startsWith('//') &&
+      !trimmed.startsWith('/*') &&
+      !trimmed.startsWith('*') &&
+      !trimmed.includes('return ') &&
+      !trimmed.includes('break') &&
+      !trimmed.includes('continue') &&
+      !trimmed.includes('import ') &&
+      !trimmed.includes('export ') &&
+      !trimmed.includes('class ') &&
+      !trimmed.includes('interface ') &&
+      !trimmed.includes('type ') &&
+      !trimmed.includes('enum ')
+    ) {
       findings.push({
         line: lineNum,
         severity: 'warning',
@@ -190,8 +201,13 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
     }
 
     // Check for async/await without error handling
-    if (trimmed.includes('await') && !trimmed.includes('try') && !trimmed.includes('catch') && 
-        !line.includes('.catch(') && !line.includes('await Promise.')) {
+    if (
+      trimmed.includes('await') &&
+      !trimmed.includes('try') &&
+      !trimmed.includes('catch') &&
+      !line.includes('.catch(') &&
+      !line.includes('await Promise.')
+    ) {
       findings.push({
         line: lineNum,
         severity: 'warning',
@@ -201,7 +217,11 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
     }
 
     // Check for console.log in production code
-    if (trimmed.includes('console.log') || trimmed.includes('console.warn') || trimmed.includes('console.error')) {
+    if (
+      trimmed.includes('console.log') ||
+      trimmed.includes('console.warn') ||
+      trimmed.includes('console.error')
+    ) {
       findings.push({
         line: lineNum,
         severity: 'warning',
@@ -211,7 +231,11 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
     }
 
     // Check for any type usage (warning)
-    if (trimmed.includes(': any') || trimmed.includes('any[]') || trimmed.includes('any>')) {
+    if (
+      trimmed.includes(': any') ||
+      trimmed.includes('any[]') ||
+      trimmed.includes('any>')
+    ) {
       findings.push({
         line: lineNum,
         severity: 'warning',
@@ -228,7 +252,10 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
  * Main static analysis function
  * Analyzes file content and returns findings
  */
-export async function analyzeStatic(content: string, filename: string): Promise<StaticAnalysisResult> {
+export async function analyzeStatic(
+  content: string,
+  filename: string
+): Promise<StaticAnalysisResult> {
   const ext = filename.split('.').pop()?.toLowerCase()
   let findings: StaticAnalysisFinding[] = []
 
@@ -243,13 +270,21 @@ export async function analyzeStatic(content: string, filename: string): Promise<
       // Run enhanced static analysis for JS/TS
       const enhancedFindings = analyzeTypeScriptEnhanced(content)
       const basicFindings = analyzeJavaScriptBasic(content)
-      
+
       // Merge all findings, prioritize errors over warnings
       findings = [
-        ...enhancedFindings.filter((f: StaticAnalysisFinding) => f.severity === 'error'),
-        ...basicFindings.filter((f: StaticAnalysisFinding) => f.severity === 'error'),
-        ...enhancedFindings.filter((f: StaticAnalysisFinding) => f.severity === 'warning'),
-        ...basicFindings.filter((f: StaticAnalysisFinding) => f.severity === 'warning')
+        ...enhancedFindings.filter(
+          (f: StaticAnalysisFinding) => f.severity === 'error'
+        ),
+        ...basicFindings.filter(
+          (f: StaticAnalysisFinding) => f.severity === 'error'
+        ),
+        ...enhancedFindings.filter(
+          (f: StaticAnalysisFinding) => f.severity === 'warning'
+        ),
+        ...basicFindings.filter(
+          (f: StaticAnalysisFinding) => f.severity === 'warning'
+        )
       ]
       break
     default:
@@ -267,16 +302,20 @@ export async function analyzeStatic(content: string, filename: string): Promise<
  * Format static analysis findings for injection into LLM prompt
  * Bug Fix #2: Always return content so LLM knows analysis was performed
  */
-export function formatStaticAnalysisFindings(findings: StaticAnalysisFinding[]): string {
+export function formatStaticAnalysisFindings(
+  findings: StaticAnalysisFinding[]
+): string {
   if (findings.length === 0) {
     return 'Static analysis: No syntax errors or common issues detected.'
   }
 
-  const formatted = findings.map(f => {
-    const line = f.line ? ` line ${f.line}` : ''
-    const rule = f.rule ? ` [${f.rule}]` : ''
-    return `- ${f.severity.toUpperCase()}${line}${rule}: ${f.message}`
-  }).join('\n')
+  const formatted = findings
+    .map(f => {
+      const line = f.line ? ` line ${f.line}` : ''
+      const rule = f.rule ? ` [${f.rule}]` : ''
+      return `- ${f.severity.toUpperCase()}${line}${rule}: ${f.message}`
+    })
+    .join('\n')
 
   return `Static analysis detected:\n${formatted}`
 }

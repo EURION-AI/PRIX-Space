@@ -182,10 +182,23 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
         console.log('MESSAGE_PREVIEW', message.substring(0, 500))
 
         // CRITICAL: Detect if message contains generated file patterns (safety check)
-        const generatedPatterns = ['node_modules/', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', '.next/', 'dist/', 'build/', '.git/']
-        const hasGeneratedContent = generatedPatterns.some(pattern => message.includes(pattern))
+        const generatedPatterns = [
+          'node_modules/',
+          'package-lock.json',
+          'yarn.lock',
+          'pnpm-lock.yaml',
+          '.next/',
+          'dist/',
+          'build/',
+          '.git/'
+        ]
+        const hasGeneratedContent = generatedPatterns.some(pattern =>
+          message.includes(pattern)
+        )
         if (hasGeneratedContent) {
-          console.warn('WARNING: Message may contain generated file content - upstream filtering should have removed this')
+          console.warn(
+            'WARNING: Message may contain generated file content - upstream filtering should have removed this'
+          )
           for (const pattern of generatedPatterns) {
             if (message.includes(pattern)) {
               console.warn(`  Found pattern: ${pattern}`)
@@ -196,7 +209,9 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
         // HARD PAYLOAD LIMIT - fail early before sending giant requests
         const MAX_PAYLOAD_CHARS = 120000
         if (messageSize > MAX_PAYLOAD_CHARS) {
-          throw new Error(`PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`)
+          throw new Error(
+            `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
+          )
         }
 
         // CRITICAL: The chatgpt library maintains internal conversation history
@@ -215,8 +230,13 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
               return await this.api!.sendMessage(message, opts)
             } catch (e: any) {
               // CRITICAL: 413 errors should NEVER retry - they waste tokens and time
-              if (e?.status === 413 || e?.message?.includes('Request Entity Too Large')) {
-                error(`413 Payload Too Large - NOT retrying. Message size: ${messageSize} chars`)
+              if (
+                e?.status === 413 ||
+                e?.message?.includes('Request Entity Too Large')
+              ) {
+                error(
+                  `413 Payload Too Large - NOT retrying. Message size: ${messageSize} chars`
+                )
                 throw e // Re-throw to fail immediately without retry
               }
 
@@ -254,13 +274,13 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
 
       const end = Date.now()
       info(`AI response time: ${end - start} ms`)
-      
+
       // Token usage logging
       if (response != null) {
         const inputTokens = getTokenCount(message)
         const outputTokens = getTokenCount(response.text)
         const totalTokens = inputTokens + outputTokens
-        
+
         console.log('TOKEN_USAGE', {
           action: 'LLM_CHAT',
           model: this.currentModel,

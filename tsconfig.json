@@ -6,11 +6,11 @@
     "lib": ["ESNext", "DOM"],
 
     /* Strict Type-Checking Options */
-    "strict": false,
-    "noImplicitAny": false,
-    "strictNullChecks": false,
-    "strictFunctionTypes": false,
-    "noImplicitThis": false,
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "strictFunctionTypes": true,
+    "noImplicitThis": true,
 
     /* Source Map Options */
     "sourceMap": true,

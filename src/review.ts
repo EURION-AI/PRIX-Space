@@ -5,8 +5,7 @@ import * as path from 'path'
 import {
   classifyFiles,
   generateConsolidatedRecommendations,
-  logTokenSavings,
-  type FileClassification
+  logTokenSavings
 } from './file-filter'
 import {
   isGeneratedFile,
@@ -46,11 +45,7 @@ import {
   renderReviewComment,
   type ReviewIssue
 } from './schemas'
-import {
-  isDuplicateIssue,
-  registerIssue,
-  clearDedupCache
-} from './dedup'
+import {isDuplicateIssue, registerIssue, clearDedupCache} from './dedup'
 import {Inputs} from './inputs'
 import {analyzeStatic, formatStaticAnalysisFindings} from './static-analyzer'
 import {type Options, AIOptions} from './options'
@@ -60,7 +55,6 @@ import {getTokenCount} from './tokenizer'
 import Parser from 'web-tree-sitter'
 import {als} from './context'
 import {trackEvent, trackError} from './analytics/events'
-import {checkoutRepo} from './checkout'
 import {
   hasAutoFixQuota,
   getAutoFixQuota,
@@ -336,7 +330,7 @@ const recordParserMetric = (
   } else {
     dailyStats[type]++ // Full weight for actual issue detection
   }
-  
+
   dailyStats.totalReviews++
 
   if (confidence) {
@@ -431,10 +425,10 @@ const isAutoPREligible = (
 ): boolean => {
   // Must have AST validation - non-negotiable
   if (!astValid) return false
-  
+
   // Must have remedy
   if (!hasRemedy) return false
-  
+
   // Must be high confidence (already conservative due to weight changes)
   return confidence === 'high'
 }
@@ -505,7 +499,7 @@ const isTrivialDiff = (diff: string): boolean => {
     /^\s*$/, // Empty lines
     /^\s*console\.(log|warn|error|info|debug)\s*\(/, // Logging
     /^\s*debugger\s*;?$/, // Debugger statements
-    /^\s*\/\/\s*TODO|FIXME|NOTE|HACK|XXX/i, // Marker comments
+    /^\s*\/\/\s*(TODO|FIXME|NOTE|HACK|XXX)/i, // Marker comments
     /^[\+\-]\s*['"`]/, // String literal changes only
     /^\s*import\s+.*\s+from\s+['"]/, // Import statement changes
     /^\s*export\s+(default\s+)?/, // Export statement changes
@@ -576,16 +570,21 @@ const isSuspiciousInfrastructureFile = (filename: string): boolean => {
     /connection/,
     /client/
   ]
-  
-  return suspiciousPatterns.some(pattern => pattern.test(filename.toLowerCase()))
+
+  return suspiciousPatterns.some(pattern =>
+    pattern.test(filename.toLowerCase())
+  )
 }
 
 /**
  * Check if code contains complex async patterns that should have issues
  */
-const isComplexAsyncCode = (fileContent: string, patches: Array<[number, number, string]>): boolean => {
+const isComplexAsyncCode = (
+  fileContent: string,
+  patches: Array<[number, number, string]>
+): boolean => {
   const allPatches = patches.map(([, , p]) => p).join('\n')
-  
+
   // Look for complex async patterns that often have issues
   const complexPatterns = [
     /await.*await/, // Nested awaits
@@ -593,7 +592,7 @@ const isComplexAsyncCode = (fileContent: string, patches: Array<[number, number,
     /Promise\.all/, // Promise.all without error handling
     /Promise\.race/, // Promise.race (risky)
     /setInterval/, // Timers
-    /setTimeout/, // Timers  
+    /setTimeout/, // Timers
     /process\.nextTick/, // Event loop manipulation
     /setImmediate/, // Event loop manipulation
     /EventEmitter/, // Event emitters
@@ -607,9 +606,9 @@ const isComplexAsyncCode = (fileContent: string, patches: Array<[number, number,
     /http\./, // HTTP operations
     /https\./, // HTTPS operations
     /websocket/, // WebSockets
-    /socket\./, // Sockets
+    /socket\./ // Sockets
   ]
-  
+
   return complexPatterns.some(pattern => pattern.test(allPatches))
 }
 
@@ -629,7 +628,7 @@ const isEngineCoreFile = (filename: string): boolean => {
     /ast/,
     /bytecode/,
     /opcode/,
-    /memory/, 
+    /memory/,
     /gc/,
     /heap/,
     /stack/,
@@ -640,14 +639,18 @@ const isEngineCoreFile = (filename: string): boolean => {
     /dispatcher/,
     /orchestrator/
   ]
-  
+
   return corePatterns.some(pattern => pattern.test(filename.toLowerCase()))
 }
 
 /**
  * Risk-based escalation: Determine if file requires deep review mode
  */
-const requiresDeepReview = (filename: string, fileContent: string, patches: Array<[number, number, string]>): boolean => {
+const requiresDeepReview = (
+  filename: string,
+  fileContent: string,
+  patches: Array<[number, number, string]>
+): boolean => {
   // Critical file patterns
   const criticalPatterns = [
     /route\.ts$/, // API routes
@@ -676,7 +679,7 @@ const requiresDeepReview = (filename: string, fileContent: string, patches: Arra
     /connection/, // Connections
     /client/ // Client code
   ]
-  
+
   // Security-sensitive patterns in content
   const securityPatterns = [
     /password/i,
@@ -703,24 +706,40 @@ const requiresDeepReview = (filename: string, fileContent: string, patches: Arra
     /require\s*\(/i,
     /import\s+.*\s+from/i
   ]
-  
-  const isCriticalFile = criticalPatterns.some(pattern => pattern.test(filename.toLowerCase()))
-  const hasSecurityContent = securityPatterns.some(pattern => pattern.test(fileContent))
+
+  const isCriticalFile = criticalPatterns.some(pattern =>
+    pattern.test(filename.toLowerCase())
+  )
+  const hasSecurityContent = securityPatterns.some(pattern =>
+    pattern.test(fileContent)
+  )
   const isEngineCore = isEngineCoreFile(filename)
   const isSuspicious = isSuspiciousInfrastructureFile(filename)
   const hasComplexAsync = isComplexAsyncCode(fileContent, patches)
-  
-  return isCriticalFile || hasSecurityContent || isEngineCore || isSuspicious || hasComplexAsync
+
+  return (
+    isCriticalFile ||
+    hasSecurityContent ||
+    isEngineCore ||
+    isSuspicious ||
+    hasComplexAsync
+  )
 }
 
 /**
  * Get enhanced context window for critical files
  */
-const getEnhancedContextWindow = (filename: string, fileContent: string, patches: Array<[number, number, string]>): number => {
+const getEnhancedContextWindow = (
+  filename: string,
+  fileContent: string,
+  patches: Array<[number, number, string]>
+): number => {
   if (requiresDeepReview(filename, fileContent, patches)) {
     return 50 // Double context for critical files
   }
-  return getContextWindow(patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0))
+  return getContextWindow(
+    patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0)
+  )
 }
 
 // =============================================================================
@@ -934,7 +953,7 @@ const buildMinimalContext = (
  */
 const trimContext = (context: string, maxTokens: number): string => {
   if (!context) return ''
-  
+
   const tokens = getTokenCount(context)
   if (tokens <= maxTokens) return context
 
@@ -948,7 +967,7 @@ const trimContext = (context: string, maxTokens: number): string => {
   // Keep beginning (imports/definitions) and end (changes), compress middle
   const headLines = Math.floor(keepLines * 0.4) // 40% from start
   const tailLines = Math.floor(keepLines * 0.6) // 60% from end (near changes)
-  
+
   const head = lines.slice(0, headLines)
   const tail = lines.slice(-tailLines)
   const removedCount = lines.length - headLines - tailLines
@@ -961,20 +980,24 @@ const trimContext = (context: string, maxTokens: number): string => {
  */
 const compressRepetitiveBlocks = (content: string): string => {
   if (!content) return ''
-  
+
   const lines = content.split('\n')
   const compressed: string[] = []
   let repeatCount = 0
   let lastLine = ''
   let inRepetitiveBlock = false
-  
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
-    
+
     // Detect repetitive patterns (similar lines with only number/identifier changes)
-    const linePattern = line.replace(/\d+/g, '#').replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
-    const lastPattern = lastLine.replace(/\d+/g, '#').replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
-    
+    const linePattern = line
+      .replace(/\d+/g, '#')
+      .replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
+    const lastPattern = lastLine
+      .replace(/\d+/g, '#')
+      .replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
+
     if (linePattern === lastPattern && linePattern.includes('=')) {
       repeatCount++
       inRepetitiveBlock = true
@@ -993,7 +1016,7 @@ const compressRepetitiveBlocks = (content: string): string => {
     }
     lastLine = line
   }
-  
+
   return compressed.join('\n')
 }
 
@@ -1040,7 +1063,7 @@ export const codeReview = async (
   // Bug Fix #1: Allow !prix fix to run from issue_comment events
   // When explicitly requesting review (e.g., via fix command), bypass event type check
   const isExplicitReviewRequest = options.createRemedyPR === true
-  
+
   if (
     context.name !== 'pull_request' &&
     context.name !== 'pull_request_target' &&
@@ -1049,38 +1072,42 @@ export const codeReview = async (
     warning(
       `Skipped: current event is ${context.name}, only support pull_request event`
     )
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
-  
+
   // For issue_comment events with explicit review request, fetch PR data manually
   if (context.name === 'issue_comment' && isExplicitReviewRequest) {
-    info('Explicit review request from issue_comment event - fetching PR data manually')
-    
+    info(
+      'Explicit review request from issue_comment event - fetching PR data manually'
+    )
+
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       warning('Cannot determine PR number from issue_comment context')
-      return { verifiedSuggestions: [] }
+      return {verifiedSuggestions: []}
     }
-    
+
     // Fetch PR details manually since context.payload.pull_request is missing
     try {
-      const { data: prData } = await octokit!.rest.pulls.get({
+      const {data: prData} = await octokit!.rest.pulls.get({
         owner: context.payload.repository.owner.login,
         repo: context.payload.repository.name,
         pull_number: prNumber
       })
-      
+
       // Build a synthetic pull_request object for downstream compatibility
       context.payload.pull_request = prData
-      info(`Successfully fetched PR #${prNumber} data for explicit review request`)
+      info(
+        `Successfully fetched PR #${prNumber} data for explicit review request`
+      )
     } catch (fetchErr: any) {
       warning(`Failed to fetch PR data: ${fetchErr.message}`)
-      return { verifiedSuggestions: [] }
+      return {verifiedSuggestions: []}
     }
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   // Prevent self-recursive audits: skip PRs created by the bot
@@ -1097,7 +1124,7 @@ export const codeReview = async (
     info(
       `Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`
     )
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   const inputs: Inputs = new Inputs()
@@ -1111,7 +1138,7 @@ export const codeReview = async (
   // if the description contains ignore_keyword, skip
   if (inputs.description && inputs.description.includes(ignoreKeyword)) {
     info('Skipped: description contains ignore_keyword')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   // ensure system message is included in inputs
@@ -1121,7 +1148,7 @@ export const codeReview = async (
   const prNumber = getSafePRNumber(context)
   if (prNumber === null) {
     error('Cannot determine PR number from context')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   const existingSummarizeCmt = await commenter.findCommentWithTag(
@@ -1184,7 +1211,7 @@ export const codeReview = async (
 
   if (incrementalFiles == null || targetBranchFiles == null) {
     warning('Skipped: files data is missing')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   // Filter out any file that is changed compared to the incremental changes
@@ -1206,7 +1233,9 @@ export const codeReview = async (
   // Generate deterministic notices for generated files
   const generatedFiles = files.filter((f: any) => isGeneratedFile(f.filename))
   if (generatedFiles.length > 0) {
-    const notices = generatedFiles.map((f: any) => generateIgnoredFileNotice(f.filename))
+    const notices = generatedFiles.map((f: any) =>
+      generateIgnoredFileNotice(f.filename)
+    )
     for (const notice of notices) {
       await commenter.comment(notice, 'GENERATED_FILE_NOTICE', 'create')
     }
@@ -1217,7 +1246,7 @@ export const codeReview = async (
 
   if (filteredFilesForProcessing.length === 0) {
     warning('Skipped: all files are generated or filtered out')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   // =============================================================================
@@ -1229,7 +1258,7 @@ export const codeReview = async (
   try {
     // Apply intelligent file classification BEFORE any LLM processing to save tokens
     const filenames = filteredFilesForProcessing.map((f: any) => f.filename)
-    const { classifications: cls, metrics } = classifyFiles(filenames)
+    const {classifications: cls, metrics} = classifyFiles(filenames)
 
     classifications = cls
 
@@ -1238,17 +1267,24 @@ export const codeReview = async (
 
     // Generate lightweight recommendations for skipped files (store for later posting)
     const skippedClassifications = classifications.filter(c => c && c.skipLLM)
-    lightweightRecommendations = generateConsolidatedRecommendations(skippedClassifications)
+    lightweightRecommendations = generateConsolidatedRecommendations(
+      skippedClassifications
+    )
 
     // NOTE: Recommendations will be posted after all reviews complete to avoid race condition
     if (lightweightRecommendations.length > 0) {
-      info(`Generated ${lightweightRecommendations.length} lightweight recommendation(s) for skipped files (will post after reviews)`)
+      info(
+        `Generated ${lightweightRecommendations.length} lightweight recommendation(s) for skipped files (will post after reviews)`
+      )
     }
   } catch (error) {
     classificationsFailed = true
     warning('File classification failed, falling back to basic review mode')
     // Ensure classifications array exists with default values
-    classifications = filteredFilesForProcessing.map(() => ({ skipLLM: false, category: 'unknown' }))
+    classifications = filteredFilesForProcessing.map(() => ({
+      skipLLM: false,
+      category: 'unknown'
+    }))
   }
 
   // Now apply the existing path filter to the files that passed smart classification
@@ -1256,15 +1292,20 @@ export const codeReview = async (
   const filterIgnoredFiles = []
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
-    const classification = classifications[i] || { skipLLM: false, category: 'unknown' }
+    const classification = classifications[i] || {
+      skipLLM: false,
+      category: 'unknown'
+    }
 
     // Skip if smart classification marked it for LLM skip
     if (classification.skipLLM) {
-      info(`Smart filter skipped: ${file.filename} (${classification.category})`)
+      info(
+        `Smart filter skipped: ${file.filename} (${classification.category})`
+      )
       filterIgnoredFiles.push(file)
       continue
     }
-    
+
     // Apply existing path filter
     if (!options.checkPath(file.filename)) {
       info(`skip for excluded path: ${file.filename}`)
@@ -1276,14 +1317,14 @@ export const codeReview = async (
 
   if (filterSelectedFiles.length === 0) {
     warning('Skipped: filterSelectedFiles is null')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   const commits = incrementalDiff.data.commits
 
   if (commits.length === 0) {
     warning('Skipped: commits is null')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   // find hunks to review
@@ -1301,7 +1342,7 @@ export const codeReview = async (
         // Bug Fix #1: Try base.sha first (for existing files), fallback to head.sha (for new files)
         let fetchRef = context.payload.pull_request.base.sha
         let fetchSuccess = false
-        
+
         try {
           const contents = await octokit.repos.getContent({
             owner: repo.owner,
@@ -1353,7 +1394,7 @@ export const codeReview = async (
             )
           }
         }
-        
+
         // Bug Fix #1: Add explicit FILE_FETCH_DEBUG logging
         console.log('FILE_FETCH_DEBUG', {
           path: file.filename,
@@ -1410,13 +1451,14 @@ ${hunks.oldHunk}
   )
 
   // Filter out any null results
-  const filesAndChanges = filteredFiles.filter((file): file is [string, string, string, Array<[number, number, string]>] => file !== null) as Array<
-    [string, string, string, Array<[number, number, string]>]
-  >
+  const filesAndChanges = filteredFiles.filter(
+    (file): file is [string, string, string, Array<[number, number, string]>] =>
+      file !== null
+  ) as Array<[string, string, string, Array<[number, number, string]>]>
 
   if (filesAndChanges.length === 0) {
     error('Skipped: no files to review')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
   // OPTIMIZATION: Simple status message - no summarization overhead
@@ -1445,7 +1487,7 @@ ${hunks.oldHunk}
     let lgtmCount = 0
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
-    
+
     const doReview = async (
       filename: string,
       fileContent: string,
@@ -1518,7 +1560,9 @@ ${hunks.oldHunk}
 
       // Run static analysis before LLM review
       const staticAnalysisResult = await analyzeStatic(fileContent, filename)
-      ins.staticAnalysis = formatStaticAnalysisFindings(staticAnalysisResult.findings)
+      ins.staticAnalysis = formatStaticAnalysisFindings(
+        staticAnalysisResult.findings
+      )
 
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
@@ -1547,11 +1591,17 @@ ${hunks.oldHunk}
         (sum, [, , patch]) => sum + patch.split('\n').length,
         0
       )
-      const contextWindow = getEnhancedContextWindow(filename, fileContent, patches)
-      
+      const contextWindow = getEnhancedContextWindow(
+        filename,
+        fileContent,
+        patches
+      )
+
       // Log escalation for critical files
       if (requiresDeepReview(filename, fileContent, patches)) {
-        info(`🔥 DEEP REVIEW MODE: ${filename} (context: ${contextWindow} lines)`)
+        info(
+          `🔥 DEEP REVIEW MODE: ${filename} (context: ${contextWindow} lines)`
+        )
       }
 
       // Bug Fix #3: Apply aggressive context compression
@@ -1559,10 +1609,10 @@ ${hunks.oldHunk}
         fileContent,
         patches
       )
-      
+
       // First pass: compress repetitive blocks
       const compressedContext = compressRepetitiveBlocks(rawMinimalContext)
-      
+
       if (isTrivial) {
         // Fast path: minimal context for trivial diffs
         info(`Fast path for ${filename}: trivial diff, minimal context`)
@@ -1571,14 +1621,16 @@ ${hunks.oldHunk}
         // Standard path: adaptive context sizing
         const isCritical = requiresDeepReview(filename, fileContent, patches)
         // Bug Fix #3: Cap at MAX_TOTAL_PROMPT_TOKENS / 3 to leave room for patches
-        const tokenBudget = isCritical 
+        const tokenBudget = isCritical
           ? Math.min(MAX_PROMPT_TOKENS * 1.5, 1500) // Reduced from 2x
           : MAX_PROMPT_TOKENS
         ins.fileContent = trimContext(compressedContext, tokenBudget)
-        
+
         // Log token usage for monitoring
         const contentTokens = getTokenCount(ins.fileContent)
-        info(`Context token usage for ${filename}: ${contentTokens} tokens (budget: ${tokenBudget})`)
+        info(
+          `Context token usage for ${filename}: ${contentTokens} tokens (budget: ${tokenBudget})`
+        )
       }
 
       const batches: Array<Array<[number, number, string]>> = []
@@ -1659,28 +1711,42 @@ ${hunks.oldHunk}
           const actualPrompt = prompts.renderReviewFileDiff(batchIns)
           info(`=== PROMPT DEBUG FOR ${filename} ===`)
           info(`batchIns.fileContent exists: ${!!batchIns.fileContent}`)
-          info(`batchIns.fileContent length: ${batchIns.fileContent?.length || 0}`)
-          info(`batchIns.fileContent preview: ${batchIns.fileContent?.substring(0, 100) || 'EMPTY'}...`)
+          info(
+            `batchIns.fileContent length: ${batchIns.fileContent?.length || 0}`
+          )
+          info(
+            `batchIns.fileContent preview: ${batchIns.fileContent?.substring(0, 100) || 'EMPTY'}...`
+          )
           info(`batchIns.staticAnalysis exists: ${!!batchIns.staticAnalysis}`)
-          info(`batchIns.staticAnalysis length: ${batchIns.staticAnalysis?.length || 0}`)
-          info(`batchIns.staticAnalysis preview: ${batchIns.staticAnalysis?.substring(0, 100) || 'EMPTY'}...`)
+          info(
+            `batchIns.staticAnalysis length: ${batchIns.staticAnalysis?.length || 0}`
+          )
+          info(
+            `batchIns.staticAnalysis preview: ${batchIns.staticAnalysis?.substring(0, 100) || 'EMPTY'}...`
+          )
           info(`batchIns.patches length: ${batchIns.patches?.length || 0}`)
-          info(`Contains literal $file_content: ${actualPrompt.includes('$file_content')}`)
-          info(`Contains literal $static_analysis: ${actualPrompt.includes('$static_analysis')}`)
+          info(
+            `Contains literal $file_content: ${actualPrompt.includes('$file_content')}`
+          )
+          info(
+            `Contains literal $static_analysis: ${actualPrompt.includes('$static_analysis')}`
+          )
           info(`Actual prompt preview: ${actualPrompt.substring(0, 500)}...`)
           info(`=== END PROMPT DEBUG ===`)
-          
+
           // OPTIMIZATION: Use selectedBot from model routing
           const [response, newIds] = await selectedBot.chat(
             actualPrompt,
             lastIds
           )
-          
+
           // Log review-specific token usage
           console.log('TOKEN_USAGE', {
             action: 'PR_REVIEW',
             model: selectedBot.getCurrentModel(),
-            batchFiles: batchIns.patches ? batchIns.patches.split('---change_section---').length - 1 : 1,
+            batchFiles: batchIns.patches
+              ? batchIns.patches.split('---change_section---').length - 1
+              : 1,
             batchChars: batchIns.patches ? batchIns.patches.length : 0,
             timestamp: new Date().toISOString()
           })
@@ -1702,12 +1768,16 @@ ${hunks.oldHunk}
             // =============================================================================
             // AI AUTOFIX PIPELINE - Context-driven patch generation
             // =============================================================================
-            
+
             // Parse review into structured issue for autofix
-            const issueSeverity: 'critical' | 'major' | 'minor' | 'info' = 
-              ['critical', 'major', 'minor', 'info'].includes(review.severity || '') 
-                ? (review.severity as 'critical' | 'major' | 'minor' | 'info')
-                : 'minor'
+            const issueSeverity: 'critical' | 'major' | 'minor' | 'info' = [
+              'critical',
+              'major',
+              'minor',
+              'info'
+            ].includes(review.severity || '')
+              ? (review.severity as 'critical' | 'major' | 'minor' | 'info')
+              : 'minor'
             const issue = parseReviewToIssue(
               review.comment.substring(0, 100), // title from first 100 chars
               review.comment,
@@ -1718,21 +1788,33 @@ ${hunks.oldHunk}
             )
 
             // Only attempt autofix for appropriate categories
-            const autofixableCategories = ['performance', 'security', 'reliability', 'syntax']
-            const shouldAutofix = autofixableCategories.includes(issue.category) && 
-                                  issue.severity !== 'critical'
+            const autofixableCategories = [
+              'performance',
+              'security',
+              'reliability',
+              'syntax'
+            ]
+            const shouldAutofix =
+              autofixableCategories.includes(issue.category) &&
+              issue.severity !== 'critical'
 
             if (shouldAutofix) {
-              info(`[AUTOFIX] Attempting AI patch for ${issue.category} issue in ${filename}:${review.startLine}`)
-              
+              info(
+                `[AUTOFIX] Attempting AI patch for ${issue.category} issue in ${filename}:${review.startLine}`
+              )
+
               const store = als.getStore()
               const workingDir = store?.workingDir || process.cwd()
-              
+
               const autofixResult = await processIssueForAutofix(
                 issue,
-                { filename, startLine: review.startLine, endLine: review.endLine },
-                { 
-                  apiCheckout: new ApiCheckout(probotContext),
+                {
+                  filename,
+                  startLine: review.startLine,
+                  endLine: review.endLine
+                },
+                {
+                  apiCheckout: new ApiCheckout(context),
                   enabledCategories: autofixableCategories,
                   maxSeverity: 'major'
                 },
@@ -1740,15 +1822,24 @@ ${hunks.oldHunk}
                 context // Use the context object directly
               )
 
-              if (autofixResult.success && autofixResult.patchResult?.patchedCode) {
+              if (
+                autofixResult.success &&
+                autofixResult.patchResult?.patchedCode
+              ) {
                 // Extract the new code from the patch result
                 const patch = autofixResult.patchResult
                 const newCode = patch.patchedCode
-                
+
                 // Find what changed (the fixed function or lines)
+                if (!patch.originalCode || !newCode) {
+                  info(
+                    `[AUTOFIX] Missing code in patch result for ${filename}:${review.startLine}`
+                  )
+                  continue
+                }
                 const originalLines = patch.originalCode.split('\n')
                 const newLines = newCode.split('\n')
-                
+
                 // Create a suggestion representation for the fix
                 // This extracts just the changed portion as a remedy
                 const changedContent = extractChangedContent(
@@ -1757,14 +1848,15 @@ ${hunks.oldHunk}
                   review.startLine,
                   review.endLine
                 )
-                
+
                 if (changedContent) {
-                  info(`[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`)
-                  
+                  info(
+                    `[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`
+                  )
                   ;(review as any).remedy = changedContent
                   ;(review as any).validationConfidence = 'partial' // Will be validated during PR creation
                   ;(review as any).autoPREligible = true
-                  
+
                   // Collect for verified suggestions (file will be modified during PR creation)
                   const hasCollision = verifiedSuggestions.some(
                     s =>
@@ -1787,11 +1879,15 @@ ${hunks.oldHunk}
                     })
                   }
                 } else {
-                  warning(`[AUTOFIX] Could not extract changed content from patch for ${filename}`)
+                  warning(
+                    `[AUTOFIX] Could not extract changed content from patch for ${filename}`
+                  )
                   ;(review as any).remedyUnverified = true
                 }
               } else {
-                info(`[AUTOFIX] Failed or not fixable: ${autofixResult.error || 'Unknown'}`)
+                info(
+                  `[AUTOFIX] Failed or not fixable: ${autofixResult.error || 'Unknown'}`
+                )
                 // Keep the original remedy if it exists, but mark as unverified
                 if ((review as any).remedy) {
                   ;(review as any).remedyUnverified = true
@@ -1919,18 +2015,21 @@ ${hunks.oldHunk}
                 review.comment.includes('looks good to me'))
             ) {
               lgtmCount += 1
-              
+
               // MINIMUM ISSUE DENSITY CHECK: Flag suspicious files that should have issues
-              const isSuspiciousFile = isSuspiciousInfrastructureFile(filename) || 
-                                     isComplexAsyncCode(fileContent, patches) ||
-                                     isEngineCoreFile(filename)
-              
+              const isSuspiciousFile =
+                isSuspiciousInfrastructureFile(filename) ||
+                isComplexAsyncCode(fileContent, patches) ||
+                isEngineCoreFile(filename)
+
               if (isSuspiciousFile) {
-                info(`⚠️ SUSPICIOUS: ${filename} returned LGTM but should likely have issues`)
-                
+                info(
+                  `⚠️ SUSPICIOUS: ${filename} returned LGTM but should likely have issues`
+                )
+
                 // Force a low-confidence warning comment instead of silent LGTM
                 const warningComment = `**⚠️ Suspicious LGTM**\n\nFile \`${filename}\` contains complex patterns (async, infrastructure, or core logic) but returned no issues. This may indicate: \n\n- Incomplete implementation detected\n- Missing imports or dependencies\n- Unhandled async operations\n- Potential runtime issues\n\n**Recommendation:** Manual review advised.`
-                
+
                 await commenter.bufferReviewComment(
                   filename,
                   patches[0]?.[0] || 1,
@@ -1939,7 +2038,7 @@ ${hunks.oldHunk}
                 )
                 reviewCount += 1
               }
-              
+
               continue
             }
             if (context.payload.pull_request == null) {
@@ -1950,8 +2049,9 @@ ${hunks.oldHunk}
             try {
               reviewCount += 1
               // CRITICAL: Check if this is an actual issue, not LGTM
-              const isActualIssue = !review.comment.includes('LGTM') && 
-                                   !review.comment.includes('looks good to me')
+              const isActualIssue =
+                !review.comment.includes('LGTM') &&
+                !review.comment.includes('looks good to me')
               if (isActualIssue) {
                 issueCount++ // Only count actual issues
               }
@@ -1993,12 +2093,17 @@ ${hunks.oldHunk}
                   validationConfidence,
                   originalCode,
                   review.impact,
-                  review.severity && review.type && review.title && review.description ? {
-                    severity: review.severity,
-                    type: review.type,
-                    title: review.title,
-                    description: review.description
-                  } : undefined
+                  review.severity &&
+                    review.type &&
+                    review.title &&
+                    review.description
+                    ? {
+                        severity: review.severity,
+                        type: review.type,
+                        title: review.title,
+                        description: review.description
+                      }
+                    : undefined
                 )
               } else {
                 await commenter.bufferReviewComment(
@@ -2011,12 +2116,17 @@ ${hunks.oldHunk}
                   validationConfidence,
                   originalCode,
                   review.impact,
-                  review.severity && review.type && review.title && review.description ? {
-                    severity: review.severity,
-                    type: review.type,
-                    title: review.title,
-                    description: review.description
-                  } : undefined
+                  review.severity &&
+                    review.type &&
+                    review.title &&
+                    review.description
+                    ? {
+                        severity: review.severity,
+                        type: review.type,
+                        title: review.title,
+                        description: review.description
+                      }
+                    : undefined
                 )
               }
             } catch (e: any) {
@@ -2088,9 +2198,7 @@ ${
 
 ${
   issueCount > 0
-    ? `- ${issueCount} ${
-        issueCount === 1 ? 'issue' : 'issues'
-      } need attention`
+    ? `- ${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} need attention`
     : '- No issues found'
 }
 ${
@@ -2166,7 +2274,7 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     // Add dynamic CTA based on auto-fix quota
     const repoFullName = `${context.payload.repository.owner.login}/${context.payload.repository.name}`
     const tier: AutoFixTier = 'base' // Default tier, will be fetched from DB in production
-    
+
     if (hasAutoFixQuota(repoFullName, tier)) {
       statusMsg += `\n\n---\n\n💡 Use \`!prix fix\` to automatically generate fixes for the issues above.`
     } else {
@@ -2176,16 +2284,19 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       error('Cannot determine PR number for review submission')
-      return { verifiedSuggestions }
+      return {verifiedSuggestions}
     }
 
     // Handle empty review case - post professional "No issues" message
     // CRITICAL: Use issueCount instead of reviewCount to prevent LGTM overwriting critical findings
     if (issueCount === 0) {
-      const reviewedFiles = filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')
-      const skippedGenerated = reviewsSkipped.length > 0
-        ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
-        : ''
+      const reviewedFiles = filesAndChanges
+        .map(([filename]) => `- \`${filename}\``)
+        .join('\n')
+      const skippedGenerated =
+        reviewsSkipped.length > 0
+          ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
+          : ''
 
       const noIssuesMsg = `## 🤖 PRIX AI Review
 
@@ -2206,7 +2317,7 @@ The current changes appear safe and production-ready based on static analysis.
         commits[commits.length - 1].sha,
         noIssuesMsg
       )
-      
+
       // Post lightweight recommendations after main review to avoid race condition
       if (lightweightRecommendations.length > 0) {
         for (const recommendation of lightweightRecommendations) {
@@ -2216,10 +2327,12 @@ The current changes appear safe and production-ready based on static analysis.
             'create'
           )
         }
-        info(`Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`)
+        info(
+          `Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`
+        )
       }
-      
-      return { verifiedSuggestions }
+
+      return {verifiedSuggestions}
     }
 
     await commenter.submitReview(
@@ -2227,7 +2340,7 @@ The current changes appear safe and production-ready based on static analysis.
       commits[commits.length - 1].sha,
       statusMsg
     )
-    
+
     // Post lightweight recommendations after main review to avoid race condition
     if (lightweightRecommendations.length > 0) {
       for (const recommendation of lightweightRecommendations) {
@@ -2237,14 +2350,16 @@ The current changes appear safe and production-ready based on static analysis.
           'create'
         )
       }
-      info(`Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`)
+      info(
+        `Posted ${lightweightRecommendations.length} lightweight recommendation(s) after review completion`
+      )
     }
-    
-    return { verifiedSuggestions }
+
+    return {verifiedSuggestions}
   }
-  
+
   // Safety return for any code paths that don't reach the above returns
-  return { verifiedSuggestions }
+  return {verifiedSuggestions}
 }
 
 const splitPatch = (patch: string | null | undefined): string[] => {
@@ -2373,7 +2488,7 @@ interface Review {
   label?: string
   autoPREligible?: boolean
   reason?: string
-  relatedToOriginalLines?: { start: number; end: number }
+  relatedToOriginalLines?: {start: number; end: number}
 }
 
 // =============================================================================
@@ -2414,7 +2529,7 @@ function parseReview(
     warning('Parser: Null response received')
     return []
   }
-  
+
   // DEBUG: Always log raw response for troubleshooting
   info(
     `RAW AI RESPONSE:\n${response.substring(0, 2000)}${
@@ -2438,13 +2553,16 @@ function parseReview(
 
   // Try structured JSON parsing first
   const structuredResult = parseStructuredResponse(response)
-  
+
   if (structuredResult.success && structuredResult.data) {
     info('Parser: Structured JSON parsing successful')
-    recordParserMetric('strictParse', structuredResult.data.confidence >= 0.8 ? 'high' : 'medium')
-    
+    recordParserMetric(
+      'strictParse',
+      structuredResult.data.confidence >= 0.8 ? 'high' : 'medium'
+    )
+
     const reviews: Review[] = []
-    
+
     for (const issue of structuredResult.data.issues) {
       // Map line numbers to patches
       let startLine = issue.startLine
@@ -2457,7 +2575,10 @@ function parseReview(
       for (const [patchStart, patchEnd] of patches) {
         const intersectionStart = Math.max(startLine, patchStart)
         const intersectionEnd = Math.min(endLine, patchEnd)
-        const intersectionLength = Math.max(0, intersectionEnd - intersectionStart + 1)
+        const intersectionLength = Math.max(
+          0,
+          intersectionEnd - intersectionStart + 1
+        )
 
         if (intersectionLength > maxIntersection) {
           maxIntersection = intersectionLength
@@ -2481,17 +2602,26 @@ function parseReview(
       const review: Review = {
         startLine,
         endLine,
-        comment: renderReviewComment(issue, { astValid: true, remedy: issue.fix, skipImpact: true }),
+        comment: renderReviewComment(issue, {
+          astValid: true,
+          remedy: issue.fix,
+          skipImpact: true
+        }),
         severity: issue.severity,
         type: issue.type,
         title: issue.title,
         description: issue.description,
         impact: issue.impact,
-        confidence: issue.confidence >= 0.8 ? 'high' : issue.confidence >= 0.5 ? 'medium' : 'low'
+        confidence:
+          issue.confidence >= 0.8
+            ? 'high'
+            : issue.confidence >= 0.5
+              ? 'medium'
+              : 'low'
       }
 
       if (issue.fix) {
-        (review as Review & {remedy?: string}).remedy = issue.fix
+        ;(review as Review & {remedy?: string}).remedy = issue.fix
       }
 
       reviews.push(review)
@@ -3557,6 +3687,7 @@ export interface VerifiedSuggestion {
   severity?: 'critical' | 'major' | 'minor' | 'info'
   astValid?: boolean
   validationConfidence?: 'strong' | 'partial' | 'failed'
+  fullPatchedContent?: string
 }
 
 // IDEMPOTENCY: Persistent storage for processed commits (repo-scoped)
@@ -3698,6 +3829,7 @@ export interface CreateRemedyPROptions {
     headSHA: string
     owner: string
     repo: string
+    headCloneUrl?: string
   }
 }
 
@@ -3718,12 +3850,16 @@ export const createRemedyPR = async ({
   // REMOVED: ENABLE_AUTO_PR check - now command-triggered via !prix fix
 
   // CRITICAL: Filter out suggestions for generated files
-  const nonGeneratedSuggestions = suggestions.filter(s => !isGeneratedFile(s.filename))
+  const nonGeneratedSuggestions = suggestions.filter(
+    s => !isGeneratedFile(s.filename)
+  )
 
   // Log auto-fix safety
   if (suggestions.length !== nonGeneratedSuggestions.length) {
     const skippedCount = suggestions.length - nonGeneratedSuggestions.length
-    console.log(`AUTO_FIX_SAFETY: Skipped ${skippedCount} suggestions for generated files`)
+    console.log(
+      `AUTO_FIX_SAFETY: Skipped ${skippedCount} suggestions for generated files`
+    )
     for (const suggestion of suggestions) {
       if (isGeneratedFile(suggestion.filename)) {
         logIgnoredFile(suggestion.filename, 0)
@@ -3734,16 +3870,21 @@ export const createRemedyPR = async ({
   // If only generated files were changed, skip auto-fix entirely
   if (nonGeneratedSuggestions.length === 0) {
     warning('AUTO_FIX_SKIPPED: All suggestions target generated files')
-    return { success: false, error: 'All suggestions target generated files' }
+    return {success: false, error: 'All suggestions target generated files'}
   }
 
   // Use filtered suggestions for auto-fix
   const filteredSuggestions = nonGeneratedSuggestions
 
   // ARCHITECTURE FIX: Use passed PR data instead of context.payload.pull_request
-  const { number: prNumber, baseBranch, headSHA: commitSHA, owner, repo: repoName } = prData
+  const {
+    number: prNumber,
+    baseBranch,
+    headSHA: commitSHA,
+    owner,
+    repo: repoName
+  } = prData
   const repoFullName = `${owner}/${repoName}`
-
 
   // IDEMPOTENCY: Check if we've already processed this commit (persistent, repo-scoped)
   if (commitSHA && isAlreadyProcessed(repoFullName, commitSHA)) {
@@ -3753,7 +3894,7 @@ export const createRemedyPR = async ({
         7
       )} for ${repoFullName}, skipping duplicate work`
     )
-    return { success: false, error: 'Already processed this commit' }
+    return {success: false, error: 'Already processed this commit'}
   }
 
   // UNIQUE BRANCH: Add short SHA to prevent collisions
@@ -3796,7 +3937,8 @@ export const createRemedyPR = async ({
 
   // Determine if we should create a draft PR
   // Draft if: forced, has partial fixes, or has validation failures
-  const hasValidationIssues = partialFixes.length > 0 || strongFixes.length === 0
+  const hasValidationIssues =
+    partialFixes.length > 0 || strongFixes.length === 0
   const createDraft = forceDraft || hasValidationIssues
 
   if (validSuggestions.length === 0) {
@@ -3807,7 +3949,10 @@ export const createRemedyPR = async ({
       prNumber,
       '⚠️ **No valid fixes available**\n\nAll suggested fixes failed AST validation. Please review the comments for manual fix suggestions.'
     )
-    return { success: false, error: 'No valid fixes to create PR (all failed validation)' }
+    return {
+      success: false,
+      error: 'No valid fixes to create PR (all failed validation)'
+    }
   }
 
   info(
@@ -3847,46 +3992,63 @@ export const createRemedyPR = async ({
       // Reset to remote to avoid stale info errors
       info(`🔄 GIT_OPERATION: Resetting branch to origin/${branchName}...`)
       prixExec(`git reset --hard origin/${branchName}`)
-      info(`✅ GIT_OPERATION: Successfully reset branch to origin/${branchName}`)
+      info(
+        `✅ GIT_OPERATION: Successfully reset branch to origin/${branchName}`
+      )
     } catch {
       // CRITICAL FIX: Branch doesn't exist, create from PR HEAD commit (not base branch)
       // This ensures PR-added files exist when applying fixes
-      info(`🔄 GIT_OPERATION: Branch doesn't exist, creating from PR head: ${commitSHA?.substring(0, 7) || 'unknown'}`)
+      info(
+        `🔄 GIT_OPERATION: Branch doesn't exist, creating from PR head: ${commitSHA?.substring(0, 7) || 'unknown'}`
+      )
       try {
         // Fetch the specific PR head commit if not already available
         if (commitSHA) {
-          info(`🔄 GIT_OPERATION: Fetching PR head commit ${commitSHA.substring(0, 7)}...`)
           try {
-            prixExec(`git fetch --depth=1 origin ${commitSHA}`)
+            const fetchSource = prData.headCloneUrl || 'origin'
+            info(
+              `🔄 GIT_OPERATION: Fetching PR head commit ${commitSHA.substring(0, 7)} from ${fetchSource === 'origin' ? 'origin' : 'fork'}...`
+            )
+            prixExec(`git fetch --depth=1 ${quote(fetchSource)} ${commitSHA}`)
             info(`✅ GIT_OPERATION: Fetched PR head commit`)
           } catch (fetchErr) {
-            info(`⚠️ GIT_OPERATION: Could not fetch commit directly, trying origin...`)
+            info(
+              `⚠️ GIT_OPERATION: Could not fetch commit directly, trying origin...`
+            )
             prixExec('git fetch origin')
           }
-          
+
           // Checkout the PR head commit directly
           prixExec(`git checkout ${quote(commitSHA)}`)
-          info(`✅ GIT_OPERATION: Checked out PR head commit: ${commitSHA.substring(0, 7)}`)
+          info(
+            `✅ GIT_OPERATION: Checked out PR head commit: ${commitSHA.substring(0, 7)}`
+          )
         } else {
           // Fallback: checkout base branch if no commit SHA available
-          info(`⚠️ GIT_OPERATION: No commit SHA available, falling back to base branch`)
+          info(
+            `⚠️ GIT_OPERATION: No commit SHA available, falling back to base branch`
+          )
           prixExec(`git checkout ${quote(baseBranch)}`)
           info(`✅ GIT_OPERATION: Checked out base branch: ${baseBranch}`)
         }
       } catch (checkoutErr) {
         // Last resort: try fetching base branch
-        info(`🔄 GIT_OPERATION: Fetching base branch from origin as fallback...`)
+        info(
+          `🔄 GIT_OPERATION: Fetching base branch from origin as fallback...`
+        )
         prixExec(`git fetch origin ${quote(baseBranch)}`)
         prixExec(
           `git checkout -b ${quote(baseBranch)} origin/${quote(baseBranch)}`
         )
         info(`✅ GIT_OPERATION: Created local base branch from origin`)
       }
-      
+
       // Create the fix branch from the current HEAD (which should be PR head commit)
       prixExec(`git checkout -b ${quote(branchName)}`)
       const fromRef = commitSHA ? commitSHA.substring(0, 7) : baseBranch
-      info(`✅ GIT_OPERATION: Created new branch: ${branchName} from ${fromRef}`)
+      info(
+        `✅ GIT_OPERATION: Created new branch: ${branchName} from ${fromRef}`
+      )
     }
 
     // DO NOT restore stash - we want clean remote state before applying fixes
@@ -3915,7 +4077,7 @@ export const createRemedyPR = async ({
 
     const modifiedFiles: string[] = []
 
-    // Apply suggestions from bottom to top for each file
+    // Apply suggestions for each file
     for (const filename of Object.keys(suggestionsByFile)) {
       const absFilename = path.resolve(workingDir, filename)
       if (!fs.existsSync(absFilename)) {
@@ -3923,24 +4085,40 @@ export const createRemedyPR = async ({
         continue
       }
 
-      const content = fs.readFileSync(absFilename, 'utf8')
-      const lines = content.split('\n')
+      // STRATEGY 1: Full File Replacement (Most stable)
+      // Pick the LAST suggestion with fullPatchedContent as it contains cumulative fixes
+      const suggestions = suggestionsByFile[filename]
+      const lastFullPatch = [...suggestions]
+        .reverse()
+        .find(s => s.fullPatchedContent)?.fullPatchedContent
 
-      // Sort by startLine descending to avoid line number shifts
-      const fileSuggestions = suggestionsByFile[filename].sort(
-        (a, b) => b.startLine - a.startLine
-      )
+      if (lastFullPatch) {
+        info(
+          `📄 GIT_OPERATION: Applying full file patch for ${filename} (cumulative fixes)`
+        )
+        fs.writeFileSync(absFilename, lastFullPatch)
+      } else {
+        // STRATEGY 2: Line Splicing (Fallback for suggestions without full context)
+        const content = fs.readFileSync(absFilename, 'utf8')
+        const lines = content.split('\n')
 
-      for (const s of fileSuggestions) {
-        const startIndex = s.startLine - 1
-        const numLinesToRemove = s.endLine - s.startLine + 1
-        const fixContent = s.suggestion || s.remedy || ''
-        lines.splice(startIndex, numLinesToRemove, fixContent)
+        // Sort by startLine descending to avoid line number shifts
+        const fileSuggestions = suggestions.sort(
+          (a, b) => b.startLine - a.startLine
+        )
+
+        for (const s of fileSuggestions) {
+          const startIndex = s.startLine - 1
+          const numLinesToRemove = s.endLine - s.startLine + 1
+          const fixContent = s.suggestion || s.remedy || ''
+          lines.splice(startIndex, numLinesToRemove, fixContent)
+        }
+
+        fs.writeFileSync(absFilename, lines.join('\n'))
       }
 
-      fs.writeFileSync(absFilename, lines.join('\n'))
       modifiedFiles.push(filename)
-      info(`✅ Applied ${fileSuggestions.length} fix(es) to ${filename}`)
+      info(`✅ Applied ${suggestions.length} fix(es) to ${filename}`)
     }
 
     if (modifiedFiles.length === 0) {
@@ -3951,7 +4129,7 @@ export const createRemedyPR = async ({
         prNumber,
         '⚠️ **No changes applied**\n\nCould not apply any fixes. Files may not exist or changes already present.'
       )
-      return { success: false, error: 'No files were modified' }
+      return {success: false, error: 'No files were modified'}
     }
 
     // ============================================================
@@ -3972,17 +4150,24 @@ export const createRemedyPR = async ({
         prNumber,
         'ℹ️ **No changes needed**\n\nThe files are already in the desired state. No PR created.'
       )
-      return { success: false, error: 'No changes to commit (files already in desired state)' }
+      return {
+        success: false,
+        error: 'No changes to commit (files already in desired state)'
+      }
     }
 
     // Commit changes
-    info(`🔄 GIT_OPERATION: Committing changes for ${modifiedFiles.length} file(s)...`)
+    info(
+      `🔄 GIT_OPERATION: Committing changes for ${modifiedFiles.length} file(s)...`
+    )
     prixExec(
       `git commit -m ${quote(
         `[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`
       )}`
     )
-    info(`✅ GIT_OPERATION: Successfully committed fixes for ${modifiedFiles.length} file(s)`)
+    info(
+      `✅ GIT_OPERATION: Successfully committed fixes for ${modifiedFiles.length} file(s)`
+    )
 
     // Push with smart strategy: detect if remote branch exists
     info(`🚀 Pushing to origin/${branchName}...`)
@@ -4012,7 +4197,9 @@ export const createRemedyPR = async ({
           prixExec(`git fetch origin ${quote(branchName)}`)
           info(`✅ GIT_OPERATION: Successfully fetched remote branch`)
         } catch (fetchErr) {
-          warning(`⚠️ GIT_OPERATION: Could not fetch remote branch: ${fetchErr}`)
+          warning(
+            `⚠️ GIT_OPERATION: Could not fetch remote branch: ${fetchErr}`
+          )
         }
         info(`🔄 GIT_OPERATION: Force-pushing branch with lease check...`)
         prixExec(`git push origin ${quote(branchName)} --force-with-lease`)
@@ -4020,7 +4207,9 @@ export const createRemedyPR = async ({
       }
     } catch (pushErr: any) {
       // Last resort: try regular force push
-      warning(`⚠️ GIT_OPERATION: Push failed: ${pushErr.message}. Trying force push...`)
+      warning(
+        `⚠️ GIT_OPERATION: Push failed: ${pushErr.message}. Trying force push...`
+      )
       info(`🔄 GIT_OPERATION: Last resort force push...`)
       prixExec(`git push origin ${quote(branchName)} --force`)
       info(`✅ GIT_OPERATION: Successfully force-pushed branch (last resort)`)
@@ -4042,7 +4231,8 @@ export const createRemedyPR = async ({
     const buildFixPreview = (fixes: VerifiedSuggestion[]) =>
       fixes
         .map(s => {
-          const content = s.suggestion || s.description || s.remedy || 'No preview available'
+          const content =
+            s.suggestion || s.description || s.remedy || 'No preview available'
           const preview = content.split('\n')[0].substring(0, 50)
           const severity = s.severity ? `[${s.severity.toUpperCase()}] ` : ''
           return `- ${severity}**${s.filename}:${s.startLine}** - ${preview}${
@@ -4072,7 +4262,7 @@ export const createRemedyPR = async ({
       low: 'Manual Review Required'
     }[confidenceTier]
 
-    const prTitle = createDraft 
+    const prTitle = createDraft
       ? `[Draft] AI-generated fixes for PR #${prNumber}`
       : `AI-generated fixes for PR #${prNumber}`
 
@@ -4100,11 +4290,13 @@ ${buildFixPreview(validSuggestions)}
 | ⚠️ Partially Verified | ${partialFixes.length} | Basic validation, may need review |
 | 🔍 Total Applied | ${totalFixes} | All fixes applied to files |
 
-${confidenceTier === 'high' 
-  ? 'All fixes passed automated validation. Ready for merge after your review.'
-  : confidenceTier === 'medium'
-    ? 'Most fixes passed validation. Please review changes and run tests before merging.'
-    : 'Fixes were applied but validation is incomplete. **Please run tests and verify compilation before merging.**'}
+${
+  confidenceTier === 'high'
+    ? 'All fixes passed automated validation. Ready for merge after your review.'
+    : confidenceTier === 'medium'
+      ? 'Most fixes passed validation. Please review changes and run tests before merging.'
+      : 'Fixes were applied but validation is incomplete. **Please run tests and verify compilation before merging.**'
+}
 
 ---
 
@@ -4124,16 +4316,22 @@ ${confidenceTier === 'high'
         info(`✅ Existing open PR found: #${existingPR.number}`)
         // Update PR description with latest changes
         try {
-          info(`🔄 GITHUB_MUTATION: Updating PR #${existingPR.number} description...`)
+          info(
+            `🔄 GITHUB_MUTATION: Updating PR #${existingPR.number} description...`
+          )
           await octokit.pulls.update({
             owner,
             repo: repoName,
             pull_number: existingPR.number,
             body: prBody
           })
-          info(`✅ GITHUB_MUTATION: Successfully updated PR #${existingPR.number} description`)
+          info(
+            `✅ GITHUB_MUTATION: Successfully updated PR #${existingPR.number} description`
+          )
         } catch (updateErr) {
-          warning(`❌ GITHUB_MUTATION: Failed to update PR description: ${updateErr}`)
+          warning(
+            `❌ GITHUB_MUTATION: Failed to update PR description: ${updateErr}`
+          )
         }
         await postAutoPRFeedback(
           owner,
@@ -4141,7 +4339,12 @@ ${confidenceTier === 'high'
           prNumber,
           `✅ **Existing PR updated**\n\nPR #${existingPR.number} has been updated with the latest fixes: ${existingPR.html_url}`
         )
-        return { success: true, prNumber: existingPR.number, prUrl: existingPR.html_url, branchName }
+        return {
+          success: true,
+          prNumber: existingPR.number,
+          prUrl: existingPR.html_url,
+          branchName
+        }
       } else {
         info(`ℹ️ Found closed PR #${existingPR.number}, creating new PR`)
         // Fall through to create new PR
@@ -4152,7 +4355,9 @@ ${confidenceTier === 'high'
     if (!existingPR || existingPR.state === 'closed') {
       info('🆕 Creating new pull request...')
       try {
-        info(`🔄 GITHUB_MUTATION: Creating new PR with title "${prTitle}" on branch "${branchName}"...`)
+        info(
+          `🔄 GITHUB_MUTATION: Creating new PR with title "${prTitle}" on branch "${branchName}"...`
+        )
         const {data: newPR} = await octokit.pulls.create({
           owner,
           repo: repoName,
@@ -4163,7 +4368,9 @@ ${confidenceTier === 'high'
           body: prBody
         })
 
-        info(`✅ GITHUB_MUTATION: Successfully created PR #${newPR.number} - ${newPR.html_url}`)
+        info(
+          `✅ GITHUB_MUTATION: Successfully created PR #${newPR.number} - ${newPR.html_url}`
+        )
         trackEvent('AUTO_PR_SUCCESS', {
           newPrNumber: newPR.number,
           originalPrNumber: prNumber,
@@ -4175,7 +4382,12 @@ ${confidenceTier === 'high'
           prNumber,
           `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`
         )
-        return { success: true, prNumber: newPR.number, prUrl: newPR.html_url, branchName }
+        return {
+          success: true,
+          prNumber: newPR.number,
+          prUrl: newPR.html_url,
+          branchName
+        }
       } catch (err: any) {
         // Handle race condition: PR created between check and create
         if (err.message?.includes('already exist') || err.status === 422) {
@@ -4189,7 +4401,12 @@ ${confidenceTier === 'high'
               prNumber,
               `✅ **Using existing PR**\n\nPR #${racePR.number}: ${racePR.html_url}`
             )
-            return { success: true, prNumber: racePR.number, prUrl: racePR.html_url, branchName }
+            return {
+              success: true,
+              prNumber: racePR.number,
+              prUrl: racePR.html_url,
+              branchName
+            }
           } else {
             warning('⚠️ Could not find existing PR after race condition')
             await postAutoPRFeedback(
@@ -4223,9 +4440,9 @@ ${confidenceTier === 'high'
     }
 
     info('✅ Auto-PR pipeline completed successfully')
-    
+
     // Return failure if we reach here without a PR being created/updated
-    return { success: false, error: 'PR creation did not complete successfully' }
+    return {success: false, error: 'PR creation did not complete successfully'}
   } catch (e: any) {
     warning(`❌ Auto-PR failed: ${e.message}`)
     await postAutoPRFeedback(
@@ -4275,18 +4492,14 @@ export const run = async (
   const prNumber = getSafePRNumber(probotContext)
   if (prNumber === null) {
     probotContext.log.error('Cannot determine PR number for audit')
-    return { verifiedSuggestions: [] }
+    return {verifiedSuggestions: []}
   }
 
-  probotContext.log.info(
-    `PRIX Audit starting for PR #${prNumber}`
-  )
+  probotContext.log.info(`PRIX Audit starting for PR #${prNumber}`)
 
   try {
     const result = await codeReview(lightBot, heavyBot, options, prompts)
-    probotContext.log.info(
-      `PRIX Audit completed for PR #${prNumber}`
-    )
+    probotContext.log.info(`PRIX Audit completed for PR #${prNumber}`)
     return result
   } catch (err: any) {
     probotContext.log.error(`PRIX Audit failed: ${err.message}`)
@@ -4295,7 +4508,7 @@ export const run = async (
 }
 
 // Fallback return for error cases
-const emptyResult = { verifiedSuggestions: [] }
+const emptyResult = {verifiedSuggestions: []}
 
 /**
  * Smart Context Extraction: Extracts only the relevant parts of a large file.

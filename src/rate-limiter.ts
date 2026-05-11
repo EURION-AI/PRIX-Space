@@ -41,7 +41,7 @@ class RateLimiter {
   private redis = getRedisClient()
 
   constructor(config: Partial<RateLimitConfig> = {}) {
-    this.config = { ...DEFAULT_LIMITS, ...config }
+    this.config = {...DEFAULT_LIMITS, ...config}
   }
 
   private async getRecord(key: string): Promise<UsageRecord | null> {
@@ -61,7 +61,10 @@ class RateLimiter {
   /**
    * Check if user is rate limited
    */
-  async checkUserLimit(userId: string, tokens: number = 0): Promise<{ allowed: boolean; reason?: string }> {
+  async checkUserLimit(
+    userId: string,
+    tokens: number = 0
+  ): Promise<{allowed: boolean; reason?: string}> {
     const key = `rate:user:${userId}`
     const record = await this.getRecord(key)
     const now = Date.now()
@@ -74,7 +77,7 @@ class RateLimiter {
         timestamp: now,
         resetTime: now + this.HOUR_MS
       })
-      return { allowed: true }
+      return {allowed: true}
     }
 
     // Check limits
@@ -97,13 +100,15 @@ class RateLimiter {
     record.tokens += tokens
     await this.setRecord(key, record)
 
-    return { allowed: true }
+    return {allowed: true}
   }
 
   /**
    * Check if repo is rate limited
    */
-  async checkRepoLimit(repoId: string): Promise<{ allowed: boolean; reason?: string }> {
+  async checkRepoLimit(
+    repoId: string
+  ): Promise<{allowed: boolean; reason?: string}> {
     const key = `rate:repo:${repoId}`
     const record = await this.getRecord(key)
     const now = Date.now()
@@ -115,7 +120,7 @@ class RateLimiter {
         timestamp: now,
         resetTime: now + this.HOUR_MS
       })
-      return { allowed: true }
+      return {allowed: true}
     }
 
     if (record.count >= this.config.maxReviewsPerHour) {
@@ -128,13 +133,15 @@ class RateLimiter {
     record.count++
     await this.setRecord(key, record)
 
-    return { allowed: true }
+    return {allowed: true}
   }
 
   /**
    * Check if PR is rate limited
    */
-  async checkPRLimit(prId: string): Promise<{ allowed: boolean; reason?: string }> {
+  async checkPRLimit(
+    prId: string
+  ): Promise<{allowed: boolean; reason?: string}> {
     const key = `rate:pr:${prId}`
     const record = await this.getRecord(key)
     const now = Date.now()
@@ -146,7 +153,7 @@ class RateLimiter {
         timestamp: now,
         resetTime: now + this.HOUR_MS
       })
-      return { allowed: true }
+      return {allowed: true}
     }
 
     if (record.count >= this.config.maxReviewsPerPR) {
@@ -159,13 +166,18 @@ class RateLimiter {
     record.count++
     await this.setRecord(key, record)
 
-    return { allowed: true }
+    return {allowed: true}
   }
 
   /**
    * Check all limits for a review request
    */
-  async checkLimits(userId: string, repoId: string, prId: string, tokens: number = 0): Promise<{ allowed: boolean; reason?: string }> {
+  async checkLimits(
+    userId: string,
+    repoId: string,
+    prId: string,
+    tokens: number = 0
+  ): Promise<{allowed: boolean; reason?: string}> {
     // Check user limit first
     const userCheck = await this.checkUserLimit(userId, tokens)
     if (!userCheck.allowed) return userCheck
@@ -178,13 +190,17 @@ class RateLimiter {
     const prCheck = await this.checkPRLimit(prId)
     if (!prCheck.allowed) return prCheck
 
-    return { allowed: true }
+    return {allowed: true}
   }
 
   /**
    * Get usage statistics
    */
-  async getStats(userId: string, repoId: string, prId: string): Promise<{
+  async getStats(
+    userId: string,
+    repoId: string,
+    prId: string
+  ): Promise<{
     user: UsageRecord | null
     repo: UsageRecord | null
     pr: UsageRecord | null
@@ -216,7 +232,7 @@ class RateLimiter {
    * Update configuration
    */
   updateConfig(config: Partial<RateLimitConfig>): void {
-    this.config = { ...this.config, ...config }
+    this.config = {...this.config, ...config}
   }
 }
 
@@ -231,7 +247,7 @@ export async function checkRateLimits(
   repoId: string,
   prId: string,
   tokens: number = 0
-): Promise<{ allowed: boolean; reason?: string }> {
+): Promise<{allowed: boolean; reason?: string}> {
   return rateLimiter.checkLimits(userId, repoId, prId, tokens)
 }
 
@@ -242,7 +258,11 @@ export async function getRateLimitStats(
   userId: string,
   repoId: string,
   prId: string
-): Promise<{ user: UsageRecord | null; repo: UsageRecord | null; pr: UsageRecord | null }> {
+): Promise<{
+  user: UsageRecord | null
+  repo: UsageRecord | null
+  pr: UsageRecord | null
+}> {
   return rateLimiter.getStats(userId, repoId, prId)
 }
 

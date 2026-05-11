@@ -3,18 +3,17 @@ const info = console.log
 const warning = console.warn
 const getInput = (name: string) => {
   try {
-    // @ts-ignore - process.env is available in Node.js runtime
-    return process.env[name.toUpperCase()] || ''
+    return (
+      (process.env as Record<string, string | undefined>)[name.toUpperCase()] ||
+      ''
+    )
   } catch {
     return ''
   }
 }
 
 import {octokit} from './octokit'
-import {
-  normalizeReviewLanguage,
-  stripMarkdown
-} from './text-normalizer'
+import {normalizeReviewLanguage} from './text-normalizer'
 
 import {als} from './context'
 
@@ -312,7 +311,12 @@ ${tag}`
     validationConfidence?: 'strong' | 'partial' | 'failed',
     originalCode?: string,
     aiImpact?: string,
-    parsedIssue?: { severity: string; type: string; title: string; description: string }
+    parsedIssue?: {
+      severity: string
+      type: string
+      title: string
+      description: string
+    }
   ) {
     // QUALITY FILTER: Skip low-confidence comments
     if (validationConfidence === 'failed' && !remedy) {
@@ -322,13 +326,15 @@ ${tag}`
 
     // ARCHITECTURAL ENFORCEMENT: Only allow parsed issues from structured JSON
     if (!parsedIssue) {
-      warning(`Commenter: Skipping unparsed comment for ${path}:${startLine} - JSON parsing failed or was bypassed`)
+      warning(
+        `Commenter: Skipping unparsed comment for ${path}:${startLine} - JSON parsing failed or was bypassed`
+      )
       return
     }
 
     let level = parsedIssue.severity || 'minor'
-    let type = parsedIssue.type || 'issue'
-    let description = parsedIssue.description || ''
+    const type = parsedIssue.type || 'issue'
+    const description = parsedIssue.description || ''
     let issueTitle = parsedIssue.title || ''
 
     let severityEmoji = '⚠️'
@@ -402,8 +408,10 @@ ${tag}`
     // PART 2 & 3: Reordered structure - Always show Suggested Fix if remedy exists
     // PART 3: Only show Why this matters if impact is specific (not generic)
     // PRIORITIZE: AI-provided impact over hardcoded patterns
-    const impactText = aiImpact 
-      ? (aiImpact.startsWith('-') ? aiImpact : `- ${aiImpact}`)
+    const impactText = aiImpact
+      ? aiImpact.startsWith('-')
+        ? aiImpact
+        : `- ${aiImpact}`
       : this.generateCleanImpact(type, level, {
           ...context,
           rawDescription: description
@@ -449,7 +457,14 @@ ${this.generateMinimalDiff(originalCode, remedy)}
     : ''
 }
 ${
-  this.generateEliteAIPrompt(path, functionName, context, type, remedy, description)
+  this.generateEliteAIPrompt(
+    path,
+    functionName,
+    context,
+    type,
+    remedy,
+    description
+  )
     ? `
 ### 🤖 AI Assistant
 
@@ -599,7 +614,9 @@ ${COMMENT_TAG}`
 
     // Use raw description to extract specific context
     const desc = rawDescription || ''
-    const undefinedMatch = desc.match(/undefined\s+(?:function|variable|reference)?\s*['`]?(\w+)['`]?/i)
+    const undefinedMatch = desc.match(
+      /undefined\s+(?:function|variable|reference)?\s*['`]?(\w+)['`]?/i
+    )
     const syntaxMatch = desc.match(/syntax\s+error|invalid\s+token/i)
 
     // Contextual explanations based on actual issue
@@ -609,13 +626,19 @@ ${COMMENT_TAG}`
       return `- Invalid syntax prevents the code from parsing and executing\n- This is a hard blocker that must be fixed before the code can run`
     } else if (context.pattern === 'mutation' || /mutat/i.test(desc)) {
       return `- Mutating ${varRef} modifies the original object and can create shared-state bugs\n- Side effects propagate silently, making debugging difficult`
-    } else if (context.pattern === 'null-safety' || /null|undefined/i.test(desc)) {
+    } else if (
+      context.pattern === 'null-safety' ||
+      /null|undefined/i.test(desc)
+    ) {
       return `- Accessing ${varRef} without validation will throw TypeError at runtime\n- This causes crashes and breaks the application execution`
     } else if (context.pattern === 'async' || /async|await/i.test(desc)) {
       return `- Incorrect async handling in ${funcRef} creates race conditions\n- Errors may be swallowed without proper handling, leading to silent failures`
     } else if (context.pattern === 'security' || /security/i.test(desc)) {
       return `- Security vulnerabilities like this can be exploited in production\n- May expose sensitive data or allow unauthorized access`
-    } else if (context.pattern === 'performance' || /performance|slow/i.test(desc)) {
+    } else if (
+      context.pattern === 'performance' ||
+      /performance|slow/i.test(desc)
+    ) {
       return `- Performance issues compound under load and affect all users\n- Resource waste increases operational costs and degrades user experience`
     }
 
@@ -1022,12 +1045,13 @@ ${limitedDiff.join('\n')}
   ): string {
     const fileName = path.split('/').pop() || path
     const funcRef = functionName ? `\`${functionName}\`` : 'this code'
-    const varRef = context.variableName
-      ? `\`${context.variableName}\``
-      : null
+    const varRef = context.variableName ? `\`${context.variableName}\`` : null
 
     // Extract specific issue details from raw description
-    const specificIssue = this.extractSpecificIssue(rawDescription || '', context)
+    const specificIssue = this.extractSpecificIssue(
+      rawDescription || '',
+      context
+    )
 
     // Build context-aware prompt based on actual issue
     let prompt = ''
@@ -1190,7 +1214,10 @@ ${prompt}
 
     // Preserve raw specificity when confidence is high and description contains concrete entities
     const hasSpecificEntities =
-      undefinedMatch || syntaxMatch || mutationMatch || /\b\w+\b.*\b\w+\b/.test(description)
+      undefinedMatch ||
+      syntaxMatch ||
+      mutationMatch ||
+      /\b\w+\b.*\b\w+\b/.test(description)
     const isHighConfidence = confidence === 'High' || confidence === 'Medium'
 
     // If high confidence and has specific entities, preserve the raw description
@@ -1431,15 +1458,24 @@ ${prompt}
     // Generate contextual impact based on actual issue
     if (pattern === 'mutation' || /mutat/i.test(rawDescription)) {
       return `- **Data corruption:** Mutating ${varRef} affects all references to this object\n- **Hidden bugs:** Side effects propagate silently, making debugging difficult`
-    } else if (pattern === 'undefined' || /undefined|null/i.test(rawDescription)) {
+    } else if (
+      pattern === 'undefined' ||
+      /undefined|null/i.test(rawDescription)
+    ) {
       return `- **Runtime error:** This will likely trigger error at runtime or crash the UI\n- **Execution failure:** Code will not run as intended`
     } else if (pattern === 'async' || /async|await/i.test(rawDescription)) {
       return `- **Timing bugs:** Race conditions in production are hard to reproduce\n- **Silent failures:** Errors may be swallowed without proper error handling`
-    } else if (pattern === 'syntax' || /syntax|invalid|unexpected token/i.test(rawDescription)) {
+    } else if (
+      pattern === 'syntax' ||
+      /syntax|invalid|unexpected token/i.test(rawDescription)
+    ) {
       return `- **Execution blocked:** Code cannot run\n- **Parse error:** Invalid syntax prevents compilation, making future changes harder`
     } else if (pattern === 'security' || /security/i.test(rawDescription)) {
       return `- **Vulnerability:** This pattern may expose sensitive data\n- **Compliance risk:** Security issues may violate regulatory requirements`
-    } else if (pattern === 'performance' || /performance|slow/i.test(rawDescription)) {
+    } else if (
+      pattern === 'performance' ||
+      /performance|slow/i.test(rawDescription)
+    ) {
       return `- **Resource waste:** Unnecessary computation consumes CPU/memory\n- **Scaling issues:** Performance problems compound under load`
     }
 
@@ -2047,8 +2083,9 @@ ${chain}
           per_page: 100,
           page
         })
-        // @ts-ignore
-        allCommits.push(...commits.data.map(commit => commit.sha))
+        allCommits.push(
+          ...commits.data.map((commit: {sha: string}) => commit.sha)
+        )
         page++
       } while (commits.data.length > 0)
     }

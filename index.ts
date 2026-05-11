@@ -17,7 +17,11 @@ import {initSentry, Sentry} from './src/monitoring/sentry'
 import {trackEvent, trackError} from './src/analytics/events'
 import {verifyEligibility, logAuditCompletion} from './src/eligibility'
 import {handleMount} from './src/mount'
-import {generatePlan, formatPlanAsComment, type PlanTier} from './src/issue-planner'
+import {
+  generatePlan,
+  formatPlanAsComment,
+  type PlanTier
+} from './src/issue-planner'
 import {ApiCheckout} from './src/api-checkout'
 import {Bot} from './src/bot'
 import {AIOptions} from './src/options'
@@ -40,7 +44,6 @@ import {
 import {
   parsePrixCommand,
   isBotComment,
-  isCommandAllowed,
   type ParsedCommand
 } from './src/command-parser'
 
@@ -71,8 +74,10 @@ async function parseExistingReviewComments(
   repo: string,
   prNumber: number
 ): Promise<VerifiedSuggestion[]> {
-  console.log(`[FIX PIPELINE] Fetching existing review comments for PR #${prNumber}...`)
-  
+  console.log(
+    `[FIX PIPELINE] Fetching existing review comments for PR #${prNumber}...`
+  )
+
   try {
     // Fetch all review comments on the PR
     const {data: reviewComments} = await octokit.pulls.listReviewComments({
@@ -81,7 +86,7 @@ async function parseExistingReviewComments(
       pull_number: prNumber,
       per_page: 100
     })
-    
+
     // Also fetch issue comments (for summary comments)
     const {data: issueComments} = await octokit.issues.listComments({
       owner,
@@ -89,24 +94,36 @@ async function parseExistingReviewComments(
       issue_number: prNumber,
       per_page: 100
     })
-    
-    console.log(`[FIX PIPELINE] Found ${reviewComments.length} review comments, ${issueComments.length} issue comments`)
-    
+
+    console.log(
+      `[FIX PIPELINE] Found ${reviewComments.length} review comments, ${issueComments.length} issue comments`
+    )
+
     const suggestions: VerifiedSuggestion[] = []
-    
+
     // Parse review comments (line-specific issues)
     for (const comment of reviewComments) {
       // Skip non-bot comments - use correct marker
       if (!comment.body?.includes(COMMENT_TAG)) {
-        console.log(`[FIX PIPELINE] Skipping non-bot comment on ${comment.path}:${comment.line}`)
+        console.log(
+          `[FIX PIPELINE] Skipping non-bot comment on ${comment.path}:${comment.line}`
+        )
         continue
       }
-      
-      console.log(`[FIX PIPELINE] Parsing bot comment on ${comment.path}:${comment.line}`)
-      
-      const parsed = parseReviewCommentBody(comment.body, comment.path, comment.line || 1)
+
+      console.log(
+        `[FIX PIPELINE] Parsing bot comment on ${comment.path}:${comment.line}`
+      )
+
+      const parsed = parseReviewCommentBody(
+        comment.body,
+        comment.path,
+        comment.line || 1
+      )
       if (parsed) {
-        console.log(`[FIX PIPELINE] Successfully parsed: ${parsed.title} (${parsed.severity})`)
+        console.log(
+          `[FIX PIPELINE] Successfully parsed: ${parsed.title} (${parsed.severity})`
+        )
         suggestions.push({
           filename: parsed.filename,
           startLine: parsed.startLine,
@@ -117,26 +134,33 @@ async function parseExistingReviewComments(
           severity: parsed.severity
         })
       } else {
-        console.log(`[FIX PIPELINE] Failed to parse comment body on ${comment.path}:${comment.line}`)
+        console.log(
+          `[FIX PIPELINE] Failed to parse comment body on ${comment.path}:${comment.line}`
+        )
       }
     }
-    
+
     // Parse issue comments for summary/batch issues
     for (const comment of issueComments) {
       if (!comment.body?.includes(COMMENT_TAG)) continue
-      
+
       // Look for embedded fix blocks in the issue comment
-      const fixBlockMatch = comment.body.match(/<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/)
+      const fixBlockMatch = comment.body.match(
+        /<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/
+      )
       if (fixBlockMatch) {
         console.log(`[FIX PIPELINE] Found embedded fix in issue comment`)
       }
     }
-    
-    console.log(`[FIX PIPELINE] Successfully parsed ${suggestions.length} fixable suggestions from review comments`)
+
+    console.log(
+      `[FIX PIPELINE] Successfully parsed ${suggestions.length} fixable suggestions from review comments`
+    )
     return suggestions
-    
   } catch (err: any) {
-    console.error(`[FIX PIPELINE] Failed to parse review comments: ${err.message}`)
+    console.error(
+      `[FIX PIPELINE] Failed to parse review comments: ${err.message}`
+    )
     return []
   }
 }
@@ -152,67 +176,89 @@ function parseReviewCommentBody(
 ): ParsedReviewComment | null {
   try {
     console.log(`[FIX PIPELINE DEBUG] Parsing comment body for ${path}:${line}`)
-    console.log(`[FIX PIPELINE DEBUG] Body preview: ${body.substring(0, 200)}...`)
-    
+    console.log(
+      `[FIX PIPELINE DEBUG] Body preview: ${body.substring(0, 200)}...`
+    )
+
     // Extract severity from emoji - format: "🔴 Critical | Critical Runtime Issue"
     const severityMatch = body.match(/^(🔴|🟠|🟡|🔵)/m)
-    const severity: 'critical' | 'major' | 'minor' | 'info' = severityMatch ? {
-      '🔴': 'critical' as const,
-      '🟠': 'major' as const,
-      '🟡': 'minor' as const,
-      '🔵': 'info' as const
-    }[severityMatch[1]] || 'minor' : 'minor'
-    
+    const severity: 'critical' | 'major' | 'minor' | 'info' = severityMatch
+      ? {
+          '🔴': 'critical' as const,
+          '🟠': 'major' as const,
+          '🟡': 'minor' as const,
+          '🔵': 'info' as const
+        }[severityMatch[1]] || 'minor'
+      : 'minor'
+
     // Extract title from italic text: *title*
     const titleMatch = body.match(/\*\*?([^*\n]+)\*\*?/)
     const title = titleMatch ? titleMatch[1].trim() : 'Unknown Issue'
-    
+
     // Extract description - text after title, before confidence section or AI Assistant
     // Format varies, try multiple patterns
     let description = ''
-    
+
     // Pattern 1: Between title and "**Confidence:**"
-    const descMatch1 = body.match(/\*[^*]+\*\n\n([\s\S]*?)(?=\n\n\*\*Confidence:|### 🤖 AI Assistant|<details)/)
+    const descMatch1 = body.match(
+      /\*[^*]+\*\n\n([\s\S]*?)(?=\n\n\*\*Confidence:|### 🤖 AI Assistant|<details)/
+    )
     if (descMatch1) {
       description = descMatch1[1].trim()
     } else {
       // Pattern 2: Between severity line and confidence
-      const descMatch2 = body.match(/[🔴🟠🟡🔵] [^\n]+\n\n([\s\S]*?)(?=\n\n\*\*Confidence:|### 🤖 AI Assistant|<details)/)
+      const descMatch2 = body.match(
+        /[🔴🟠🟡🔵] [^\n]+\n\n([\s\S]*?)(?=\n\n\*\*Confidence:|### 🤖 AI Assistant|<details)/
+      )
       if (descMatch2) {
         description = descMatch2[1].trim()
       }
     }
-    
+
     // Extract confidence percentage: "(85%)" or "Confidence: High (85%)"
     const confidenceMatch = body.match(/\((\d+)%\)/)
-    const confidence = confidenceMatch ? parseInt(confidenceMatch[1]) / 100 : 0.5
-    
+    const confidence = confidenceMatch
+      ? parseInt(confidenceMatch[1]) / 100
+      : 0.5
+
     // Look for embedded fix in <details> block with Suggested Fix
     // Format: <summary>🛠 Suggested Fix</summary>...```diff...```
     let remedy: string | undefined
-    
-    const fixBlockMatch = body.match(/<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/)
+
+    const fixBlockMatch = body.match(
+      /<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/
+    )
     if (fixBlockMatch) {
       remedy = fixBlockMatch[1].trim()
-      console.log(`[FIX PIPELINE DEBUG] Found embedded fix, length: ${remedy.length}`)
+      console.log(
+        `[FIX PIPELINE DEBUG] Found embedded fix, length: ${remedy.length}`
+      )
     } else {
       // Try alternative pattern without details block
       const simpleFixMatch = body.match(/```diff\n([\s\S]*?)\n```/)
       if (simpleFixMatch) {
         remedy = simpleFixMatch[1].trim()
-        console.log(`[FIX PIPELINE DEBUG] Found simple fix block, length: ${remedy.length}`)
+        console.log(
+          `[FIX PIPELINE DEBUG] Found simple fix block, length: ${remedy.length}`
+        )
       }
     }
-    
+
     // Only include comments that have actionable content
     if (!description && !remedy) {
-      console.log(`[FIX PIPELINE] Skipping comment without actionable content: ${path}:${line}`)
-      console.log(`[FIX PIPELINE DEBUG] title: "${title}", description: "${description?.substring(0, 50)}..."`)
+      console.log(
+        `[FIX PIPELINE] Skipping comment without actionable content: ${path}:${line}`
+      )
+      console.log(
+        `[FIX PIPELINE DEBUG] title: "${title}", description: "${description?.substring(0, 50)}..."`
+      )
       return null
     }
-    
-    console.log(`[FIX PIPELINE] Parsed issue: "${title}" (${severity}) with ${remedy ? 'fix' : 'no fix'}`)
-    
+
+    console.log(
+      `[FIX PIPELINE] Parsed issue: "${title}" (${severity}) with ${remedy ? 'fix' : 'no fix'}`
+    )
+
     return {
       filename: path,
       startLine: line,
@@ -224,7 +270,10 @@ function parseReviewCommentBody(
       remedy
     }
   } catch (err) {
-    console.warn(`[FIX PIPELINE] Failed to parse comment body for ${path}:${line}:`, err)
+    console.warn(
+      `[FIX PIPELINE] Failed to parse comment body for ${path}:${line}:`,
+      err
+    )
     return null
   }
 }
@@ -293,6 +342,21 @@ function getPRContext(context: any): PRContext {
  * Probot Service Entry Point
  */
 export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
+  // Force log level to warn for the app and its sub-loggers (silences HTTP noise)
+  ;(app.log as any).level = 'warn'
+
+  // Override landing page to stop asset requests (robot.svg, primer.css, etc.)
+  if (getRouter) {
+    const router = getRouter()
+
+    router.get('/', (req, res) =>
+      res.status(200).send('PRIX AI Auditor is active.')
+    )
+    router.get('/probot', (req, res) =>
+      res.status(200).send('PRIX AI Auditor is active.')
+    )
+  }
+
   // 0. GitHub App Configuration Validation
   console.log('[GITHUB APP CONFIG] Validating configuration...')
   console.log('[GITHUB APP CONFIG] Required webhook subscriptions:')
@@ -370,11 +434,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   setInterval(() => {
     const used = process.memoryUsage()
 
-    console.log("MEMORY_USAGE", {
+    console.log('MEMORY_USAGE', {
       rss: `${Math.round(used.rss / 1024 / 1024)} MB`,
       heapUsed: `${Math.round(used.heapUsed / 1024 / 1024)} MB`,
       heapTotal: `${Math.round(used.heapTotal / 1024 / 1024)} MB`,
-      external: `${Math.round(used.external / 1024 / 1024)} MB`,
+      external: `${Math.round(used.external / 1024 / 1024)} MB`
     })
   }, 30000)
 
@@ -686,7 +750,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
     // SAFETY: Ignore bot comments
     if (isBotComment(commenter)) {
-      console.log('[PR REVIEW COMMAND] Ignoring bot comment', { commenter })
+      console.log('[PR REVIEW COMMAND] Ignoring bot comment', {commenter})
       return
     }
 
@@ -701,7 +765,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     // Handle !prix fix command
     if (parsed.isPrixCommand && parsed.command === 'fix') {
       console.log('[PR REVIEW COMMAND] Processing fix command')
-      
+
       // Post acknowledgment
       await context.octokit.rest.pulls.createReplyForReviewComment({
         owner: repo.owner,
@@ -713,7 +777,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
       // TODO: Implement actual fix generation for review comments
       console.log('[PR REVIEW FIX] Fix generation would run here')
-      
+
       return
     }
 
@@ -791,13 +855,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
     // Only process created comments
     if (action !== 'created') {
-      console.log('[ISSUE COMMENT] Ignoring non-created action', { action })
+      console.log('[ISSUE COMMENT] Ignoring non-created action', {action})
       return
     }
 
     // SAFETY: Ignore bot comments to prevent loops
     if (isBotComment(commenter)) {
-      console.log('[ISSUE COMMAND] Ignoring bot comment', { commenter })
+      console.log('[ISSUE COMMAND] Ignoring bot comment', {commenter})
       return
     }
 
@@ -826,16 +890,33 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     // Handle different commands
     switch (parsed.command) {
       case 'plan':
-        await handlePlanCommand(context, parsed, isPR, repoFullName, issueNumber, getOptions)
+        await handlePlanCommand(
+          context,
+          parsed,
+          isPR,
+          repoFullName,
+          issueNumber,
+          getOptions
+        )
         break
       case 'fix':
-        await handleFixCommand(context, parsed, isPR, repoFullName, issueNumber, commenter, getOptions)
+        await handleFixCommand(
+          context,
+          parsed,
+          isPR,
+          repoFullName,
+          issueNumber,
+          commenter,
+          getOptions
+        )
         break
       case 'help':
         await handleHelpCommand(context, isPR, repoFullName, issueNumber)
         break
       default:
-        console.log('[ISSUE COMMAND] Unknown command', { command: parsed.command })
+        console.log('[ISSUE COMMAND] Unknown command', {
+          command: parsed.command
+        })
     }
   })
 
@@ -878,10 +959,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     }
     const repoLocks = activeIssuePlans.get(repoFullName)!
     if (repoLocks.has(lockKey)) {
-      console.log('[ISSUE COMMAND] Plan already being generated, skipping duplicate', {
-        repo: repoFullName,
-        issueNumber
-      })
+      console.log(
+        '[ISSUE COMMAND] Plan already being generated, skipping duplicate',
+        {
+          repo: repoFullName,
+          issueNumber
+        }
+      )
       return
     }
     repoLocks.add(lockKey)
@@ -934,8 +1018,14 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           error: err.message,
           stack: err.stack
         })
-        Sentry?.captureException?.(err, {extra: {issueNumber, repo: repoFullName}})
-        trackError(err, {issueNumber, repo: repoFullName, flow: 'issue_plan_async'})
+        Sentry?.captureException?.(err, {
+          extra: {issueNumber, repo: repoFullName}
+        })
+        trackError(err, {
+          issueNumber,
+          repo: repoFullName,
+          flow: 'issue_plan_async'
+        })
       } finally {
         // Release lock
         repoLocks.delete(lockKey)
@@ -943,7 +1033,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     }, 0)
 
     // Webhook responds immediately
-    console.log('[ISSUE COMMAND] Webhook acknowledged, plan generation running async')
+    console.log(
+      '[ISSUE COMMAND] Webhook acknowledged, plan generation running async'
+    )
   }
 
   /**
@@ -1005,7 +1097,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             console.warn('[ISSUE PLAN] Plan too long, truncating', {
               originalLength: planComment.length
             })
-            planComment = planComment.substring(0, 59000) + '\n\n... (truncated for length)'
+            planComment =
+              planComment.substring(0, 59000) + '\n\n... (truncated for length)'
           }
 
           // Update placeholder comment with final plan
@@ -1019,7 +1112,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   comment_id: placeholderCommentId
                 })
               } catch {
-                console.warn('[ISSUE PLAN] Placeholder comment not found, creating new comment')
+                console.warn(
+                  '[ISSUE PLAN] Placeholder comment not found, creating new comment'
+                )
                 throw new Error('Placeholder comment not found')
               }
 
@@ -1030,10 +1125,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 body: planComment
               })
 
-              console.log('[ISSUE PLAN] Placeholder comment updated with final plan', {
-                commentId: placeholderCommentId,
-                planLength: planComment.length
-              })
+              console.log(
+                '[ISSUE PLAN] Placeholder comment updated with final plan',
+                {
+                  commentId: placeholderCommentId,
+                  planLength: planComment.length
+                }
+              )
 
               trackEvent('ISSUE_PLAN_DELIVERED', {
                 issueNumber,
@@ -1050,10 +1148,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 commentId: placeholderCommentId
               })
             } catch (editErr: any) {
-              console.error('[ISSUE PLAN] Failed to update placeholder comment', {
-                commentId: placeholderCommentId,
-                error: editErr.message
-              })
+              console.error(
+                '[ISSUE PLAN] Failed to update placeholder comment',
+                {
+                  commentId: placeholderCommentId,
+                  error: editErr.message
+                }
+              )
 
               // Fallback: Create new comment
               try {
@@ -1081,9 +1182,12 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   fallback: true
                 })
               } catch (fallbackErr: any) {
-                console.error('[ISSUE PLAN] Fallback comment creation also failed', {
-                  error: fallbackErr.message
-                })
+                console.error(
+                  '[ISSUE PLAN] Fallback comment creation also failed',
+                  {
+                    error: fallbackErr.message
+                  }
+                )
                 throw fallbackErr
               }
             }
@@ -1119,9 +1223,12 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             body: `❌ Failed to generate implementation plan: ${err.message}`
           })
         } catch (updateErr: any) {
-          console.error('[ISSUE PLAN] Failed to update placeholder with error', {
-            error: updateErr.message
-          })
+          console.error(
+            '[ISSUE PLAN] Failed to update placeholder with error',
+            {
+              error: updateErr.message
+            }
+          )
         }
       }
 
@@ -1205,7 +1312,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
     try {
       // Authorization check: only PR author, repo owner, or collaborators
-      const prAuthor = payload.issue?.user?.login || payload.pull_request?.user?.login
+      const prAuthor =
+        payload.issue?.user?.login || payload.pull_request?.user?.login
       const repoOwner = payload.repository?.owner?.login
 
       console.log('[ISSUE COMMAND] Authorization check', {
@@ -1217,13 +1325,16 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       if (commenter !== prAuthor && commenter !== repoOwner) {
         // Check if commenter is a collaborator
         try {
-          const {data: permission} = await context.octokit.repos.getCollaboratorPermissionLevel({
-            owner: repo.owner,
-            repo: repo.repo,
-            username: commenter
-          })
+          const {data: permission} =
+            await context.octokit.repos.getCollaboratorPermissionLevel({
+              owner: repo.owner,
+              repo: repo.repo,
+              username: commenter
+            })
 
-          const isAdminOrMaintainer = ['admin', 'maintain', 'write'].includes(permission.permission)
+          const isAdminOrMaintainer = ['admin', 'maintain', 'write'].includes(
+            permission.permission
+          )
           if (!isAdminOrMaintainer) {
             await context.octokit.issues.createComment({
               owner: repo.owner,
@@ -1231,7 +1342,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               issue_number: issueNumber,
               body: '❌ You do not have permission to trigger automated fixes for this pull request.'
             })
-            console.log('[ISSUE COMMAND] Unauthorized fix attempt', { commenter })
+            console.log('[ISSUE COMMAND] Unauthorized fix attempt', {commenter})
             return
           }
         } catch (permErr) {
@@ -1242,7 +1353,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             issue_number: issueNumber,
             body: '❌ You do not have permission to trigger automated fixes for this pull request.'
           })
-          console.log('[ISSUE COMMAND] Unauthorized fix attempt (permission check failed)', { commenter })
+          console.log(
+            '[ISSUE COMMAND] Unauthorized fix attempt (permission check failed)',
+            {commenter}
+          )
           return
         }
       }
@@ -1312,11 +1426,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
-            
+
             // CRITICAL: Set createRemedyPR to true to bypass event type check in review.ts
             // This allows !prix fix to run from issue_comment events
             options.createRemedyPR = true
-            
+
             const aiOptions = new AIOptions(
               options.lightModel,
               options.lightTokenLimits
@@ -1325,93 +1439,136 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             // ARCHITECTURE FIX: Parse existing review comments instead of rerunning audit
             // This ensures we use the SAME issues that were actually posted to GitHub
-            console.log('[ISSUE COMMAND] Parsing existing review comments for fixes...')
+            console.log(
+              '[ISSUE COMMAND] Parsing existing review comments for fixes...'
+            )
             const existingSuggestions = await parseExistingReviewComments(
               context.octokit,
               repo.owner,
               repo.repo,
               prContext.prNumber!
             )
-            
+
             console.log('[ISSUE COMMAND] Parsed existing suggestions:', {
               count: existingSuggestions.length,
-              suggestions: existingSuggestions.map(s => ({ file: s.filename, line: s.startLine, severity: s.severity }))
+              suggestions: existingSuggestions.map(s => ({
+                file: s.filename,
+                line: s.startLine,
+                severity: s.severity
+              }))
             })
 
             // CRITICAL FIX: Fetch full PR metadata for remedy PR creation
             // issue_comment events don't have context.payload.pull_request
-            console.log(`[ISSUE COMMAND] Fetching PR #${prContext.prNumber} metadata...`)
-            const { data: prData } = await context.octokit.pulls.get({
+            console.log(
+              `[ISSUE COMMAND] Fetching PR #${prContext.prNumber} metadata...`
+            )
+            const {data: prData} = await context.octokit.pulls.get({
               owner: repo.owner,
               repo: repo.repo,
               pull_number: prContext.prNumber!
             })
-            console.log(`[ISSUE COMMAND] PR metadata fetched: ${prData.title} (base: ${prData.base.ref}, head: ${prData.head.sha.substring(0, 7)})`)
+            console.log(
+              `[ISSUE COMMAND] PR metadata fetched: ${prData.title} (base: ${prData.base.ref}, head: ${prData.head.sha.substring(0, 7)})`
+            )
 
             // CRITICAL FIX: Checkout repository for git operations
             // issue_comment events don't have a checked-out repo like pull_request events do
-            const tempDir = join(tmpdir(), `prix-fix-${repo.owner}-${repo.repo}-${prContext.prNumber}-${Date.now()}`)
-            
+            const tempDir = join(
+              tmpdir(),
+              `prix-fix-${repo.owner}-${repo.repo}-${prContext.prNumber}-${Date.now()}`
+            )
+            let token: string | undefined
+
             if (existingSuggestions.length > 0) {
-              console.log(`[ISSUE COMMAND] Checking out repository to ${tempDir}...`)
+              console.log(
+                `[ISSUE COMMAND] Checking out repository to ${tempDir}...`
+              )
               try {
                 // Get installation token for cloning
                 const installationId = context.payload.installation?.id
                 if (!installationId) {
                   throw new Error('No installation ID found in payload')
                 }
-                
-                const tokenResp = await context.octokit.apps.createInstallationAccessToken({
-                  installation_id: installationId
-                })
-                const token = tokenResp.data.token
-                
+
+                const tokenResp =
+                  await context.octokit.apps.createInstallationAccessToken({
+                    installation_id: installationId
+                  })
+                token = tokenResp.data.token
+
                 // Create temp directory
                 const {mkdirSync, existsSync, rmSync} = require('fs')
                 if (existsSync(tempDir)) {
                   rmSync(tempDir, {recursive: true, force: true})
                 }
                 mkdirSync(tempDir, {recursive: true})
-                
+
                 // Clone repo with token auth
                 const cloneUrl = `https://x-access-token:${token}@github.com/${repo.owner}/${repo.repo}.git`
-                console.log(`[ISSUE COMMAND] Cloning ${repo.owner}/${repo.repo}...`)
-                
+                console.log(
+                  `[ISSUE COMMAND] Cloning ${repo.owner}/${repo.repo}...`
+                )
+
                 const cloneResult = prixSpawn(
                   'git',
-                  ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'],
+                  [
+                    'clone',
+                    '--quiet',
+                    '--depth=1',
+                    '--no-checkout',
+                    cloneUrl,
+                    '.'
+                  ],
                   {cwd: tempDir}
                 )
                 if (cloneResult.status !== 0) {
                   throw new Error(`Git clone failed: ${cloneResult.stderr}`)
                 }
-                
-                // Fetch and checkout the specific commit
+
+                // Fetch and checkout the specific commit from the HEAD repo (could be a fork)
+                const headCloneUrl = `https://x-access-token:${token}@github.com/${prData.head.repo.full_name}.git`
                 const fetchResult = prixSpawn(
                   'git',
-                  ['fetch', '--depth=1', 'origin', prData.head.sha],
+                  ['fetch', '--depth=1', headCloneUrl, prData.head.sha],
                   {cwd: tempDir}
                 )
                 if (fetchResult.status !== 0) {
                   throw new Error(`Git fetch failed: ${fetchResult.stderr}`)
                 }
-                
+
                 const checkoutResult = prixSpawn(
                   'git',
                   ['checkout', prData.head.sha],
                   {cwd: tempDir}
                 )
                 if (checkoutResult.status !== 0) {
-                  throw new Error(`Git checkout failed: ${checkoutResult.stderr}`)
+                  throw new Error(
+                    `Git checkout failed: ${checkoutResult.stderr}`
+                  )
                 }
-                
+
                 // Configure git user for commits
-                prixSpawn('git', ['config', 'user.name', 'github-actions[bot]'], {cwd: tempDir})
-                prixSpawn('git', ['config', 'user.email', 'github-actions[bot]@users.noreply.github.com'], {cwd: tempDir})
-                
+                prixSpawn(
+                  'git',
+                  ['config', 'user.name', 'github-actions[bot]'],
+                  {cwd: tempDir}
+                )
+                prixSpawn(
+                  'git',
+                  [
+                    'config',
+                    'user.email',
+                    'github-actions[bot]@users.noreply.github.com'
+                  ],
+                  {cwd: tempDir}
+                )
+
                 workingDir = tempDir
-                console.log(`[ISSUE COMMAND] Repository checked out successfully to ${workingDir}`)
-                
+                console.log(
+                  `[ISSUE COMMAND] Repository checked out successfully to ${workingDir}`
+                )
+
                 // Update ALS context with workingDir for createRemedyPR
                 const currentStore = als.getStore()
                 if (currentStore) {
@@ -1419,7 +1576,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   currentStore.workingDir = workingDir
                 }
               } catch (checkoutErr: any) {
-                console.error(`[ISSUE COMMAND] Failed to checkout repo: ${checkoutErr.message}`)
+                console.error(
+                  `[ISSUE COMMAND] Failed to checkout repo: ${checkoutErr.message}`
+                )
                 // Update loading comment with error
                 await context.octokit.issues.updateComment({
                   owner: repo.owner,
@@ -1432,36 +1591,52 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             }
 
             // Create remedy PR if we have suggestions
-            let prResult: { success: boolean; prNumber?: number; prUrl?: string; branchName?: string; error?: string } | undefined
-            
+            let prResult:
+              | {
+                  success: boolean
+                  prNumber?: number
+                  prUrl?: string
+                  branchName?: string
+                  error?: string
+                }
+              | undefined
+
             if (existingSuggestions.length > 0) {
-              console.log('[ISSUE COMMAND] Creating remedy PR with parsed suggestions...')
-              
+              console.log(
+                '[ISSUE COMMAND] Creating remedy PR with parsed suggestions...'
+              )
+
               // Ensure workingDir is set before proceeding
               if (!workingDir) {
-                throw new Error('Working directory not initialized - repository checkout failed')
+                throw new Error(
+                  'Working directory not initialized - repository checkout failed'
+                )
               }
-              
+
               // =============================================================================
               // NEW AI AUTOFIX PIPELINE: Generate remedies via LLM for issues without fixes
               // =============================================================================
-              console.log(`[AUTOFIX] Generating LLM remedies for ${existingSuggestions.length} issues...`)
-              
+              console.log(
+                `[AUTOFIX] Generating LLM remedies for ${existingSuggestions.length} issues...`
+              )
+
               const heavyBot = new Bot(options, aiOptions)
               const enhancedSuggestions = []
-              
+
               // Prepare issues for grouped processing
               const issuesToProcess = []
               const suggestionsWithRemedies = []
-              
+
               for (const suggestion of existingSuggestions) {
                 // Skip if already has a remedy from the comment
                 if (suggestion.remedy && suggestion.remedy.length > 10) {
-                  console.log(`[AUTOFIX] Skipping ${suggestion.filename}:${suggestion.startLine} - already has remedy`)
+                  console.log(
+                    `[AUTOFIX] Skipping ${suggestion.filename}:${suggestion.startLine} - already has remedy`
+                  )
                   suggestionsWithRemedies.push(suggestion)
                   continue
                 }
-                
+
                 // Parse into structured issue
                 const issue = parseReviewToIssue(
                   suggestion.description?.split(':')[0] || 'Fix needed',
@@ -1471,15 +1646,22 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   suggestion.startLine,
                   suggestion.endLine
                 )
-                
+
                 // Check if autofixable
-                const autofixableCategories = ['performance', 'security', 'reliability', 'syntax']
+                const autofixableCategories = [
+                  'performance',
+                  'security',
+                  'reliability',
+                  'syntax'
+                ]
                 if (!autofixableCategories.includes(issue.category)) {
-                  console.log(`[AUTOFIX] Skipping ${issue.category} issue - not autofixable`)
+                  console.log(
+                    `[AUTOFIX] Skipping ${issue.category} issue - not autofixable`
+                  )
                   suggestionsWithRemedies.push(suggestion)
                   continue
                 }
-                
+
                 issuesToProcess.push({
                   issue,
                   location: {
@@ -1490,36 +1672,87 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   originalSuggestion: suggestion
                 })
               }
-              
+
               // Process issues GROUPED BY FUNCTION (prevents patching conflicts!)
-              console.log(`[AUTOFIX] Processing ${issuesToProcess.length} issues in function groups...`)
-              const autofixResults = await processGroupedIssues(
-                issuesToProcess.map(i => ({ issue: i.issue, location: i.location })),
-                {
-                  apiCheckout: new ApiCheckout(),
-                  enabledCategories: ['performance', 'security', 'reliability', 'syntax'],
-                  maxSeverity: 'major'
-                },
-                heavyBot
+              console.log(
+                `[AUTOFIX] Processing ${issuesToProcess.length} issues in function groups...`
               )
-              
+              let autofixResults = []
+              try {
+                autofixResults = await processGroupedIssues(
+                  issuesToProcess.map(i => ({
+                    issue: i.issue,
+                    location: i.location
+                  })),
+                  {
+                    apiCheckout: new ApiCheckout(context, {
+                      owner: prData.head.repo.owner.login,
+                      repo: prData.head.repo.name,
+                      ref: prData.head.sha,
+                      branch: prData.head.ref
+                    }),
+                    enabledCategories: [
+                      'performance',
+                      'security',
+                      'reliability',
+                      'syntax'
+                    ],
+                    maxSeverity: 'major'
+                  },
+                  heavyBot
+                )
+              } catch (e) {
+                console.warn(
+                  `[AUTOFIX] Direct patching failed (likely a fork permission issue):`,
+                  e
+                )
+                // Fallback: Continue without direct patches, createRemedyPR will still work
+                autofixResults = issuesToProcess.map(() => ({
+                  success: false,
+                  error: 'Direct patching failed (fork permission)'
+                }))
+              }
+
               // Map results back to suggestions
               for (let i = 0; i < issuesToProcess.length; i++) {
-                const { originalSuggestion } = issuesToProcess[i]
+                const {originalSuggestion} = issuesToProcess[i]
                 const result = autofixResults[i]
-                
-                if (result.success && result.patchResult?.patchedCode) {
+
+                if (
+                  result.success &&
+                  'patchResult' in result &&
+                  result.patchResult?.patchedCode
+                ) {
                   const patch = result.patchResult
-                  console.log(`[AUTOFIX] ✓ Generated fix for ${originalSuggestion.filename}:${originalSuggestion.startLine}`)
-                  
+                  console.log(
+                    `[AUTOFIX] ✓ Generated fix for ${originalSuggestion.filename}:${originalSuggestion.startLine}`
+                  )
+
                   // Extract the changed content as the remedy
+                  if (!patch.originalCode || !patch.patchedCode) {
+                    console.log(`[AUTOFIX] Missing code in patch result`)
+                    enhancedSuggestions.push(originalSuggestion)
+                    continue
+                  }
                   const originalLines = patch.originalCode.split('\n')
                   const newLines = patch.patchedCode.split('\n')
-                  const changedContent = extractChangedContent(originalLines, newLines, originalSuggestion.startLine, originalSuggestion.endLine)
-                  
+                  const llmResponse =
+                    'llmResponse' in result ? result.llmResponse : undefined
+                  const changedContent = extractChangedContent(
+                    originalLines,
+                    newLines,
+                    originalSuggestion.startLine,
+                    originalSuggestion.endLine,
+                    llmResponse
+                  )
+
                   if (changedContent) {
                     enhancedSuggestions.push({
                       ...originalSuggestion,
+                      startLine:
+                        patch.appliedStartLine || originalSuggestion.startLine,
+                      endLine:
+                        patch.appliedEndLine || originalSuggestion.endLine,
                       remedy: changedContent,
                       fullPatchedContent: patch.patchedCode
                     })
@@ -1527,16 +1760,20 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     enhancedSuggestions.push(originalSuggestion)
                   }
                 } else {
-                  console.log(`[AUTOFIX] ✗ Failed: ${result.error || 'Unknown'}`)
+                  console.log(
+                    `[AUTOFIX] ✗ Failed: ${result.error || 'Unknown'}`
+                  )
                   enhancedSuggestions.push(originalSuggestion)
                 }
               }
-              
+
               // Add suggestions that already had remedies
               enhancedSuggestions.push(...suggestionsWithRemedies)
-              
-              console.log(`[AUTOFIX] Enhanced ${enhancedSuggestions.length} suggestions with LLM-generated fixes`)
-              
+
+              console.log(
+                `[AUTOFIX] Enhanced ${enhancedSuggestions.length} suggestions with LLM-generated fixes`
+              )
+
               // Use enhanced suggestions (with LLM fixes) for PR creation
               prResult = await createRemedyPR({
                 suggestions: enhancedSuggestions,
@@ -1546,25 +1783,34 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   baseBranch: prData.base.ref,
                   headSHA: prData.head.sha,
                   owner: repo.owner,
-                  repo: repo.repo
+                  repo: repo.repo,
+                  headCloneUrl: token
+                    ? `https://x-access-token:${token}@github.com/${prData.head.repo.full_name}.git`
+                    : undefined
                 }
               })
-              console.log('[ISSUE COMMAND] Remedy PR creation result:', prResult)
+              console.log(
+                '[ISSUE COMMAND] Remedy PR creation result:',
+                prResult
+              )
             } else {
-              console.log('[ISSUE COMMAND] No suggestions found in existing review comments')
+              console.log(
+                '[ISSUE COMMAND] No suggestions found in existing review comments'
+              )
             }
 
             // CRITICAL FIX: Proper success/failure validation
             // Only post success if PR was actually created with html_url
             let finalMessage: string
             if (existingSuggestions.length === 0) {
-              finalMessage = '✅ No fixable issues found in existing review comments'
+              finalMessage =
+                '✅ No fixable issues found in existing review comments'
             } else if (prResult?.success && prResult.prUrl) {
               finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${existingSuggestions.length} issues fixed from review comments*`
             } else {
               finalMessage = `❌ **Failed to create remedy PR**\n\n${prResult?.error || 'Unknown error during PR creation'}\n\nPlease check the logs for details.`
             }
-            
+
             await context.octokit.issues.updateComment({
               owner: repo.owner,
               repo: repo.repo,
@@ -1598,16 +1844,22 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               try {
                 const {rmSync} = require('fs')
                 rmSync(workingDir, {recursive: true, force: true})
-                console.log(`[ISSUE COMMAND] Cleaned up temp directory: ${workingDir}`)
+                console.log(
+                  `[ISSUE COMMAND] Cleaned up temp directory: ${workingDir}`
+                )
               } catch (cleanupErr: any) {
-                console.warn(`[ISSUE COMMAND] Failed to cleanup temp directory: ${cleanupErr.message}`)
+                console.warn(
+                  `[ISSUE COMMAND] Failed to cleanup temp directory: ${cleanupErr.message}`
+                )
               }
             }
           }
         }
       )
     } catch (err: any) {
-      Sentry?.captureException?.(err, {extra: {issueNumber, repo: repoFullName}})
+      Sentry?.captureException?.(err, {
+        extra: {issueNumber, repo: repoFullName}
+      })
       trackError(err, {issueNumber, repo: repoFullName, flow: 'auto_fix'})
       console.error('[ISSUE COMMAND] Fix generation failed', {
         issueNumber,

@@ -191,15 +191,15 @@ $diff
     const sanitized = inputs.clone()
     sanitized.title = sanitizeForPrompt(sanitized.title || '')
     sanitized.description = sanitizeForPrompt(sanitized.description || '')
-    
+
     // CRITICAL: Temporarily store file content and static analysis before sanitization
     // These are not user-controlled inputs (they come from the repo), so we preserve them
     const preservedFileContent = sanitized.fileContent || ''
     const preservedStaticAnalysis = sanitized.staticAnalysis || ''
-    
+
     // Perform render - this will use the preserved values
     let rendered = sanitized.render(this.reviewFileDiff)
-    
+
     // Bug Fix #2: Ensure placeholders are replaced even if sanitization removed them
     // Replace any remaining literal placeholders with actual content
     if (rendered.includes('$file_content')) {
@@ -218,7 +218,7 @@ $diff
       })
       rendered = rendered.replace(/\$static_analysis/g, preservedStaticAnalysis)
     }
-    
+
     // Bug Fix #3: Final token cap - truncate if still over 6k tokens
     const MAX_PROMPT_CHARS = 18000 // Approximate for 6k tokens (3 chars per token avg)
     if (rendered.length > MAX_PROMPT_CHARS) {
@@ -228,26 +228,34 @@ $diff
         action: 'truncating_to_6k_tokens'
       })
       // Truncate the file content section if present
-      const fileContentMatch = rendered.match(/(## Context:\s*)[\s\S]*?(?=\n## |$)/)
+      const fileContentMatch = rendered.match(
+        /(## Context:\s*)[\s\S]*?(?=\n## |$)/
+      )
       if (fileContentMatch) {
         const contextStart = rendered.indexOf(fileContentMatch[0])
         const beforeContext = rendered.substring(0, contextStart)
-        const afterContext = rendered.substring(contextStart + fileContentMatch[0].length)
-        const truncatedContext = '## Context:\n[File content truncated to meet token limit - review patch only]\n'
+        const afterContext = rendered.substring(
+          contextStart + fileContentMatch[0].length
+        )
+        const truncatedContext =
+          '## Context:\n[File content truncated to meet token limit - review patch only]\n'
         rendered = beforeContext + truncatedContext + afterContext
       } else {
-        rendered = rendered.substring(0, MAX_PROMPT_CHARS) + '\n\n[Prompt truncated to meet 6k token limit]'
+        rendered =
+          rendered.substring(0, MAX_PROMPT_CHARS) +
+          '\n\n[Prompt truncated to meet 6k token limit]'
       }
     }
-    
+
     // Final validation log
     console.log('PROMPT_VALIDATION', {
       hasLiteralFileContentPlaceholder: rendered.includes('$file_content'),
-      hasLiteralStaticAnalysisPlaceholder: rendered.includes('$static_analysis'),
+      hasLiteralStaticAnalysisPlaceholder:
+        rendered.includes('$static_analysis'),
       finalLength: rendered.length,
       estimatedTokens: Math.floor(rendered.length / 3)
     })
-    
+
     return rendered
   }
 
