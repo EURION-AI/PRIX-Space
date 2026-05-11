@@ -6,6 +6,7 @@
  */
 
 import {ApiCheckout} from '../api-checkout'
+import {Project, DiagnosticCategory} from 'ts-morph'
 
 export interface PatchRequest {
   filename: string
@@ -78,6 +79,20 @@ export const applyPatchAPI = async (
       throw new Error(
         'Invalid patch request: must specify either function or line range'
       )
+    }
+
+    // Verify the patch doesn't introduce syntax errors
+    const project = new Project({ useInMemoryFileSystem: true })
+    const ext = request.filename.endsWith('.tsx') ? '.tsx' : '.ts'
+    const sourceFile = project.createSourceFile(`temp${ext}`, modifiedContent)
+    
+    const diagnostics = sourceFile.getPreEmitDiagnostics()
+    const hasSyntaxErrors = diagnostics.some(
+      d => d.getCategory() === DiagnosticCategory.Error
+    )
+
+    if (hasSyntaxErrors) {
+      throw new Error('Generated patch introduces syntax errors and was aborted for safety.')
     }
 
     // Commit the change via API

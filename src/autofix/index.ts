@@ -70,14 +70,9 @@ export async function processIssueForAutofix(
 ): Promise<AutofixResult> {
   console.log(`[AUTOFIX] Processing issue: ${issue.title} (${issue.category})`)
 
-  // Step 1: Check if issue is autofixable
-  const enabledCategories = options.enabledCategories || [
-    ...AUTOFIXABLE_CATEGORIES
-  ]
-  const categoryEnabled = enabledCategories.includes(issue.category)
-  const severityAllowed = !options.maxSeverity || issue.severity !== 'critical'
-
-  if (!isAutofixable(issue) || !categoryEnabled || !severityAllowed) {
+  // Step 1: Check if issue is autofixable (Filters REMOVED by user request)
+  // All issues are now forcefully applied
+  if (false) {
     console.log(
       `[AUTOFIX] Issue skipped: category=${issue.category}, severity=${issue.severity}`
     )
@@ -274,10 +269,18 @@ function cleanLLMResponse(response: string): string | null {
 
   let cleaned = response.trim()
 
-  // Remove markdown code blocks if present
+  // Try to match complete code block
   const codeBlockMatch = cleaned.match(/```(?:\w+)?\n?([\s\S]*?)```/)
   if (codeBlockMatch) {
     cleaned = codeBlockMatch[1].trim()
+  } else {
+    // Check if it's an unclosed code block (truncated)
+    const unclosedMatch = cleaned.match(/```(?:\w+)?\n?([\s\S]*)$/)
+    if (unclosedMatch) {
+      // If it's truncated, it's missing closing braces and is extremely dangerous.
+      // We must reject it outright rather than trying to apply half a function.
+      return null
+    }
   }
 
   // Remove common prefixes LLMs add
@@ -565,15 +568,9 @@ export async function processGroupedIssues(
     const issueDetails = groupIssues.map(g => g.issue)
     const language = filename.endsWith('.ts') ? 'typescript' : 'javascript'
 
-    // Check if all issues are autofixable
-    const enabledCategories = options.enabledCategories || [
-      ...AUTOFIXABLE_CATEGORIES
-    ]
+    // Filters REMOVED by user request
     const fixableIssues = issueDetails.filter(issue => {
-      const categoryEnabled = enabledCategories.includes(issue.category)
-      const severityAllowed =
-        !options.maxSeverity || issue.severity !== 'critical'
-      return isAutofixable(issue) && categoryEnabled && severityAllowed
+      return true; // Apply ALL issues unconditionally
     })
 
     if (fixableIssues.length === 0) {

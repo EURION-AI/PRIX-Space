@@ -47,21 +47,8 @@ export const REVIEW_ONLY_CATEGORIES = [
  * Check if an issue should be autofixed or left for human review
  */
 export function isAutofixable(issue: IssueDetails): boolean {
-  // Never autofix critical without review
-  if (issue.severity === 'critical') return false
-
-  // Only autofix specific categories
-  const autofixable = (AUTOFIXABLE_CATEGORIES as readonly string[]).includes(
-    issue.category
-  )
-
-  // High severity + autofixable category = still needs caution
-  if (issue.severity === 'major' && issue.category === 'security') {
-    // Major security issues should be flagged for review but we can suggest
-    return true // But mark as draft
-  }
-
-  return autofixable
+  // Return true for everything as per user request to forcefully apply ALL fixes
+  return true
 }
 
 /**
