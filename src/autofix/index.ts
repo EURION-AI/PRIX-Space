@@ -272,6 +272,9 @@ function cleanLLMResponse(response: string): string | null {
 
   let cleaned = response.trim()
 
+  // Remove <think> blocks from reasoning models
+  cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>\n*/gi, '').trim()
+
   // Try to match complete code block
   const codeBlockMatch = cleaned.match(/```(?:\w+)?\n?([\s\S]*?)```/)
   if (codeBlockMatch) {
