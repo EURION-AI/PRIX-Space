@@ -35,6 +35,9 @@ import {
   type ParsedCommand
 } from './src/command-parser'
 
+// Import COMMENT_TAG to identify bot comments correctly
+const COMMENT_TAG = '<!-- This is an auto-generated comment by PRIX AI -->'
+
 // ARCHITECTURE FIX: Parse existing review comments to extract suggestions
 // This ensures fix command uses the SAME issues that were actually posted to GitHub
 interface ParsedReviewComment {
@@ -84,11 +87,17 @@ async function parseExistingReviewComments(
     
     // Parse review comments (line-specific issues)
     for (const comment of reviewComments) {
-      // Skip non-bot comments
-      if (!comment.body?.includes('<!-- prix-')) continue
+      // Skip non-bot comments - use correct marker
+      if (!comment.body?.includes(COMMENT_TAG)) {
+        console.log(`[FIX PIPELINE] Skipping non-bot comment on ${comment.path}:${comment.line}`)
+        continue
+      }
+      
+      console.log(`[FIX PIPELINE] Parsing bot comment on ${comment.path}:${comment.line}`)
       
       const parsed = parseReviewCommentBody(comment.body, comment.path, comment.line || 1)
       if (parsed) {
+        console.log(`[FIX PIPELINE] Successfully parsed: ${parsed.title} (${parsed.severity})`)
         suggestions.push({
           filename: parsed.filename,
           startLine: parsed.startLine,
@@ -98,17 +107,19 @@ async function parseExistingReviewComments(
           confidence: parsed.confidence,
           severity: parsed.severity
         })
+      } else {
+        console.log(`[FIX PIPELINE] Failed to parse comment body on ${comment.path}:${comment.line}`)
       }
     }
     
     // Parse issue comments for summary/batch issues
     for (const comment of issueComments) {
-      if (!comment.body?.includes('<!-- prix-')) continue
+      if (!comment.body?.includes(COMMENT_TAG)) continue
       
-      // Look for embedded AI prompts or fix instructions
-      const fixMatches = comment.body.match(/```diff\n([\s\S]*?)\n```/g)
-      if (fixMatches) {
-        console.log(`[FIX PIPELINE] Found ${fixMatches.length} embedded fixes in issue comments`)
+      // Look for embedded fix blocks in the issue comment
+      const fixBlockMatch = comment.body.match(/<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/)
+      if (fixBlockMatch) {
+        console.log(`[FIX PIPELINE] Found embedded fix in issue comment`)
       }
     }
     
@@ -123,6 +134,7 @@ async function parseExistingReviewComments(
 
 /**
  * Parse a single review comment body to extract issue metadata
+ * Parses the ACTUAL format used by commenter.ts bufferReviewComment()
  */
 function parseReviewCommentBody(
   body: string,
@@ -130,7 +142,10 @@ function parseReviewCommentBody(
   line: number
 ): ParsedReviewComment | null {
   try {
-    // Extract severity from emoji
+    console.log(`[FIX PIPELINE DEBUG] Parsing comment body for ${path}:${line}`)
+    console.log(`[FIX PIPELINE DEBUG] Body preview: ${body.substring(0, 200)}...`)
+    
+    // Extract severity from emoji - format: "🔴 Critical | Critical Runtime Issue"
     const severityMatch = body.match(/^(🔴|🟠|🟡|🔵)/m)
     const severity: 'critical' | 'major' | 'minor' | 'info' = severityMatch ? {
       '🔴': 'critical' as const,
@@ -139,27 +154,55 @@ function parseReviewCommentBody(
       '🔵': 'info' as const
     }[severityMatch[1]] || 'minor' : 'minor'
     
-    // Extract title (italic text after severity line)
-    const titleMatch = body.match(/\*([^*]+)\*/)
+    // Extract title from italic text: *title*
+    const titleMatch = body.match(/\*\*?([^*\n]+)\*\*?/)
     const title = titleMatch ? titleMatch[1].trim() : 'Unknown Issue'
     
-    // Extract description (text between title and Confidence)
-    const descMatch = body.match(/\*[^*]+\*\n\n([\s\S]*?)(?=\n\n\*\*Confidence:)/)
-    const description = descMatch ? descMatch[1].trim() : ''
+    // Extract description - text after title, before confidence section or AI Assistant
+    // Format varies, try multiple patterns
+    let description = ''
     
-    // Extract confidence percentage
+    // Pattern 1: Between title and "**Confidence:**"
+    const descMatch1 = body.match(/\*[^*]+\*\n\n([\s\S]*?)(?=\n\n\*\*Confidence:|### 🤖 AI Assistant|<details)/)
+    if (descMatch1) {
+      description = descMatch1[1].trim()
+    } else {
+      // Pattern 2: Between severity line and confidence
+      const descMatch2 = body.match(/[🔴🟠🟡🔵] [^\n]+\n\n([\s\S]*?)(?=\n\n\*\*Confidence:|### 🤖 AI Assistant|<details)/)
+      if (descMatch2) {
+        description = descMatch2[1].trim()
+      }
+    }
+    
+    // Extract confidence percentage: "(85%)" or "Confidence: High (85%)"
     const confidenceMatch = body.match(/\((\d+)%\)/)
     const confidence = confidenceMatch ? parseInt(confidenceMatch[1]) / 100 : 0.5
     
-    // Look for embedded fix/diff
-    const fixMatch = body.match(/```diff\n([\s\S]*?)\n```/)
-    const remedy = fixMatch ? fixMatch[1].trim() : undefined
+    // Look for embedded fix in <details> block with Suggested Fix
+    // Format: <summary>🛠 Suggested Fix</summary>...```diff...```
+    let remedy: string | undefined
+    
+    const fixBlockMatch = body.match(/<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/)
+    if (fixBlockMatch) {
+      remedy = fixBlockMatch[1].trim()
+      console.log(`[FIX PIPELINE DEBUG] Found embedded fix, length: ${remedy.length}`)
+    } else {
+      // Try alternative pattern without details block
+      const simpleFixMatch = body.match(/```diff\n([\s\S]*?)\n```/)
+      if (simpleFixMatch) {
+        remedy = simpleFixMatch[1].trim()
+        console.log(`[FIX PIPELINE DEBUG] Found simple fix block, length: ${remedy.length}`)
+      }
+    }
     
     // Only include comments that have actionable content
     if (!description && !remedy) {
       console.log(`[FIX PIPELINE] Skipping comment without actionable content: ${path}:${line}`)
+      console.log(`[FIX PIPELINE DEBUG] title: "${title}", description: "${description?.substring(0, 50)}..."`)
       return null
     }
+    
+    console.log(`[FIX PIPELINE] Parsed issue: "${title}" (${severity}) with ${remedy ? 'fix' : 'no fix'}`)
     
     return {
       filename: path,
@@ -172,7 +215,7 @@ function parseReviewCommentBody(
       remedy
     }
   } catch (err) {
-    console.warn(`[FIX PIPELINE] Failed to parse comment body for ${path}:${line}`)
+    console.warn(`[FIX PIPELINE] Failed to parse comment body for ${path}:${line}:`, err)
     return null
   }
 }
