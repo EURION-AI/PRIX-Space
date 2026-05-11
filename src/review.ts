@@ -1737,7 +1737,7 @@ ${hunks.oldHunk}
                   maxSeverity: 'major'
                 },
                 heavyBot,
-                probotContext // Pass the context to autofix pipeline
+                context // Use the context object directly
               )
 
               if (autofixResult.success && autofixResult.patchResult?.patchedCode) {

@@ -80,6 +80,10 @@ export async function processIssueForAutofix(
   console.log(`[AUTOFIX] Extracting context for ${location.filename}:${location.startLine}`)
   const context = await extractIssueContextAPI(options.apiCheckout, location)
   
+  // Step 3: Build LLM prompt
+  console.log(`[AUTOFIX] Building prompt`)
+  const prompt = buildAutofixPrompt(context, issue)
+  
   if (!context) {
     return {
       success: false,
