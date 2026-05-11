@@ -1435,6 +1435,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             if (existingSuggestions.length > 0) {
               console.log('[ISSUE COMMAND] Creating remedy PR with parsed suggestions...')
               
+              // Ensure workingDir is set before proceeding
+              if (!workingDir) {
+                throw new Error('Working directory not initialized - repository checkout failed')
+              }
+              
               // =============================================================================
               // NEW AI AUTOFIX PIPELINE: Generate remedies via LLM for issues without fixes
               // =============================================================================
