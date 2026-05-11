@@ -313,8 +313,20 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               // Initialize shims
               setOctokit(context.octokit)
 
+              // Initialize bots
+              const lightAIOptions = new AIOptions(
+                options.lightModel,
+                options.lightTokenLimits
+              )
+              const lightBot = new Bot(options, lightAIOptions)
+              const heavyAIOptions = new AIOptions(
+                options.heavyModel,
+                options.heavyTokenLimits
+              )
+              const heavyBot = new Bot(options, heavyAIOptions)
+
               // Trigger the main PRIX Audit
-              await runAudit(context, options, prompts)
+              await runAudit(lightBot, heavyBot, options, prompts)
 
               trackEvent('PR_REVIEW_COMPLETED', {
                 prNumber,
@@ -1115,15 +1127,20 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
-            const aiOptions = new AIOptions(
+            const lightAIOptions = new AIOptions(
               options.lightModel,
               options.lightTokenLimits
             )
-            const bot = new Bot(options, aiOptions)
+            const lightBot = new Bot(options, lightAIOptions)
+            const heavyAIOptions = new AIOptions(
+              options.heavyModel,
+              options.heavyTokenLimits
+            )
+            const heavyBot = new Bot(options, heavyAIOptions)
 
             // Run the audit to generate fixes
             const prompts = new Prompts()
-            await runAudit(context, options, prompts)
+            await runAudit(lightBot, heavyBot, options, prompts)
 
             // CRITICAL: Extract suggestions from the audit and create PR
             console.log('AUTOFIX_STAGE: patch_generated')
