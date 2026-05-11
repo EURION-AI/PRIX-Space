@@ -634,6 +634,85 @@ const isEngineCoreFile = (filename: string): boolean => {
   return corePatterns.some(pattern => pattern.test(filename.toLowerCase()))
 }
 
+/**
+ * Risk-based escalation: Determine if file requires deep review mode
+ */
+const requiresDeepReview = (filename: string, fileContent: string, patches: Array<[number, number, string]>): boolean => {
+  // Critical file patterns
+  const criticalPatterns = [
+    /route\.ts$/, // API routes
+    /auth/, // Authentication
+    /password/, // Password handling
+    /eval/, // eval() usage
+    /recursive/, // Recursive functions
+    /worker/, // Worker threads
+    /queue/, // Queue systems
+    /cache/, // Caching
+    /storage/, // Storage
+    /database/, // Database
+    /middleware/, // Middleware
+    /router/, // Router
+    /server/, // Server
+    /api/, // API
+    /service/, // Services
+    /manager/, // Managers
+    /controller/, // Controllers
+    /handler/, // Handlers
+    /batch/, // Batch processing
+    /job/, // Job processing
+    /task/, // Task processing
+    /scheduler/, // Schedulers
+    /pool/, // Connection pools
+    /connection/, // Connections
+    /client/ // Client code
+  ]
+  
+  // Security-sensitive patterns in content
+  const securityPatterns = [
+    /password/i,
+    /secret/i,
+    /token/i,
+    /key/i,
+    /auth/i,
+    /login/i,
+    /session/i,
+    /cookie/i,
+    /jwt/i,
+    /bcrypt/i,
+    /crypto/i,
+    /hash/i,
+    /encrypt/i,
+    /decrypt/i,
+    /sql/i,
+    /query/i,
+    /exec/i,
+    /spawn/i,
+    /child_process/i,
+    /eval/i,
+    /function\s*\(/i,
+    /require\s*\(/i,
+    /import\s+.*\s+from/i
+  ]
+  
+  const isCriticalFile = criticalPatterns.some(pattern => pattern.test(filename.toLowerCase()))
+  const hasSecurityContent = securityPatterns.some(pattern => pattern.test(fileContent))
+  const isEngineCore = isEngineCoreFile(filename)
+  const isSuspicious = isSuspiciousInfrastructureFile(filename)
+  const hasComplexAsync = isComplexAsyncCode(fileContent, patches)
+  
+  return isCriticalFile || hasSecurityContent || isEngineCore || isSuspicious || hasComplexAsync
+}
+
+/**
+ * Get enhanced context window for critical files
+ */
+const getEnhancedContextWindow = (filename: string, fileContent: string, patches: Array<[number, number, string]>): number => {
+  if (requiresDeepReview(filename, fileContent, patches)) {
+    return 50 // Double context for critical files
+  }
+  return getContextWindow(patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0))
+}
+
 // =============================================================================
 // HEURISTIC SKIP PATTERNS
 // =============================================================================
@@ -1235,6 +1314,7 @@ ${hunks.oldHunk}
     const reviewsFailed: string[] = []
     let lgtmCount = 0
     let reviewCount = 0
+    let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
     const doReview = async (
       filename: string,
       fileContent: string,
@@ -1294,6 +1374,7 @@ ${hunks.oldHunk}
             lgtmCount++
             continue
           }
+          issueCount++ // CRITICAL: Only count actual issues
           // Rest of processing is handled inline below - cache returns early
         }
         return
@@ -1329,12 +1410,17 @@ ${hunks.oldHunk}
       // =============================================================================
       const isTrivial = isTrivialDiff(allPatchesStr)
 
-      // --- DYNAMIC CONTEXT WINDOW ---
+      // --- RISK-BASED DYNAMIC CONTEXT WINDOW ---
       const totalDiffLines = patches.reduce(
         (sum, [, , patch]) => sum + patch.split('\n').length,
         0
       )
-      const contextWindow = getContextWindow(totalDiffLines)
+      const contextWindow = getEnhancedContextWindow(filename, fileContent, patches)
+      
+      // Log escalation for critical files
+      if (requiresDeepReview(filename, fileContent, patches)) {
+        info(`🔥 DEEP REVIEW MODE: ${filename} (context: ${contextWindow} lines)`)
+      }
 
       if (isTrivial) {
         // Fast path: send ONLY diff, minimal context for template rendering
@@ -1351,7 +1437,11 @@ ${hunks.oldHunk}
           fileContent,
           patches
         )
-        ins.fileContent = trimContext(minimalContext, MAX_PROMPT_TOKENS)
+        // Enhanced token budget for critical files
+        const tokenBudget = requiresDeepReview(filename, fileContent, patches) 
+          ? MAX_PROMPT_TOKENS * 2 // Double tokens for critical files
+          : MAX_PROMPT_TOKENS
+        ins.fileContent = trimContext(minimalContext, tokenBudget)
       }
 
       const batches: Array<Array<[number, number, string]>> = []
@@ -1420,9 +1510,19 @@ ${hunks.oldHunk}
 
         // perform review for this batch
         try {
+          // CRITICAL DEBUG: Log actual prompt being sent to verify template interpolation
+          const actualPrompt = prompts.renderReviewFileDiff(batchIns)
+          info(`=== PROMPT DEBUG FOR ${filename} ===`)
+          info(`file_content length: ${batchIns.fileContent?.length || 0}`)
+          info(`static_analysis length: ${batchIns.staticAnalysis?.length || 0}`)
+          info(`patches length: ${batchIns.patches?.length || 0}`)
+          info(`Contains literal placeholder: ${actualPrompt.includes('$file_content') || actualPrompt.includes('$static_analysis')}`)
+          info(`Actual prompt preview: ${actualPrompt.substring(0, 500)}...`)
+          info(`=== END PROMPT DEBUG ===`)
+          
           // OPTIMIZATION: Use selectedBot from model routing
           const [response, newIds] = await selectedBot.chat(
-            prompts.renderReviewFileDiff(batchIns),
+            actualPrompt,
             lastIds
           )
           
@@ -1806,6 +1906,12 @@ ${hunks.oldHunk}
 
             try {
               reviewCount += 1
+              // CRITICAL: Check if this is an actual issue, not LGTM
+              const isActualIssue = !review.comment.includes('LGTM') && 
+                                   !review.comment.includes('looks good to me')
+              if (isActualIssue) {
+                issueCount++ // Only count actual issues
+              }
               // Extract remedy and validation status for beautiful formatting
               const remedy = (review as any).remedy
               const astValid = !(review as any).remedyUnverified
@@ -1935,12 +2041,12 @@ ${
 `
     : ''
 }
-### ⚠️ Issues detected: ${reviewCount > 0 ? reviewCount : 'None'}
+### ⚠️ Issues detected: ${issueCount > 0 ? issueCount : 'None'}
 
 ${
-  reviewCount > 0
-    ? `- ${reviewCount} ${
-        reviewCount === 1 ? 'issue' : 'issues'
+  issueCount > 0
+    ? `- ${issueCount} ${
+        issueCount === 1 ? 'issue' : 'issues'
       } need attention`
     : '- No issues found'
 }
@@ -2031,7 +2137,8 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     }
 
     // Handle empty review case - post professional "No issues" message
-    if (reviewCount === 0) {
+    // CRITICAL: Use issueCount instead of reviewCount to prevent LGTM overwriting critical findings
+    if (issueCount === 0) {
       const reviewedFiles = filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')
       const skippedGenerated = reviewsSkipped.length > 0
         ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`

@@ -35,9 +35,10 @@ class TokenThrottler {
   private static readonly WINDOW_MS = 60000
   private static readonly mutex = new Mutex()
 
-  // Hardcoded TPM limit for OpenRouter free tier
+  // Increased TPM limit to prevent self-throttling
+  // Previous limit of 30,000 was too conservative for actual usage
   private static get LIMIT(): number {
-    return 30000
+    return 1000000 // 1M tokens per minute - much more realistic
   }
 
   static async throttle(estimatedTokens: number): Promise<void> {
