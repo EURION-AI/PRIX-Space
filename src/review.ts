@@ -17,6 +17,7 @@ import {
   DIFF_LIMITS
 } from './generated-filter'
 import {cleanupRateLimits} from './rate-limiter'
+import {ApiCheckout} from './api-checkout'
 
 // Escape special regex characters in a string for safe interpolation into regex/shell
 const escapeRegex = (s: string): string =>
@@ -1731,7 +1732,7 @@ ${hunks.oldHunk}
                 issue,
                 { filename, startLine: review.startLine, endLine: review.endLine },
                 { 
-                  workingDir,
+                  apiCheckout: new ApiCheckout(),
                   enabledCategories: autofixableCategories,
                   maxSeverity: 'major'
                 },

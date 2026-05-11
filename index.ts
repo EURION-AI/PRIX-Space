@@ -18,6 +18,7 @@ import {trackEvent, trackError} from './src/analytics/events'
 import {verifyEligibility, logAuditCompletion} from './src/eligibility'
 import {handleMount} from './src/mount'
 import {generatePlan, formatPlanAsComment, type PlanTier} from './src/issue-planner'
+import {ApiCheckout} from './src/api-checkout'
 import {Bot} from './src/bot'
 import {AIOptions} from './src/options'
 import {prixSpawn} from './src/utils'
@@ -1495,7 +1496,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               const autofixResults = await processGroupedIssues(
                 issuesToProcess.map(i => ({ issue: i.issue, location: i.location })),
                 {
-                  workingDir,
+                  apiCheckout: new ApiCheckout(),
                   enabledCategories: ['performance', 'security', 'reliability', 'syntax'],
                   maxSeverity: 'major'
                 },

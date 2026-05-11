@@ -469,7 +469,7 @@ export async function processGroupedIssues(
   console.log(`[AUTOFIX] Grouping ${issues.length} issues by function...`)
   
   // Group issues by containing function
-  const groups = groupIssuesByFunction(issues, options.workingDir)
+  const groups = await groupIssuesByFunction(issues, options)
   console.log(`[AUTOFIX] Grouped into ${groups.length} function groups`)
   
   const allResults: AutofixResult[] = []

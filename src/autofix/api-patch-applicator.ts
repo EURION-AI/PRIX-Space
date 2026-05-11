@@ -24,6 +24,9 @@ export interface PatchResult {
   originalContent?: string
   modifiedContent?: string
   commitSha?: string
+  // Aliases for compatibility with existing code
+  originalCode?: string
+  patchedCode?: string
 }
 
 /**
@@ -77,7 +80,10 @@ export async function applyPatchAPI(
       success: true,
       originalContent: currentFile.content,
       modifiedContent,
-      commitSha
+      commitSha,
+      // Set aliases for compatibility
+      originalCode: currentFile.content,
+      patchedCode: modifiedContent
     }
     
   } catch (error) {

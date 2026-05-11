@@ -79,7 +79,7 @@ export async function extractIssueContextAPI(
     let containingFunction: ExtractedContext['containingFunction'] = undefined
     
     if (language === 'typescript' || language === 'javascript') {
-      containingFunction = await findContainingFunctionAPI(file.content, location)
+      containingFunction = await findContainingFunctionAPI(file.content, location.startLine)
     }
     
     // Build context object
