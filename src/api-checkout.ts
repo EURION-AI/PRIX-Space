@@ -25,7 +25,13 @@ export class ApiCheckout {
     this.octokit = ctx.probotContext.octokit
     this.owner = ctx.repo.owner
     this.repo = ctx.repo.repo
-    this.ref = ctx.probotContext.payload.pull_request.head.sha
+    
+    // Safely access pull_request head
+    const pullRequest = ctx.probotContext.payload?.pull_request
+    if (!pullRequest?.head?.sha) {
+      throw new Error('Pull request head information not available')
+    }
+    this.ref = pullRequest.head.sha
   }
 
   /**
