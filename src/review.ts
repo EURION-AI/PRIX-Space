@@ -1315,6 +1315,7 @@ ${hunks.oldHunk}
     let lgtmCount = 0
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
+    
     const doReview = async (
       filename: string,
       fileContent: string,
@@ -2204,6 +2205,9 @@ The current changes appear safe and production-ready based on static analysis.
     
     return { verifiedSuggestions }
   }
+  
+  // Safety return for any code paths that don't reach the above returns
+  return { verifiedSuggestions }
 }
 
 const splitPatch = (patch: string | null | undefined): string[] => {
