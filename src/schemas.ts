@@ -213,6 +213,7 @@ export function parseStructuredResponse(raw: string): {
   success: boolean
   data?: ReviewResponse
   error?: string
+  parserFailed?: boolean // true = parsing errored (vs genuine no-issues)
 } {
   // CRITICAL: Add null check to prevent substring error
   if (!raw) {
@@ -242,7 +243,13 @@ export function parseStructuredResponse(raw: string): {
     }
   }
 
-  // 3. Clean common JSON issues
+  // 3. Sanitize at byte level FIRST — strip non-UTF8 / encoding corruption
+  // Provider-level corruption (e.g. U+FFFD replacement chars) breaks JSON.parse
+  jsonStr = jsonStr
+    .replace(/[\uFFFD]/g, '')
+    .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
+
+  // 4. Clean common JSON issues
   jsonStr = jsonStr
     .replace(/,\s*}/g, '}') // Remove trailing commas
     .replace(/,\s*]/g, ']') // Remove trailing commas in arrays
@@ -302,7 +309,11 @@ export function parseStructuredResponse(raw: string): {
   }
 
   console.log('PARSER: ❌ All parsing methods failed')
-  return {success: false, error: 'All parsing methods failed'}
+  return {
+    success: false,
+    error: 'All parsing methods failed',
+    parserFailed: true
+  }
 }
 
 /**
@@ -345,10 +356,24 @@ function attemptJSONRepair(jsonStr: string): string {
 function extractPartialIssues(raw: string): ReviewResponse {
   const issues: ReviewIssue[] = []
 
+  // Pre-sanitize the raw text to strip encoding corruption before regex matching
+  const sanitized = raw
+    .replace(/[\uFFFD]/g, '')
+    .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
+
+  // Try NDJSON first (most resilient — one broken line doesn't nuke everything)
+  const ndjsonResult = tryParseNDJSON(sanitized)
+  if (ndjsonResult.issues.length > 0) {
+    console.log(
+      `PARSER: ✅ NDJSON extraction recovered ${ndjsonResult.issues.length} issues`
+    )
+    return ndjsonResult
+  }
+
   // Improved regex pattern to handle malformed escape sequences
   // More permissive: allows for escaped quotes, backticks, and other malformed content
   const issuePattern = /\{[\s\S]*?"confidence"\s*:\s*[\d.]+\s*[\s\S]*?\}/g
-  const matches = raw.match(issuePattern)
+  const matches = sanitized.match(issuePattern)
 
   if (matches) {
     console.log(
@@ -359,6 +384,8 @@ function extractPartialIssues(raw: string): ReviewResponse {
       try {
         // Pre-repair: fix common escape sequence issues
         const repairedMatch = match
+          .replace(/[\uFFFD]/g, '')
+          .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
           .replace(/\\"/g, '"') // Fix double-escaped quotes
           .replace(/\\`/g, '`') // Fix escaped backticks
           .replace(/\\\\/g, '\\') // Fix double backslashes
@@ -387,6 +414,41 @@ function extractPartialIssues(raw: string): ReviewResponse {
     issues,
     confidence: 0.5 // Low confidence for partial extraction
   }
+}
+
+/**
+ * Try to parse NDJSON output (one JSON object per line)
+ * This is more resilient — a single corrupt line doesn't nuke everything
+ */
+function tryParseNDJSON(raw: string): ReviewResponse {
+  const issues: ReviewIssue[] = []
+  const lines = raw.split('\n')
+
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed === '[' || trimmed === ']' || trimmed === ',')
+      continue
+
+    // Try to extract a JSON object from this line
+    const objMatch = trimmed.match(/\{.*\}/)
+    if (!objMatch) continue
+
+    const sanitizedLine = objMatch[0]
+      .replace(/[\uFFFD]/g, '')
+      .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
+
+    try {
+      const repaired = attemptJSONRepair(sanitizedLine)
+      const obj = JSON.parse(repaired)
+      if (obj && obj.startLine && obj.severity && obj.title) {
+        issues.push(obj as ReviewIssue)
+      }
+    } catch {
+      // Line failed — skip it, don't nuke everything
+    }
+  }
+
+  return {issues, confidence: 0.5}
 }
 
 /**

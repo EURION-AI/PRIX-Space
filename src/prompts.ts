@@ -50,22 +50,11 @@ Find bugs, security issues, and logic errors.
 ## Response Format:
 JSON with issues array or "LGTM".
 
+Output EACH issue on its own line as valid JSON.
+This enables partial recovery if one issue is malformed.
+
 \`\`\`json
-{
-  "issues": [
-    {
-      "startLine": 10,
-      "endLine": 12,
-      "severity": "critical|major|minor|info",
-      "type": "security|bug|performance|syntax|async|memory",
-      "title": "Brief title",
-      "description": "What's wrong",
-      "impact": "Why it matters",
-      "confidence": 0.8
-    }
-  ],
-  "confidence": 0.8
-}
+{"issue": {"startLine": 10, "endLine": 12, "severity": "major", "type": "performance", "title": "Brief title", "description": "What's wrong", "impact": "Why it matters", "confidence": 0.8}}
 \`\`\`
 
 ## Priority Issues (ALWAYS report):

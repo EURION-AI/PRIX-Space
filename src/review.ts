@@ -1445,6 +1445,9 @@ ${hunks.oldHunk}
             Array<[number, number, string]>
           ]
         } else {
+          console.log(
+            `FILE_SKIPPED: ${file.filename} — no parseable diff hunks (status: ${file.status}, changes: ${file.changes})`
+          )
           return null
         }
       })
@@ -1488,6 +1491,7 @@ ${hunks.oldHunk}
     let lgtmCount = 0
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
+    let parserFailureCount = 0
 
     const doReview = async (
       filename: string,
@@ -1537,7 +1541,7 @@ ${hunks.oldHunk}
       if (cachedResponse) {
         info(`Cache hit for ${filename}: using cached review`)
         // Parse and apply cached response
-        const cachedReviews = parseReview(
+        const {reviews: cachedReviews} = parseReview(
           cachedResponse,
           patches,
           options.debug
@@ -1763,7 +1767,12 @@ ${hunks.oldHunk}
             setCachedResponse(cacheKey, response)
           }
 
-          const reviews = parseReview(response, batch, options.debug)
+          const {reviews, parserFailed} = parseReview(
+            response,
+            batch,
+            options.debug
+          )
+          if (parserFailed) parserFailureCount++
 
           for (const review of reviews) {
             // =============================================================================
@@ -2310,7 +2319,32 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
           ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
           : ''
 
-      const noIssuesMsg = `## 🤖 PRIX AI Review
+      // CRITICAL: Differentiate between "no issues" and "parser failed"
+      if (parserFailureCount > 0) {
+        const parserFailedMsg = `## 🤖 PRIX AI Review
+
+⚠️ **Review incomplete** — AI output could not be fully parsed
+
+The AI model detected issues but encoding corruption or formatting errors prevented extraction. This is a known issue with certain LLM providers.
+
+- Files reviewed: ${filesAndChanges.length}
+- Files with parser errors: ${parserFailureCount}
+
+Reviewed:
+${reviewedFiles}${skippedGenerated}
+
+---
+
+💡 If this persists, try re-running the review.
+🚀 https://prixai.xyz`
+
+        await commenter.submitReview(
+          prNumber,
+          commits[commits.length - 1].sha,
+          parserFailedMsg
+        )
+      } else {
+        const noIssuesMsg = `## 🤖 PRIX AI Review
 
 ✅ No significant issues detected in reviewed source files.
 
@@ -2324,11 +2358,12 @@ The current changes appear safe and production-ready based on static analysis.
 💡 Fixed or reviewed by PRIX AI
 🚀 https://prixai.xyz`
 
-      await commenter.submitReview(
-        prNumber,
-        commits[commits.length - 1].sha,
-        noIssuesMsg
-      )
+        await commenter.submitReview(
+          prNumber,
+          commits[commits.length - 1].sha,
+          noIssuesMsg
+        )
+      }
 
       // Post lightweight recommendations after main review to avoid race condition
       if (lightweightRecommendations.length > 0) {
@@ -2535,11 +2570,11 @@ function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
   debug = false
-): Review[] {
+): {reviews: Review[]; parserFailed: boolean} {
   // CRITICAL: Add null check to prevent substring error
   if (!response) {
     warning('Parser: Null response received')
-    return []
+    return {reviews: [], parserFailed: false}
   }
 
   // DEBUG: Always log raw response for troubleshooting
@@ -2560,7 +2595,7 @@ function parseReview(
   ) {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
-    return []
+    return {reviews: [], parserFailed: false}
   }
 
   // Try structured JSON parsing first
@@ -2642,12 +2677,12 @@ function parseReview(
 
     const summary = `Parser: Extracted ${reviews.length} structured review(s)`
     info(summary)
-    return reviews
+    return {reviews, parserFailed: false}
   }
 
   // FAIL FAST: No more legacy regex fallback for review diffs
   info('Parser: Structured parsing failed or returned no data')
-  return []
+  return {reviews: [], parserFailed: structuredResult.parserFailed ?? true}
 }
 
 /**

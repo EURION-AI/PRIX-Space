@@ -120,7 +120,13 @@ export class Inputs {
       content = content.replace('$error', this.error)
     }
     if (this.staticAnalysis) {
-      content = content.replace('$static_analysis', this.staticAnalysis)
+      const MAX_ANALYSIS_CHARS = 5000
+      const truncated =
+        this.staticAnalysis.length > MAX_ANALYSIS_CHARS
+          ? this.staticAnalysis.substring(0, MAX_ANALYSIS_CHARS) +
+            `\n[...static analysis truncated from ${this.staticAnalysis.length} to ${MAX_ANALYSIS_CHARS} chars]`
+          : this.staticAnalysis
+      content = content.replace('$static_analysis', truncated)
     }
     return content
   }
