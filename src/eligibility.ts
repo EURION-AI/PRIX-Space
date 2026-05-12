@@ -4,28 +4,31 @@ export interface EligibilityResult {
   eligible: boolean
   reason?: string
   plan: string
-  prsUsed?: number
-  prsLimit?: number
+  usageUsed?: number
+  usageLimit?: number
 }
 
 /**
- * Verifies if a repository audit should proceed based on user plan and selection.
- * Implements "on-the-fly" monthly PR count reset.
- *
- * @param githubId The GitHub ID of the repository owner
- * @param repoFullName Full name of the repository (e.g. "owner/repo")
- * @param isPrivate Whether the repository is private
+ * Verifies if a repository action should proceed based on user plan and consolidated consumption.
+ * Implements "on-the-fly" reset based on the user's specific billing day.
  */
 export async function verifyEligibility(
   githubId: number,
   repoFullName: string,
   isPrivate: boolean
 ): Promise<EligibilityResult> {
-  const currentMonth = new Date().getMonth() + 1 // 1-12
+  const now = new Date()
+  const currentMonth = now.getMonth() + 1
+  const currentYear = now.getFullYear()
 
-  // 1. Fetch user data
+  // 1. Fetch user and consumption data with a JOIN
   const userRes = await db.query(
-    'SELECT plan, selected_repos, prs_reviewed, monthly_prs_reviewed, last_reset_month FROM users WHERE github_id = $1',
+    `SELECT 
+      u.plan, u.selected_repos, u.billing_day, u.usage_limit_cap,
+      c.monthly_grand_total, c.last_reset_at
+     FROM users u
+     LEFT JOIN user_consumption c ON u.github_id = c.github_id
+     WHERE u.github_id = $1`,
     [githubId]
   )
 
@@ -37,27 +40,48 @@ export async function verifyEligibility(
     }
   }
 
-  const {last_reset_month} = userRes.rows[0]
-  let {plan, selected_repos, monthly_prs_reviewed} = userRes.rows[0]
+  const userData = userRes.rows[0]
+  let {
+    plan,
+    selected_repos,
+    billing_day,
+    usage_limit_cap,
+    monthly_grand_total,
+    last_reset_at
+  } = userData
 
-  // Initialize defaults if null
+  // Initialize defaults
   plan = plan || 'free'
   selected_repos = selected_repos || []
-  monthly_prs_reviewed = monthly_prs_reviewed || 0
+  billing_day = billing_day || 1
+  usage_limit_cap = usage_limit_cap || 10
+  monthly_grand_total = monthly_grand_total || 0
 
-  // 2. On-the-fly monthly reset check
-  if (last_reset_month !== currentMonth) {
+  // 2. On-the-fly billing cycle reset check
+  // Check if we have entered a new billing period
+  const lastReset = last_reset_at ? new Date(last_reset_at) : new Date(0)
+  const isNewBillingPeriod = 
+    (now.getFullYear() > lastReset.getFullYear()) || 
+    (now.getMonth() > lastReset.getMonth() && now.getDate() >= billing_day)
+
+  if (isNewBillingPeriod) {
     console.log(
-      `[ELIGIBILITY] Resetting monthly PR count for user ${githubId} (${last_reset_month} -> ${currentMonth})`
+      `[ELIGIBILITY] Resetting billing period for user ${githubId} (Last reset: ${lastReset.toISOString()})`
     )
     await db.query(
-      'UPDATE users SET monthly_prs_reviewed = 0, last_reset_month = $1 WHERE github_id = $2',
-      [currentMonth, githubId]
+      `UPDATE user_consumption 
+       SET prs_reviewed_monthly = 0, 
+           auto_prs_monthly = 0, 
+           issues_planned_monthly = 0, 
+           monthly_grand_total = 0,
+           last_reset_at = NOW()
+       WHERE github_id = $1`,
+      [githubId]
     )
-    monthly_prs_reviewed = 0
+    monthly_grand_total = 0
   }
 
-  // 3. Safety Check 1: Repository Selection
+  // 3. Repository Selection Check
   const isSelected =
     Array.isArray(selected_repos) && selected_repos.includes(repoFullName)
   if (!isSelected) {
@@ -68,22 +92,22 @@ export async function verifyEligibility(
     }
   }
 
-  // 4. Safety Check 2: Free Tier Monthly Limit
-  if (plan === 'free' && monthly_prs_reviewed >= 5) {
+  // 4. Consolidated Consumption Cap Check (Grand Total)
+  if (monthly_grand_total >= usage_limit_cap) {
     return {
       eligible: false,
-      reason: 'Free tier monthly limit (5 PRs) reached.',
+      reason: `Monthly usage limit (${usage_limit_cap} units) reached.`,
       plan,
-      prsUsed: monthly_prs_reviewed,
-      prsLimit: 5
+      usageUsed: monthly_grand_total,
+      usageLimit: usage_limit_cap
     }
   }
 
-  // 5. Safety Check 3: Public Repo Check for Free Tier
+  // 5. Private Repo Check for Free Tier
   if (plan === 'free' && isPrivate) {
     return {
       eligible: false,
-      reason: 'Private repositories require a Pro or Max plan.',
+      reason: 'Private repositories require a Pro or Starter plan.',
       plan
     }
   }
@@ -91,31 +115,66 @@ export async function verifyEligibility(
   return {
     eligible: true,
     plan,
-    prsUsed: monthly_prs_reviewed,
-    prsLimit: plan === 'free' ? 5 : undefined
+    usageUsed: monthly_grand_total,
+    usageLimit: usage_limit_cap
   }
 }
 
 /**
- * Logs the completion of an audit and increments usage counters.
+ * Increments a specific consumption metric and the grand total atomically.
+ * Types: 
+ * - 'review': Standard PR review
+ * - 'fix': Automated PR fix (!prix fix)
+ * - 'plan': Implementation plan (!prix plan)
+ */
+export async function incrementConsumption(
+  githubId: number,
+  type: 'review' | 'fix' | 'plan'
+): Promise<void> {
+  const columnMap = {
+    review: { monthly: 'prs_reviewed_monthly', total: 'prs_reviewed_total' },
+    fix: { monthly: 'auto_prs_monthly', total: 'auto_prs_total' },
+    plan: { monthly: 'issues_planned_monthly', total: 'issues_planned_total' }
+  }
+
+  const { monthly, total } = columnMap[type]
+
+  // Atomic update of both specific counters and the grand total
+  await db.query(
+    `UPDATE user_consumption 
+     SET ${monthly} = ${monthly} + 1,
+         ${total} = ${total} + 1,
+         monthly_grand_total = monthly_grand_total + 1,
+         updated_at = NOW()
+     WHERE github_id = $1`,
+    [githubId]
+  )
+
+  // Sync back to users table for legacy compatibility if needed
+  if (type === 'review') {
+    await db.query(
+      'UPDATE users SET prs_reviewed = prs_reviewed + 1, monthly_prs_reviewed = monthly_prs_reviewed + 1 WHERE github_id = $1',
+      [githubId]
+    )
+  }
+}
+
+/**
+ * Legacy wrapper for audit logging
  */
 export async function logAuditCompletion(
   githubId: number,
   repoName: string,
   prNumber: number
 ): Promise<void> {
-  // Use a transaction to ensure atomicity
   const client = await db.getPool().connect()
   try {
     await client.query('BEGIN')
 
-    // 1. Increment usage counters in users table
-    await client.query(
-      'UPDATE users SET prs_reviewed = prs_reviewed + 1, monthly_prs_reviewed = monthly_prs_reviewed + 1 WHERE github_id = $1',
-      [githubId]
-    )
+    // Increment usage
+    await incrementConsumption(githubId, 'review')
 
-    // 2. Insert into audit_logs table
+    // Insert audit log
     await client.query(
       'INSERT INTO audit_logs (github_id, repo_name, pr_number) VALUES ($1, $2, $3)',
       [githubId, repoName, prNumber]

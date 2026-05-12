@@ -15,7 +15,11 @@ import {join} from 'path'
 import {tmpdir} from 'os'
 import {initSentry, Sentry} from './src/monitoring/sentry'
 import {trackEvent, trackError} from './src/analytics/events'
-import {verifyEligibility, logAuditCompletion} from './src/eligibility'
+import {
+  verifyEligibility,
+  logAuditCompletion,
+  incrementConsumption
+} from './src/eligibility'
 import {handleMount} from './src/mount'
 import {
   generatePlan,
@@ -26,13 +30,6 @@ import {ApiCheckout} from './src/api-checkout'
 import {Bot} from './src/bot'
 import {AIOptions} from './src/options'
 import {prixSpawn} from './src/utils'
-import {
-  getAutoFixQuota,
-  hasAutoFixQuota,
-  incrementAutoFixUsage,
-  getUpgradeMessage,
-  type PlanTier as AutoFixTier
-} from './src/auto-fix-quota'
 import {createRemedyPR} from './src/review'
 import {
   processIssueForAutofix,
@@ -988,22 +985,31 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       return
     }
 
-    // Process locking: Check if plan is already being generated for this issue
-    const lockKey = `${repoFullName}#${issueNumber}`
-    if (!activeIssuePlans.has(repoFullName)) {
-      activeIssuePlans.set(repoFullName, new Set())
-    }
-    const repoLocks = activeIssuePlans.get(repoFullName)!
-    if (repoLocks.has(lockKey)) {
-      console.log(
-        '[ISSUE COMMAND] Plan already being generated, skipping duplicate',
-        {
-          repo: repoFullName,
-          issueNumber
-        }
-      )
+    // Consolidated Eligibility Check (Consumption + Repo Selection + Private Repo)
+    const eligibility = await verifyEligibility(
+      context.payload.repository.owner.id,
+      repoFullName,
+      context.payload.repository.private
+    )
+
+    if (!eligibility.eligible) {
+      await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: `❌ **Planning Ineligible**: ${eligibility.reason}${
+          eligibility.usageUsed !== undefined
+            ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used across all PRIX services.`
+            : ''
+        }`
+      })
+      console.log('[ISSUE COMMAND] Planning ineligible', {
+        repo: repoFullName,
+        reason: eligibility.reason
+      })
       return
     }
+
     repoLocks.add(lockKey)
 
     trackEvent('ISSUE_PLAN_STARTED', {
@@ -1124,6 +1130,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             },
             bot
           )
+
+          // Increment consumption for 'plan' type
+          await incrementConsumption(context.payload.repository.owner.id, 'plan')
 
           // Format plan as comment
           let planComment = formatPlanAsComment(plan)
@@ -1397,30 +1406,27 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         }
       }
 
-      // Determine tier (default to base for now)
-      const tier: AutoFixTier = 'base'
+      // Consolidated Eligibility Check (Consumption + Repo Selection + Private Repo)
+      const eligibility = await verifyEligibility(
+        context.payload.repository.owner.id,
+        repoFullName,
+        context.payload.repository.private
+      )
 
-      // Check quota
-      if (!hasAutoFixQuota(repoFullName, tier)) {
-        const quota = getAutoFixQuota(repoFullName, tier)
-        const upgradeMessage = getUpgradeMessage(tier)
+      if (!eligibility.eligible) {
         await context.octokit.issues.createComment({
           owner: repo.owner,
           repo: repo.repo,
           issue_number: issueNumber,
-          body: upgradeMessage
+          body: `❌ **Fix Ineligible**: ${eligibility.reason}${
+            eligibility.usageUsed !== undefined
+              ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used across all PRIX services.`
+              : ''
+          }`
         })
-        console.log('[ISSUE COMMAND] Auto-fix quota exceeded', {
+        console.log('[ISSUE COMMAND] Fix ineligible', {
           repo: repoFullName,
-          tier,
-          used: quota.used,
-          limit: quota.limit
-        })
-        trackEvent('AUTO_FIX_QUOTA_EXCEEDED', {
-          repo: repoFullName,
-          tier,
-          used: quota.used,
-          limit: quota.limit
+          reason: eligibility.reason
         })
         return
       }
@@ -1447,18 +1453,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           })
 
           try {
-            // Increment quota
-            const quotaResult = incrementAutoFixUsage(repoFullName, tier)
-            if (!quotaResult.success) {
-              const upgradeMessage = getUpgradeMessage(tier)
-              await context.octokit.issues.updateComment({
-                owner: repo.owner,
-                repo: repo.repo,
-                comment_id: loadingComment.data.id,
-                body: upgradeMessage
-              })
-              return
-            }
+            // Increment consumption for 'fix' type
+            await incrementConsumption(context.payload.repository.owner.id, 'fix')
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
