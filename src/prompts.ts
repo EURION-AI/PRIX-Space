@@ -216,7 +216,8 @@ $diff
         originalTokens: Math.floor(rendered.length / 3),
         action: 'truncating_to_6k_tokens'
       })
-      // Truncate the file content section if present
+
+      // Pass 1: Try to truncate the file content section
       const fileContentMatch = rendered.match(
         /(## Context:\s*)[\s\S]*?(?=\n## |$)/
       )
@@ -229,10 +230,17 @@ $diff
         const truncatedContext =
           '## Context:\n[File content truncated to meet token limit - review patch only]\n'
         rendered = beforeContext + truncatedContext + afterContext
-      } else {
+      }
+
+      // Pass 2: If STILL over limit (giant patches), force hard cut
+      if (rendered.length > MAX_PROMPT_CHARS) {
+        console.log('PROMPT_HARD_CUT', {
+          afterContextTruncation: rendered.length,
+          action: 'force_truncating_to_max_chars'
+        })
         rendered =
           rendered.substring(0, MAX_PROMPT_CHARS) +
-          '\n\n[Prompt truncated to meet 6k token limit]'
+          '\n\n[Prompt hard-truncated — patches exceeded token limit]'
       }
     }
 

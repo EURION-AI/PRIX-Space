@@ -1,4 +1,4 @@
-===== Application Startup at 2026-05-12 06:49:32 =====
+===== Application Startup at 2026-05-12 07:05:08 =====
 
 
 > prix-ai-auditor@1.1.0 start
@@ -18,44 +18,38 @@
 [GITHUB APP CONFIG] Configuration validation complete
 
 [SENTRY] Error tracking disabled
-{"level":30,"time":1778568587276,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","msg":"PRIX Service Started"}
-[ANALYTICS] {"timestamp":"2026-05-12T06:49:47.277Z","event":"SERVICE_STARTED","version":"1.1.0"}
-{"level":30,"time":1778568587277,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
-{"level":30,"time":1778568587278,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
+{"level":30,"time":1778569529785,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"PRIX Service Started"}
+[ANALYTICS] {"timestamp":"2026-05-12T07:05:29.786Z","event":"SERVICE_STARTED","version":"1.1.0"}
+{"level":30,"time":1778569529787,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
+{"level":30,"time":1778569529790,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
 MEMORY_USAGE {
-  rss: '207 MB',
-  heapUsed: '96 MB',
-  heapTotal: '98 MB',
+  rss: '261 MB',
+  heapUsed: '125 MB',
+  heapTotal: '156 MB',
   external: '21 MB'
 }
 [WEBHOOK RECEIVED] {
   event: 'pull_request',
   action: 'closed',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-12T06:50:46.166Z'
+  timestamp: '2026-05-12T07:06:01.461Z'
 }
-{"level":30,"time":1778568646168,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"server","name":"http","req":{"id":"IY-lJX, IY-lJX","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.82","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02cdc6-5c2e5abb4d65315306ff1464","content-length":"23379","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"e685b4c0-4dce-11f1-936d-0063e119bbe9","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=30402f4329e63a0e487fb1181cfb357e7ba1c383","x-hub-signature-256":"sha256=5e3c5e7bb6de38d11cd82851d2d4f7492aad1a7fef38d22207a8ca4e1116b7d1","x-request-id":"IY-lJX, IY-lJX","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuODIiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTY4NzA2fQ.xAQRce7d5DM_H9IrWYZtbNQ5SiUQ0G7YlMfUh1AKOfs","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/m44b8"},"remoteAddress":"::ffff:10.16.1.102","remotePort":25567},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":26,"msg":"POST / 200 - 26ms"}
-MEMORY_USAGE {
-  rss: '210 MB',
-  heapUsed: '98 MB',
-  heapTotal: '100 MB',
-  external: '21 MB'
-}
+{"level":30,"time":1778569561468,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","name":"http","req":{"id":"UkTrFo, UkTrFo","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.126","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02d159-11f4ca6a29eef643058a1d38","content-length":"23379","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"080cb470-4dd1-11f1-8b81-2561642ce03d","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=844e4323cbb1acc9cc7ad1b1275135841dcf9aa8","x-hub-signature-256":"sha256=30e467dfff7258a49da5cb62164bcd1831e3ced15a95f80cfc337051f7e85e7b","x-request-id":"UkTrFo, UkTrFo","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTI2IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODU2OTYyMX0.Fd8hmpqbtiwx4hQor-n32RmUGNz3x-baV602-dcPICc","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/9hsz8"},"remoteAddress":"::ffff:10.16.1.102","remotePort":59628},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":29,"msg":"POST / 200 - 29ms"}
 [WEBHOOK RECEIVED] {
   event: 'pull_request',
   action: 'reopened',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-12T06:50:49.470Z'
+  timestamp: '2026-05-12T07:06:05.013Z'
 }
 [CONCURRENCY] Initialized global AI queue with limit: 6
-{"level":30,"time":1778568649471,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","msg":"Received pull_request.reopened for PR #1"}
-[ANALYTICS] {"timestamp":"2026-05-12T06:50:49.471Z","event":"PR_REVIEW_STARTED","prNumber":1,"repo":"ShaikhWarsi/AscendPrep","action":"reopened"}
-{"level":30,"time":1778568650920,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","msg":"Eligibility verified for ShaikhWarsi/AscendPrep (Plan: pro)"}
+{"level":30,"time":1778569565017,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Received pull_request.reopened for PR #1"}
+[ANALYTICS] {"timestamp":"2026-05-12T07:06:05.018Z","event":"PR_REVIEW_STARTED","prNumber":1,"repo":"ShaikhWarsi/AscendPrep","action":"reopened"}
+{"level":30,"time":1778569566691,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Eligibility verified for ShaikhWarsi/AscendPrep (Plan: pro)"}
 Cloning ShaikhWarsi/AscendPrep (shallow)...
 Initialized AI client with model: openai/gpt-oss-120b:free
 Initialized AI client with model: openai/gpt-oss-120b:free
-{"level":30,"time":1778568651694,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"PRIX Audit starting for PR #1"}
-{"level":30,"time":1778568652591,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Will review from the base commit: dbc8ea651b62e00594ee7cc99bdbaf0481fab157"}
+{"level":30,"time":1778569568081,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"PRIX Audit starting for PR #1"}
+{"level":30,"time":1778569569026,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Will review from the base commit: dbc8ea651b62e00594ee7cc99bdbaf0481fab157"}
 REVIEW_OPTIMIZATION {
   skippedFiles: 0,
   skippedTokensEstimate: 0,
@@ -74,12 +68,21 @@ FILE_FETCH_DEBUG {
   isNewFile: true
 }
 FILE_FETCH_DEBUG {
+  path: 'styles/messy.css',
+  ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
+  success: true,
+  contentLength: 106256,
+  isNewFile: true
+}
+FILE_SKIPPED: styles/messy.css — no parseable diff hunks (status: added, changes: 6801)
+FILE_FETCH_DEBUG {
   path: 'components/HeavyComponent.tsx',
   ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
   success: true,
   contentLength: 102027,
   isNewFile: true
 }
+FILE_SKIPPED: components/HeavyComponent.tsx — no parseable diff hunks (status: added, changes: 2755)
 FILE_FETCH_DEBUG {
   path: 'lib/utils/heavy-logic.ts',
   ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
@@ -87,65 +90,48 @@ FILE_FETCH_DEBUG {
   contentLength: 40185,
   isNewFile: true
 }
-FILE_FETCH_DEBUG {
-  path: 'styles/messy.css',
-  ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
-  success: true,
-  contentLength: 106256,
-  isNewFile: true
+{"level":30,"time":1778569569839,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"reviewing app/api/debug/route.ts"}
+{"level":30,"time":1778569569842,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"reviewing lib/utils/heavy-logic.ts"}
+{"level":30,"time":1778569569849,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"🔥 DEEP REVIEW MODE: app/api/debug/route.ts (context: 50 lines)"}
+{"level":30,"time":1778569569867,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Context token usage for app/api/debug/route.ts: 1173 tokens (budget: 1200)"}
+PROMPT_VALIDATION {
+  hasLiteralFileContentPlaceholder: false,
+  hasLiteralStaticAnalysisPlaceholder: false,
+  finalLength: 10039,
+  estimatedTokens: 3346
 }
-{"level":30,"time":1778568653306,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"reviewing app/api/debug/route.ts"}
-{"level":30,"time":1778568653310,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"reviewing lib/utils/heavy-logic.ts"}
-{"level":30,"time":1778568653322,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"🔥 DEEP REVIEW MODE: app/api/debug/route.ts (context: 50 lines)"}
-{"level":30,"time":1778568653353,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Context token usage for app/api/debug/route.ts: 1173 tokens (budget: 1200)"}
+{"level":30,"time":1778569569908,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Context token usage for lib/utils/heavy-logic.ts: 853 tokens (budget: 800)"}
+PROMPT_VALIDATION {
+  hasLiteralFileContentPlaceholder: false,
+  hasLiteralStaticAnalysisPlaceholder: false,
+  finalLength: 8583,
+  estimatedTokens: 2861
+}
 PROMPT_SIZE_CAP {
-  originalLength: 18305,
-  originalTokens: 6101,
+  originalLength: 56610,
+  originalTokens: 18870,
   action: 'truncating_to_6k_tokens'
 }
 PROMPT_VALIDATION {
   hasLiteralFileContentPlaceholder: false,
   hasLiteralStaticAnalysisPlaceholder: false,
-  finalLength: 941,
-  estimatedTokens: 313
+  finalLength: 48934,
+  estimatedTokens: 16311
 }
-{"level":30,"time":1778568653386,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Context token usage for lib/utils/heavy-logic.ts: 853 tokens (budget: 800)"}
-PROMPT_SIZE_CAP {
-  originalLength: 131363,
-  originalTokens: 43787,
-  action: 'truncating_to_6k_tokens'
-}
-PROMPT_VALIDATION {
-  hasLiteralFileContentPlaceholder: false,
-  hasLiteralStaticAnalysisPlaceholder: false,
-  finalLength: 943,
-  estimatedTokens: 314
-}
-PROMPT_SIZE_CAP {
-  originalLength: 179390,
-  originalTokens: 59796,
-  action: 'truncating_to_6k_tokens'
-}
-PROMPT_VALIDATION {
-  hasLiteralFileContentPlaceholder: false,
-  hasLiteralStaticAnalysisPlaceholder: false,
-  finalLength: 48970,
-  estimatedTokens: 16323
-}
-{"level":30,"time":1778568653733,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"=== PROMPT DEBUG FOR lib/utils/heavy-logic.ts ==="}
-{"level":30,"time":1778568653733,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.fileContent exists: true"}
-{"level":30,"time":1778568653733,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.fileContent length: 2681"}
-{"level":30,"time":1778568653733,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.fileContent preview: ...\n1: export const heavyLogic = () => {\n2:     const data = [];\n3:     for (let i = 0; i < 1000; i+..."}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.staticAnalysis exists: true"}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.staticAnalysis length: 127801"}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.staticAnalysis preview: Static analysis detected:\n- ERROR line 1 [syntax-balance]: Unmatched braces detected\n- ERROR line 3 ..."}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.patches length: 48035"}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Contains literal $file_content: false"}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Contains literal $static_analysis: false"}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Actual prompt preview: Find code issues in this change.\n\nFile: lib/utils/heavy-logic.ts\n\n## Diff:\n\n\n---new_hunk---\n```\n1: export const heavyLogic = () => {\n2:     const data = [];\n3:     for (let i = 0; i < 1000; i++) {\n4:         data.push({\n5:             id: i,\n6:             value: Math.random(),\n7:             text: \"Initial text \" + i\n8:         });\n9:     }\n10: \n11:     const processIteration1 = (items) => {\n12:         return items.map(item => ({\n13:             ...item,\n14:             val1: Math.pow(item.val..."}
-{"level":30,"time":1778568653734,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"=== END PROMPT DEBUG ==="}
-MESSAGE_SIZE_CHARS 48970
-MESSAGE_SIZE_KB 47.822265625
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== PROMPT DEBUG FOR lib/utils/heavy-logic.ts ==="}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent exists: true"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent length: 2681"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent preview: ...\n1: export const heavyLogic = () => {\n2:     const data = [];\n3:     for (let i = 0; i < 1000; i+..."}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis exists: true"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis length: 127801"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis preview: Static analysis detected:\n- ERROR line 1 [syntax-balance]: Unmatched braces detected\n- ERROR line 3 ..."}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.patches length: 48035"}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $file_content: false"}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $static_analysis: false"}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Actual prompt preview: Find code issues in this change.\n\nFile: lib/utils/heavy-logic.ts\n\n## Diff:\n\n\n---new_hunk---\n```\n1: export const heavyLogic = () => {\n2:     const data = [];\n3:     for (let i = 0; i < 1000; i++) {\n4:         data.push({\n5:             id: i,\n6:             value: Math.random(),\n7:             text: \"Initial text \" + i\n8:         });\n9:     }\n10: \n11:     const processIteration1 = (items) => {\n12:         return items.map(item => ({\n13:             ...item,\n14:             val1: Math.pow(item.val..."}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== END PROMPT DEBUG ==="}
+MESSAGE_SIZE_CHARS 48934
+MESSAGE_SIZE_KB 47.787109375
 HAS_PARENT_MESSAGE_ID false
 HAS_CONVERSATION_ID false
 MESSAGE_PREVIEW Find code issues in this change.
@@ -173,7 +159,7 @@ File: lib/utils/heavy-logic.ts
 14:             val1: Math.pow(item.val
 Initialized AI client with model: openai/gpt-oss-120b:free
 REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (13690 tokens) {
+sendMessage (13668 tokens) {
   max_tokens: 1800,
   model: 'openai/gpt-oss-120b:free',
   temperature: 0,
@@ -520,37 +506,32 @@ sendMessage (13690 tokens) {
         '320:             val35: Math.pow(item.value, 1),\n' +
         '321:             status: "inactive",\n' +
         '322:             computed: item.value * 35\n' +
-        '32'... 38970 more characters,
+        '32'... 38934 more characters,
       name: undefined
     }
   ],
   stream: false
 }
-PROMPT_SIZE_CAP {
-  originalLength: 24832,
-  originalTokens: 8277,
-  action: 'truncating_to_6k_tokens'
-}
 PROMPT_VALIDATION {
   hasLiteralFileContentPlaceholder: false,
   hasLiteralStaticAnalysisPlaceholder: false,
-  finalLength: 7468,
-  estimatedTokens: 2489
+  finalLength: 16566,
+  estimatedTokens: 5522
 }
-{"level":30,"time":1778568653848,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"=== PROMPT DEBUG FOR app/api/debug/route.ts ==="}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.fileContent exists: true"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.fileContent length: 4140"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.fileContent preview: ...\n1: import { NextRequest, NextResponse } from 'next/server';\n2: \n3: export async function GET(req..."}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.staticAnalysis exists: true"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.staticAnalysis length: 13286"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.staticAnalysis preview: Static analysis detected:\n- ERROR line 3 [syntax-balance]: Unmatched braces detected\n- ERROR line 4 ..."}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"batchIns.patches length: 6535"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Contains literal $file_content: false"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Contains literal $static_analysis: false"}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Actual prompt preview: Find code issues in this change.\n\nFile: app/api/debug/route.ts\n\n## Diff:\n\n\n---new_hunk---\n```\n1: import { NextRequest, NextResponse } from 'next/server';\n2: \n3: export async function GET(req: NextRequest) {\n4:     try {\n5:         const url = new URL(req.url);\n6:         const userId = url.searchParams.get('userId');\n7:         const action = url.searchParams.get('action');\n8: \n9:         let data: any = {};\n10: \n11:         if (action === 'fetchData') {\n12:             const res = await fetch(`..."}
-{"level":30,"time":1778568653849,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"=== END PROMPT DEBUG ==="}
-MESSAGE_SIZE_CHARS 7468
-MESSAGE_SIZE_KB 7.29296875
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== PROMPT DEBUG FOR app/api/debug/route.ts ==="}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent exists: true"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent length: 4140"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent preview: ...\n1: import { NextRequest, NextResponse } from 'next/server';\n2: \n3: export async function GET(req..."}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis exists: true"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis length: 13286"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis preview: Static analysis detected:\n- ERROR line 3 [syntax-balance]: Unmatched braces detected\n- ERROR line 4 ..."}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.patches length: 6535"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $file_content: false"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $static_analysis: false"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Actual prompt preview: Find code issues in this change.\n\nFile: app/api/debug/route.ts\n\n## Diff:\n\n\n---new_hunk---\n```\n1: import { NextRequest, NextResponse } from 'next/server';\n2: \n3: export async function GET(req: NextRequest) {\n4:     try {\n5:         const url = new URL(req.url);\n6:         const userId = url.searchParams.get('userId');\n7:         const action = url.searchParams.get('action');\n8: \n9:         let data: any = {};\n10: \n11:         if (action === 'fetchData') {\n12:             const res = await fetch(`..."}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== END PROMPT DEBUG ==="}
+MESSAGE_SIZE_CHARS 16566
+MESSAGE_SIZE_KB 16.177734375
 HAS_PARENT_MESSAGE_ID false
 HAS_CONVERSATION_ID false
 MESSAGE_PREVIEW Find code issues in this change.
@@ -576,7 +557,7 @@ File: app/api/debug/route.ts
 12:             const res = await fetch(`
 Initialized AI client with model: openai/gpt-oss-120b:free
 REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
-sendMessage (2128 tokens) {
+sendMessage (4509 tokens) {
   max_tokens: 1800,
   model: 'openai/gpt-oss-120b:free',
   temperature: 0,
@@ -825,64 +806,137 @@ sendMessage (2128 tokens) {
         '\n' +
         '\n' +
         '## Context:\n' +
-        '[File content truncated to meet token limit - review patch only]\n' +
+        '...\n' +
+        "1: import { NextRequest, NextResponse } from 'next/server';\n" +
+        '2: \n' +
+        '3: export async function GET(req: NextRequest) {\n' +
+        '4:     try {\n' +
+        '5:         const url = new URL(req.url);\n' +
+        "6:         const userId = url.searchParams.get('userId');\n" +
+        "7:         const action = url.searchParams.get('action');\n" +
+        '8: \n' +
+        '9:         let data: any = {};\n' +
+        '10: \n' +
+        "11:         if (action === 'fetchData') {\n" +
+        '12:             const res = await fetch(`https://jsonplaceholder.typicode.com/posts?userId=${userId}`);\n' +
+        '13:             data = await res.json();\n' +
+        "14:         } else if (action === 'deleteUser') {\n" +
+        "15:             data = { status: 'deleted', userId: userId };\n" +
+        '16:         } else {\n' +
+        "17:             data = { error: 'invalid action' };\n" +
+        '18:         }\n' +
+        '19: \n' +
+        '20:         return NextResponse.json(data);\n' +
+        '21:     } catch (e) {\n' +
+        "22:         return NextResponse.json({ error: 'something went wrong' }, { status: 500 });\n" +
+        '23:     }\n' +
+        '24: }\n' +
+        '25: \n' +
+        '26: export async function POST(req: NextRequest) {\n' +
+        '27:     const body = await req.json();\n' +
+        '28:     const { name, email, password } = body;\n' +
+        '29: \n' +
+        '30:     if (!name || !email || !password) {\n' +
+        "31:         return NextResponse.json({ error: 'missing fields' }, { status: 400 });\n" +
+        '32:     }\n' +
+        '33: \n' +
+        '34:     const newUser = {\n' +
+        '35:         id: Math.random().toString(36).substring(7),\n' +
+        '36:         name,\n' +
+        '37:         email,\n' +
+        '38:         password,\n' +
+        '39:         createdAt: new Date().toISOString()\n' +
+        '40:     };\n' +
+        '41: \n' +
+        '42:     return NextResponse.json(newUser, { status: 201 });\n' +
+        '43: }\n' +
+        '44: \n' +
+        '45: export async function PUT(req: NextRequest) {\n' +
+        '46:     const body = await req.json();\n' +
+        '47:     const { id, ...updates } = body;\n' +
+        '48: \n' +
+        "49:     let user: any = { id, name: 'Old Name', email: 'old@example.com' };\n" +
+        '50: \n' +
+        '51:     user = { ...user, ...updates };\n' +
+        '52: \n' +
+        '53:     return NextResponse.json(user);\n' +
+        '54: }\n' +
+        '55: \n' +
         '\n' +
-        '## Task:\n' +
-        'Find bugs, security issues, and logic errors.\n' +
+        '... [74 lines compressed to save tokens] ...\n' +
         '\n' +
-        '## Response Format:\n' +
-        'JSON with issues array or "LGTM".\n' +
-        '\n' +
-        '```json\n' +
-        '{\n' +
-        '  "issues": [\n' +
-        '    {\n' +
-        '      "startLine": 10,\n' +
-        '      "endLine": 12,\n' +
-        '      "severity": "critical|major|minor|info",\n' +
-        '      "type": "security|bug|performance|syntax|async|memory",\n' +
-        '      "title": "Brief title",\n' +
-        `      "description": "What's wrong",\n` +
-        '      "impact": "Why it matters",\n' +
-        '      "confidence": 0.8\n' +
-        '    }\n' +
-        '  ],\n' +
-        '  "confidence": 0.8\n' +
-        '}\n' +
-        '```\n' +
-        '\n' +
-        '## Priority Issues (ALWAYS report):\n' +
-        '- Syntax errors\n' +
-        '- Runtime failures\n' +
-        '- Missing imports/variables\n' +
-        '- Null/undefined errors\n' +
-        '- Security vulnerabilities\n' +
-        '- Async/await issues\n' +
-        '- Type mismatches\n' +
-        '\n' +
-        '## Important Issues:\n' +
-        '- Logic errors\n' +
-        '- Performance problems\n' +
-        '- Bad error handling\n' +
-        '- Race conditions\n' +
-        '\n' +
-        'If no issues found: respond "LGTM"',
+        '130:     return found;\n' +
+        '131: }\n' +
+        '132: \n' +
+        '133: function processData(data: any) {\n' +
+        "134:     if (typeof data === 'string') {\n" +
+        '135:         return data.toUpperCase();\n' +
+        "136:     } else if (typeof data === 'number') {\n" +
+        '137:         return data * 2;\n' +
+        '138:     } else if (Array.isArray(data)) {\n' +
+        '139:         return data.map(i => processData(i));\n' +
+        "140:     } else if (typeof data === 'object') {\n" +
+        '141:         const result: any = {};\n' +
+        '142:         for (const key in data) {\n' +
+        '143:             result[key] = processData(data[key]);\n' +
+        '144:         }\n' +
+        '145:         return result;\n' +
+        '146:     }\n' +
+        '147:     return data;\n' +
+        '148: }\n' +
+        '149: \n' +
+        '150: export async function CONNECT(req: NextRequest) {\n' +
+        '151:     const result = processData(users);\n' +
+        '152:     return NextResponse.json(result);\n' +
+        '153: }\n' +
+        '154: \n' +
+        '155: function deepMerge(target: any, source: any) {\n' +
+        '156:     for (const key in source) {\n' +
+        '157:         if (source[key] instanceof Object) {\n' +
+        '158:             Object.assign(source[key], deepMerge(target[key], source[key]));\n' +
+        '159:         }\n' +
+        '160:     }\n' +
+        '161:     Object.assign(target || {}, source);\n' +
+        '162:     return target;\n' +
+        '163: }\n' +
+        '164: \n' +
+        '165: function buggyMerge() {\n' +
+        '166:     const a = { x: 1, y: { z: 2 } };\n' +
+        '167:     const b = { y: { w: 3 } };\n' +
+        '168:     return deepMerge(a, b);\n' +
+        '169: }\n' +
+        '170: \n' +
+        '171: const heavyData = new Array(1000).fill(0).map((_, i) => ({\n' +
+        '172:     id: i,\n' +
+        '173:     value: Math.random(),\n' +
+        '174:     nested: {\n' +
+        '175:         a: 1,\n' +
+        '176:         b: 2,\n' +
+        '177:         c: 3,\n' +
+        '178:         d: 4,\n' +
+        '179:         e: 5\n' +
+        '180:     }\n' +
+        '181: }));\n' +
+        '182: \n' +
+        '183: function inefficientSearch(val: number) {\n' +
+        '184:     let found = null;\n' +
+        '18'... 6566 more characters,
       name: undefined
     }
   ],
   stream: false
 }
-{"level":30,"time":1778568658451,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"server","name":"http","req":{"id":"hPqicu, hPqicu","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.62","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02cdc9-682d26450ad4cb0a48052d3a","content-length":"23323","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"e8a47610-4dce-11f1-979a-88b9574fee1f","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=120ab42700739e52b7b73f58ca62b30cb1ef285a","x-hub-signature-256":"sha256=275a5b22791f1bed2882f69154b401d3dd7471d9b5176b6e99759ad40307d173","x-request-id":"hPqicu, hPqicu","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuNjIiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTY4NzA5fQ.Uj2DL-2iIeLff7G5NqOWtqnoXWHpmLMLI6VzYB6jZik","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/m44b8"},"remoteAddress":"::ffff:10.16.1.102","remotePort":50784},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9002,"msg":"POST / 202 - 9002ms"}
+{"level":30,"time":1778569574002,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","name":"http","req":{"id":"pnh1b4, pnh1b4","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.36","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02d15c-3b89183578bafcdc2bd08d8c","content-length":"23323","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=aa21784ea2a2725ef7967cacddb51ecc570b9c71","x-hub-signature-256":"sha256=2c8c3a69aa053da6febde1c800adc33cb38ce21e8bec0bb2c00901b853a5878a","x-request-id":"pnh1b4, pnh1b4","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMzYiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTY5NjI0fQ.x1UxWdvd06uSImJ_YxmvWxAfR5XQlUTuBF7sWqS3g7s","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/9hsz8"},"remoteAddress":"::ffff:10.16.1.102","remotePort":36309},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9002,"msg":"POST / 202 - 9002ms"}
 MEMORY_USAGE {
-  rss: '244 MB',
-  heapUsed: '104 MB',
-  heapTotal: '121 MB',
+  rss: '211 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
   external: '53 MB'
 }
 {
-  id: 'gen-1778568653-KwTFu9lN8hKJlLH7YZU6',
+  id: 'gen-1778569570-irQxy8b96xwtPYlSZcLl',
   object: 'chat.completion',
-  created: 1778568653,
+  created: 1778569570,
   model: 'openai/gpt-oss-120b:free',
   provider: 'OpenInference',
   system_fingerprint: null,
@@ -896,13 +950,13 @@ MEMORY_USAGE {
     }
   ],
   usage: {
-    prompt_tokens: 13759,
-    completion_tokens: 929,
-    total_tokens: 14688,
+    prompt_tokens: 13737,
+    completion_tokens: 136,
+    total_tokens: 13873,
     cost: 0,
     is_byok: false,
     prompt_tokens_details: {
-      cached_tokens: 64,
+      cached_tokens: 112,
       cache_write_tokens: 0,
       audio_tokens: 0,
       video_tokens: 0
@@ -912,83 +966,68 @@ MEMORY_USAGE {
       upstream_inference_prompt_cost: 0,
       upstream_inference_completions_cost: 0
     },
-    completion_tokens_details: { reasoning_tokens: 165, image_tokens: 0, audio_tokens: 0 }
+    completion_tokens_details: { reasoning_tokens: 149, image_tokens: 0, audio_tokens: 0 }
   }
 }
-AI response time: 47208 ms
+AI response time: 32788 ms
 TOKEN_USAGE {
   action: 'LLM_CHAT',
   model: 'openai/gpt-oss-120b:free',
-  inputTokens: 13651,
-  outputTokens: 770,
-  totalTokens: 14421,
-  responseLength: 3278,
-  timestamp: '2026-05-12T06:51:40.976Z'
+  inputTokens: 13629,
+  outputTokens: 2,
+  totalTokens: 13631,
+  responseLength: 4,
+  timestamp: '2026-05-12T07:06:43.074Z'
 }
 TOKEN_USAGE {
   action: 'PR_REVIEW',
   model: 'openai/gpt-oss-120b:free',
   batchFiles: 0,
   batchChars: 48035,
-  timestamp: '2026-05-12T06:51:40.976Z'
+  timestamp: '2026-05-12T07:06:43.074Z'
 }
-{"level":30,"time":1778568700977,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"RAW AI RESPONSE:\n{\n  \"issues\": [\n    {\n      \"startLine\": 1013,\n      \"endLine\": 1022,\n      \"severity\": \"major\",\n      \"type\": \"performance\",\n      \"title\": \"Quadratic time search algorithm\",\n      \"description\": \"The `findInefficient` function uses two nested loops over `currentData`, resulting in O(n²) time complexity for each call. With 1,000 items this is acceptable, but the function is named \\\"findInefficient\\\" and is likely to be used on larger datasets, causing severe performance degradation.\",\n      \"impact\": \"High CPU usage and possible UI freezes or time‑outs in production when the function is called with larger data sets.\",\n      \"confidence\": 0.9\n    },\n    {\n      \"startLine\": 1,\n      \"endLine\": 1012,\n      \"severity\": \"major\",\n      \"type\": \"performance\",\n      \"title\": \"Excessive repetitive processing functions\",\n      \"description\": \"The file defines 100 almost identical `processIterationX` functions and then calls them sequentially. This creates unnecessary code bloat, increases bundle size, and adds overhead for each iteration (100 map passes over the same array). The same result could be achieved with a single, parameterised function or a loop.\",\n      \"impact\": \"Larger JavaScript bundle, higher memory consumption, and slower execution due to repeated traversals of the array.\",\n      \"confidence\": 0.85\n    },\n    {\n      \"startLine\": 2,\n      \"endLine\": 9,\n      \"severity\": \"minor\",\n      \"type\": \"performance\",\n      \"title\": \"Unnecessary array allocation\",\n      \"description\": \"The `data` array is populated with 1,000 objects only to be transformed 100 times. This creates many intermediate arrays that are immediately discarded, increasing garbage‑collector pressure.\",\n      \"impact\": \"Higher memory churn and potential GC pauses.\",\n      \"confidence\": 0.8\n    },\n    {\n      \"startLine\": 1014,\n      \"endLine\": 1020,\n      \"severity\": \"minor\",\n      \"type\": \"logic\",\n      \"title\": \"`findInefficient` returns only the last matching pair\",\n      \"description\": \"Insid..."}
-PARSER: Attempting to parse response, length: 3278
-PARSER: Response preview: {
-  "issues": [
-    {
-      "startLine": 1013,
-      "endLine": 1022,
-      "severity": "major",
-      "type": "performance",
-      "title": "Quadratic time search algorithm",
-      "description": "Th
-PARSER: Extracted using brace boundaries
-PARSER: Cleaned JSON string length: 3280
-PARSER: Attempting direct JSON parse...
-PARSER: ❌ Direct parse failed: SyntaxError: Expected ',' or '}' after property value in JSON at position 387
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:165:29)
-    at parseReview (/app/lib/src/review.js:1904:68)
-    at doReview (/app/lib/src/review.js:1359:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1619:21
-PARSER: Attempting JSON repair...
-PARSER: ❌ Repair failed: SyntaxError: Expected ',' or '}' after property value in JSON at position 92
-    at JSON.parse (<anonymous>)
-    at parseStructuredResponse (/app/lib/src/schemas.js:183:29)
-    at parseReview (/app/lib/src/review.js:1904:68)
-    at doReview (/app/lib/src/review.js:1359:37)
-    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)
-    at async /app/lib/src/review.js:1619:21
-PARSER: Attempting partial extraction...
-PARSER: Found 6 potential issue objects with improved regex
-PARSER: ⚠️ Skipping malformed issue: SyntaxError: Expected ',' or '}' after property value in JSON at position 92
-PARSER: ⚠️ Skipping malformed issue: SyntaxError: Expected ',' or '}' after property value in JSON at position 69
-PARSER: ⚠️ Skipping malformed issue: SyntaxError: Expected ',' or '}' after property value in JSON at position 66
-PARSER: ⚠️ Skipping malformed issue: SyntaxError: Expected ',' or '}' after property value in JSON at position 72
-PARSER: ⚠️ Skipping malformed issue: SyntaxError: Expected ',' or '}' after property value in JSON at position 72
-PARSER: ⚠️ Skipping malformed issue: SyntaxError: Expected ',' or '}' after property value in JSON at position 72
-PARSER: Partial extraction complete: 0/6 issues recovered
-PARSER: ❌ All parsing methods failed
-{"level":30,"time":1778568700979,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"Parser: Structured parsing failed or returned no data"}
+{"level":30,"time":1778569603075,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"RAW AI RESPONSE:\nLGTM"}
+{"level":30,"time":1778569603075,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Parser: No issues found (LGTM or empty)"}
+{"level":30,"time":1778569603075,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"📊 Parser metric: lgtm = 0.3 (total: 1)"}
 MEMORY_USAGE {
-  rss: '245 MB',
-  heapUsed: '106 MB',
-  heapTotal: '121 MB',
+  rss: '211 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
   external: '53 MB'
 }
-AI response time: 63748 ms
+MEMORY_USAGE {
+  rss: '179 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
+  external: '53 MB'
+}
+MEMORY_USAGE {
+  rss: '161 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
+  external: '53 MB'
+}
+Attempt 1 failed. 3 retries left.
+Attempt 2 failed. 2 retries left.
+Attempt 3 failed. 1 retries left.
+Attempt 4 failed. 0 retries left.
+AI response time: 127043 ms
 TOKEN_USAGE {
   action: 'PR_REVIEW',
   model: 'openai/gpt-oss-120b:free',
   batchFiles: 0,
   batchChars: 6535,
-  timestamp: '2026-05-12T06:51:57.597Z'
+  timestamp: '2026-05-12T07:08:17.460Z'
 }
-{"level":30,"time":1778568717597,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"review: nothing obtained from AI for batch 1"}
+{"level":30,"time":1778569697460,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"review: nothing obtained from AI for batch 1"}
 Submitting empty review for PR #1
-{"level":30,"time":1778568718663,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","name":"event","id":"e8a47610-4dce-11f1-979a-88b9574fee1f","msg":"PRIX Audit completed for PR #1"}
-[ANALYTICS] {"timestamp":"2026-05-12T06:51:58.664Z","event":"PR_REVIEW_COMPLETED","prNumber":1,"repo":"ShaikhWarsi/AscendPrep"}
-{"level":30,"time":1778568721074,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","msg":"Successfully logged audit completion for ShaikhWarsi/AscendPrep PR #1"}
-{"level":30,"time":1778568721088,"pid":26,"hostname":"r-rachit-tw-prininit-dmk5it4z-d86f7-m44b8","name":"probot","name":"probot","msg":"Successfully processed audit for PR #1"}
+{"level":30,"time":1778569698721,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"PRIX Audit completed for PR #1"}
+[ANALYTICS] {"timestamp":"2026-05-12T07:08:18.721Z","event":"PR_REVIEW_COMPLETED","prNumber":1,"repo":"ShaikhWarsi/AscendPrep"}
+{"level":30,"time":1778569700718,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Successfully logged audit completion for ShaikhWarsi/AscendPrep PR #1"}
+{"level":30,"time":1778569700834,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Successfully processed audit for PR #1"}
+MEMORY_USAGE {
+  rss: '163 MB',
+  heapUsed: '102 MB',
+  heapTotal: '106 MB',
+  external: '53 MB'
+}

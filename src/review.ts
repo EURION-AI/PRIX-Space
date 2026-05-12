@@ -1444,6 +1444,30 @@ ${hunks.oldHunk}
             string,
             Array<[number, number, string]>
           ]
+        } else if (file.status === 'added' && fileContent.length > 0) {
+          // NEW FILE FALLBACK: Create a synthetic hunk from the full file content
+          const totalLines = fileContent.split('\n').length
+          const syntheticHunk = `
+---new_hunk---
+\`\`\`
+${fileContent}
+\`\`\`
+
+---old_hunk---
+\`\`\`
+(empty - new file)
+\`\`\`
+`
+          patches.push([1, totalLines, syntheticHunk])
+          console.log(
+            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines)`
+          )
+          return [file.filename, fileContent, fileDiff, patches] as [
+            string,
+            string,
+            string,
+            Array<[number, number, string]>
+          ]
         } else {
           console.log(
             `FILE_SKIPPED: ${file.filename} — no parseable diff hunks (status: ${file.status}, changes: ${file.changes})`
