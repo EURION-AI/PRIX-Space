@@ -507,7 +507,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // Use API_BASE_URL from env
       'en-US', // Hardcoded LANGUAGE
       process.env.CREATE_REMEDY_PR === 'true', // Use CREATE_REMEDY_PR from env
-      process.env.ENABLE_AUTO_PR === 'true' // Use ENABLE_AUTO_PR from env
+      process.env.ENABLE_AUTO_PR === 'true', // Use ENABLE_AUTO_PR from env
+      process.env.STRICT_MODE === 'true' // Use STRICT_MODE from env
     )
   }
 

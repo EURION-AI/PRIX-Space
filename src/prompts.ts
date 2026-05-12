@@ -49,16 +49,15 @@ Find bugs, security issues, and logic errors.
 
 ## Response Format:
 
-CRITICAL: You MUST respond with EXACTLY one valid JSON block ONLY. NO markdown tables, NO explanations, NO extra text.
+CRITICAL: Output ONE valid JSON object per line. NO markdown fences, NO arrays, NO extra text.
+Each line is a standalone issue object. One bad line won't break the rest.
 
-Output EACH issue on its own line as valid JSON.
-This enables partial recovery if one issue is malformed.
-
-\`\`\`json
-{"issue": {"startLine": 10, "endLine": 12, "severity": "major", "type": "performance", "title": "Brief title", "description": "What's wrong", "impact": "Why it matters", "confidence": 0.8}}
+\`\`\`
+{"startLine":10,"endLine":12,"severity":"major","type":"performance","title":"Brief title","description":"What's wrong","impact":"Why it matters","confidence":0.8}
+{"startLine":42,"endLine":45,"severity":"critical","type":"security","title":"RCE vulnerability","description":"User input passed to eval()","impact":"Remote code execution","confidence":0.95}
 \`\`\`
 
-VIOLATION: Any response that is NOT valid JSON will cause the review to fail.
+VIOLATION: Any response with markdown tables, bullet lists, or non-JSON content will cause review failure. JSON objects only, one per line.
 
 ## Priority Issues (ALWAYS report):
 - Syntax errors

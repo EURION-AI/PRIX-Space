@@ -1028,6 +1028,7 @@ export const codeReview = async (
   prompts: Prompts
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   const commenter: Commenter = new Commenter()
+  commenter.strictMode = options.strictMode
   const project = new Project()
 
   // CRITICAL: Reset filter metrics at start of new PR review

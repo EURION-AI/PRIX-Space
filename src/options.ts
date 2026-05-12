@@ -47,6 +47,8 @@ export class Options {
 
   enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
 
+  strictMode: boolean // When true, posts style/naming issues. When false, skips them to avoid "eslint bot syndrome"
+
   static readonly HEAVY_MODELS = [
     'openai/gpt-oss-120b',
 
@@ -122,7 +124,9 @@ export class Options {
 
     createRemedyPR = false,
 
-    enableAutoPR = false
+    enableAutoPR = false,
+
+    strictMode = false
   ) {
     this.debug = debug
 
@@ -161,6 +165,8 @@ export class Options {
     this.createRemedyPR = createRemedyPR
 
     this.enableAutoPR = enableAutoPR
+
+    this.strictMode = strictMode
 
     this.lightTokenLimits = new TokenLimits(this.lightModel)
 
@@ -211,6 +217,8 @@ export class Options {
     info(`create_remedy_pr: ${this.createRemedyPR}`)
 
     info(`enable_auto_pr: ${this.enableAutoPR}`)
+
+    info(`strict_mode: ${this.strictMode}`)
   }
 
   checkPath(path: string): boolean {
