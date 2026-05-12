@@ -1684,21 +1684,22 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     issue: i.issue,
                     location: i.location
                   })),
-                  {
-                    apiCheckout: new ApiCheckout(context, {
-                      owner: prData.head.repo.owner.login,
-                      repo: prData.head.repo.name,
-                      ref: prData.head.sha,
-                      branch: prData.head.ref
-                    }),
-                    enabledCategories: [
-                      'performance',
-                      'security',
-                      'reliability',
-                      'syntax'
-                    ],
-                    maxSeverity: 'major'
-                  },
+                {
+                  apiCheckout: new ApiCheckout(context, {
+                        owner: prData.base.repo.owner.login,
+                        repo: prData.base.repo.name,
+                        ref: prData.base.sha,
+                        branch: prData.base.ref
+                      }),
+                     enabledCategories: [
+                       'performance',
+                       'security',
+                       'reliability',
+                       'syntax'
+                     ],
+                     maxSeverity: 'major',
+                     dryRun: true
+                   },
                   heavyBot
                 )
               } catch (e) {

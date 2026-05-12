@@ -1813,12 +1813,17 @@ ${hunks.oldHunk}
                   startLine: review.startLine,
                   endLine: review.endLine
                 },
-                {
-                  apiCheckout: new ApiCheckout(context),
-                  enabledCategories: autofixableCategories,
-                  maxSeverity: 'major',
-                  dryRun: true
-                },
+                 {
+                   apiCheckout: new ApiCheckout(context, {
+                     owner: prData.base.repo.owner.login,
+                     repo: prData.base.repo.name,
+                     ref: prData.base.sha,
+                     branch: prData.base.ref
+                   }),
+                   enabledCategories: autofixableCategories,
+                   maxSeverity: 'major',
+                   dryRun: true
+                 },
                 heavyBot,
                 context // Use the context object directly
               )
