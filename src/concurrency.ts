@@ -11,7 +11,12 @@ let githubLimitInstance: ReturnType<typeof pLimit> | null = null
 /**
  * Get or initialize the global AI concurrency limiter
  */
-export function getAiLimit(limit: number = 1): ReturnType<typeof pLimit> {
+const DEFAULT_AI_LIMIT = 6
+let aiLimitHits = 0
+
+export function getAiLimit(
+  limit: number = DEFAULT_AI_LIMIT
+): ReturnType<typeof pLimit> {
   if (!aiLimitInstance) {
     aiLimitInstance = pLimit(limit)
     console.log(
@@ -19,6 +24,15 @@ export function getAiLimit(limit: number = 1): ReturnType<typeof pLimit> {
     )
   }
   return aiLimitInstance
+}
+
+export function getAiLimitHits(): number {
+  return aiLimitHits
+}
+
+export function incrementAiLimitHit(): void {
+  aiLimitHits++
+  console.log(`[CONCURRENCY] AI concurrency limit hit (total: ${aiLimitHits})`)
 }
 
 /**

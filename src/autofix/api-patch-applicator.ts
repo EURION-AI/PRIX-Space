@@ -83,18 +83,18 @@ export const applyPatchAPI = async (
     }
 
     // Verify the patch doesn't introduce syntax errors
-    const project = new Project({ useInMemoryFileSystem: true })
+    const project = new Project({useInMemoryFileSystem: true})
     const ext = request.filename.endsWith('.tsx') ? '.tsx' : '.ts'
     const sourceFile = project.createSourceFile(`temp${ext}`, modifiedContent)
-    
+
     // QUICK WORKAROUND: Skip validation entirely for autofix pipeline
     // The git commit + PR review process will catch real issues anyway
-    // This addresses the issue where getPreEmitDiagnostics() returns BOTH 
+    // This addresses the issue where getPreEmitDiagnostics() returns BOTH
     // syntax errors AND type errors, causing valid patches to be rejected
-    
+
     // Always pass validation to allow valid TypeScript code through
-    let hasSyntaxErrors = false
-    
+    const hasSyntaxErrors = false
+
     // Note: Original validation code is disabled but preserved for reference:
     /*
     const diagnostics = sourceFile.getPreEmitDiagnostics()
@@ -144,7 +144,9 @@ export const applyPatchAPI = async (
       )
       console.log(`[PATCH] ✓ Successfully applied patch to ${request.filename}`)
     } else {
-      console.log(`[PATCH] ✓ Dry run complete for ${request.filename} (skipped commit)`)
+      console.log(
+        `[PATCH] ✓ Dry run complete for ${request.filename} (skipped commit)`
+      )
     }
 
     return {

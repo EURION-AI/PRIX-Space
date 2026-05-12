@@ -141,10 +141,10 @@ let redisInstance: RedisClient | null = null
 
 export function getRedisClient(): RedisClient {
   if (!redisInstance) {
-    // Redis disabled - not in allowed environment variables
-    const enabled = false
+    const url = process.env.REDIS_URL
+    const enabled = process.env.REDIS_ENABLED === 'true' && !!url
     redisInstance = new RedisClient({
-      url: undefined,
+      url: enabled ? url : undefined,
       enabled
     })
   }

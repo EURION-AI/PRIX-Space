@@ -29,6 +29,7 @@ let warning: (msg: string) => void = console.warn
 
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
+import {getAiLimit} from './concurrency'
 import {
   Commenter,
   COMMENT_REPLY_TAG,
@@ -1055,7 +1056,7 @@ export const codeReview = async (
     info(`Failed to read architectural rules: ${e}`)
   }
 
-  const aiConcurrencyLimit = pLimit(options.concurrencyLimit)
+  const aiConcurrencyLimit = getAiLimit(options.concurrencyLimit)
   const githubConcurrencyLimit = pLimit(options.githubConcurrencyLimit)
 
   let lightweightRecommendations: string[] = [] // Store for later posting after reviews complete
@@ -1806,27 +1807,28 @@ ${hunks.oldHunk}
               const store = als.getStore()
               const workingDir = store?.workingDir || process.cwd()
 
-               const autofixResult = await processIssueForAutofix(
-                 issue,
-                 {
-                   filename,
-                   startLine: review.startLine,
-                   endLine: review.endLine
-                 },
-                  {
-                    apiCheckout: new ApiCheckout(context, {
-                      owner: context.payload.pull_request?.head.repo.owner.login || '',
-                      repo: context.payload.pull_request?.head.repo.name || '',
-                      ref: context.payload.pull_request?.head.sha || '',
-                      branch: context.payload.pull_request?.head.ref || ''
-                    }),
-                    enabledCategories: autofixableCategories,
-                    maxSeverity: 'major',
-                    dryRun: true
-                  },
-                 heavyBot,
-                 context // Use the context object directly
-               )
+              const autofixResult = await processIssueForAutofix(
+                issue,
+                {
+                  filename,
+                  startLine: review.startLine,
+                  endLine: review.endLine
+                },
+                {
+                  apiCheckout: new ApiCheckout(context, {
+                    owner:
+                      context.payload.pull_request?.head.repo.owner.login || '',
+                    repo: context.payload.pull_request?.head.repo.name || '',
+                    ref: context.payload.pull_request?.head.sha || '',
+                    branch: context.payload.pull_request?.head.ref || ''
+                  }),
+                  enabledCategories: autofixableCategories,
+                  maxSeverity: 'major',
+                  dryRun: true
+                },
+                heavyBot,
+                context // Use the context object directly
+              )
 
               if (
                 autofixResult.success &&
@@ -1848,19 +1850,24 @@ ${hunks.oldHunk}
 
                 // Create a suggestion representation for the fix
                 // This extracts just the changed portion as a remedy
-                const changedContent = extractChangedContent(
-                  originalLines,
-                  newLines,
-                  review.startLine,
-                  review.endLine
-                ) || newLines.slice(review.startLine - 1, review.endLine).join('\n')
+                const changedContent =
+                  extractChangedContent(
+                    originalLines,
+                    newLines,
+                    review.startLine,
+                    review.endLine
+                  ) ||
+                  newLines
+                    .slice(review.startLine - 1, review.endLine)
+                    .join('\n')
 
                 if (changedContent || newCode) {
                   info(
                     `[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`
                   )
-                  ;(review as any).remedy = changedContent || 'Full function replacement'
-                  ;(review as any).validationConfidence = 'partial' 
+                  ;(review as any).remedy =
+                    changedContent || 'Full function replacement'
+                  ;(review as any).validationConfidence = 'partial'
                   ;(review as any).autoPREligible = true
 
                   // Collect for verified suggestions
@@ -2762,10 +2769,10 @@ const validateRemedyAST = (
 
 /**
  * Full-file validation with ts-morph - HIGHEST CONFIDENCE
- * 
- * QUICK WORKAROUND: Skip validation entirely for the autofix pipeline 
+ *
+ * QUICK WORKAROUND: Skip validation entirely for the autofix pipeline
  * since the git commit + PR review process will catch real issues anyway.
- * This addresses the issue where getPreEmitDiagnostics() returns BOTH 
+ * This addresses the issue where getPreEmitDiagnostics() returns BOTH
  * syntax errors AND type errors, causing valid patches to be rejected.
  */
 const validateFullFileAST = (
@@ -2789,7 +2796,7 @@ const validateFullFileAST = (
     startLine,
     endLine
   )
-  
+
   return {valid: true, mergedContent, confidence: 'strong'}
 }
 
@@ -4017,10 +4024,12 @@ export const createRemedyPR = async ({
           // Skip suggestions that have no remedy content to avoid deleting lines
           const fixContent = s.suggestion || s.remedy || ''
           if (!fixContent.trim()) {
-            warning(`Skipping suggestion with empty remedy content at line ${s.startLine}`)
+            warning(
+              `Skipping suggestion with empty remedy content at line ${s.startLine}`
+            )
             continue
           }
-          
+
           const startIndex = s.startLine - 1
           const numLinesToRemove = s.endLine - s.startLine + 1
           lines.splice(startIndex, numLinesToRemove, fixContent)
