@@ -1813,17 +1813,17 @@ ${hunks.oldHunk}
                    startLine: review.startLine,
                    endLine: review.endLine
                  },
-                 {
-                   apiCheckout: new ApiCheckout(context, {
-                     owner: context.payload.pull_request?.base.repo.owner.login || '',
-                     repo: context.payload.pull_request?.base.repo.name || '',
-                     ref: context.payload.pull_request?.base.sha || '',
-                     branch: context.payload.pull_request?.base.ref || ''
-                   }),
-                   enabledCategories: autofixableCategories,
-                   maxSeverity: 'major',
-                   dryRun: true
-                 },
+                  {
+                    apiCheckout: new ApiCheckout(context, {
+                      owner: context.payload.pull_request?.head.repo.owner.login || '',
+                      repo: context.payload.pull_request?.head.repo.name || '',
+                      ref: context.payload.pull_request?.head.sha || '',
+                      branch: context.payload.pull_request?.head.ref || ''
+                    }),
+                    enabledCategories: autofixableCategories,
+                    maxSeverity: 'major',
+                    dryRun: true
+                  },
                  heavyBot,
                  context // Use the context object directly
                )

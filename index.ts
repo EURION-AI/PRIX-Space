@@ -1686,10 +1686,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   })),
                 {
                   apiCheckout: new ApiCheckout(context, {
-                        owner: prData.base.repo.owner.login,
-                        repo: prData.base.repo.name,
-                        ref: prData.base.sha,
-                        branch: prData.base.ref
+                        owner: prData.head.repo.owner.login,
+                        repo: prData.head.repo.name,
+                        ref: prData.head.sha,
+                        branch: prData.head.ref
                       }),
                      enabledCategories: [
                        'performance',
