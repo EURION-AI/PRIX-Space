@@ -27,7 +27,7 @@ import {
   type PlanTier
 } from './src/issue-planner'
 import {ApiCheckout} from './src/api-checkout'
-import {Bot} from './src/bot'
+import {Bot, AllModelsFailedError} from './src/bot'
 import {AIOptions} from './src/options'
 import {prixSpawn} from './src/utils'
 import {createRemedyPR} from './src/review'
@@ -285,6 +285,9 @@ function parseReviewCommentBody(
 
 // Process locking to prevent duplicate plan generation
 const activeIssuePlans = new Map<string, Set<string>>()
+const repoLocks = new Set<string>()
+const completedPlans = new Set<string>() // tracks "${repoFullName}:${issueNumber}" for completed plans
+const reviewedPRs = new Map<string, string>() // tracks "${repoFullName}:${prNumber}" -> head.sha for last review
 
 /**
  * Centralized helper to extract PR context from both pull_request and issue_comment events
@@ -535,6 +538,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           })
 
           // --- ELIGIBILITY GATE ---
+          let userPlan = 'free'
           try {
             const githubId = payload.repository.owner.id
             const repoFullName = payload.repository.full_name
@@ -545,6 +549,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               repoFullName,
               isPrivate
             )
+            userPlan = eligibility.plan
 
             if (!eligibility.eligible) {
               app.log.info(
@@ -570,6 +575,24 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           }
           // --- END ELIGIBILITY GATE ---
 
+          // Skip review on reopen if no new commits since last review
+          if (payload.action === 'reopened') {
+            const reviewKey = `${repo.owner}/${repo.repo}:${prNumber}`
+            const lastReviewedSha = reviewedPRs.get(reviewKey)
+            const currentSha = payload.pull_request.head.sha
+
+            if (lastReviewedSha && lastReviewedSha === currentSha) {
+              app.log.info(
+                `Skipping review for reopened PR #${prNumber} — no new commits since last review`
+              )
+              trackEvent('PR_REVIEW_SKIPPED_REOPEN', {
+                prNumber,
+                repo: `${repo.owner}/${repo.repo}`
+              })
+              return
+            }
+          }
+
           try {
             const options = getOptions()
             const prompts = new Prompts()
@@ -590,7 +613,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 try {
                   await checkoutRepo(tempDir)
                   setOctokit(context.octokit)
-                  await runAudit(context, options, prompts)
+                  await runAudit(context, options, prompts, userPlan)
+
+                  // Track reviewed SHA to skip redundant reviews on reopen
+                  const prReviewKey = `${repo.owner}/${repo.repo}:${prNumber}`
+                  reviewedPRs.set(prReviewKey, payload.pull_request.head.sha)
 
                   trackEvent('PR_REVIEW_COMPLETED', {
                     prNumber,
@@ -925,6 +952,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             isPR,
             repoFullName,
             issueNumber,
+            commenter,
             getOptions
           )
           break
@@ -963,6 +991,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     isPR: boolean,
     repoFullName: string,
     issueNumber: number,
+    commenter: string,
     getOptionsFn: () => Options
   ): Promise<void> {
     const repo = context.repo()
@@ -981,6 +1010,36 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         repo: repo.repo,
         issue_number: issueNumber,
         body: '⚠️ Issue planning is currently only available on GitHub Issues, not Pull Requests.'
+      })
+      return
+    }
+
+    // Only repo owner can trigger plan generation
+    const repoOwner = payload.repository.owner.login
+    if (commenter !== repoOwner) {
+      await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: `> [!WARNING]
+> Only the repository owner can generate implementation plans.
+>
+> [Get your own Prix AI →](https://prix.xyz)`
+      })
+      return
+    }
+
+    // Check if plan was already generated for this issue
+    const planKey = `${repoFullName}:${issueNumber}`
+    if (completedPlans.has(planKey)) {
+      await context.octokit.issues.createComment({
+        owner: repo.owner,
+        repo: repo.repo,
+        issue_number: issueNumber,
+        body: `> [!NOTE]
+> A plan has already been generated for this issue. Duplicate planning is not allowed.
+>
+> [Get Prix AI →](https://prix.xyz)`
       })
       return
     }
@@ -1010,6 +1069,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       return
     }
 
+    const lockKey = `${repoFullName}:${issueNumber}`
     repoLocks.add(lockKey)
 
     trackEvent('ISSUE_PLAN_STARTED', {
@@ -1051,7 +1111,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           issueNumber,
           payload,
           placeholderCommentId,
-          getOptionsFn
+          getOptionsFn,
+          eligibility.plan
         )
       } catch (err: any) {
         console.error('[ISSUE COMMAND] Async plan generation failed', {
@@ -1090,9 +1151,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     issueNumber: number,
     payload: any,
     placeholderCommentId: number | null,
-    getOptionsFn: () => Options
+    getOptionsFn: () => Options,
+    plan?: string
   ): Promise<void> {
-    const tier: PlanTier = 'pro'
+    const tier: PlanTier = (plan as PlanTier) || 'pro'
 
     console.log('[ISSUE PLAN] Starting async plan generation', {
       repo: repoFullName,
@@ -1111,14 +1173,18 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
           // Initialize bot for LLM calls
           const options = getOptionsFn()
-          const aiOptions = new AIOptions(
-            options.lightModel,
-            options.lightTokenLimits
-          )
-          const bot = new Bot(options, aiOptions)
+          const isPaidUser = plan !== 'free' && plan !== 'none'
+          const planModel = isPaidUser
+            ? Options.PAID_PLAN_MODEL
+            : options.lightModel
+          const planFallbacks = isPaidUser
+            ? Options.PAID_PLAN_FALLBACKS
+            : undefined
+          const aiOptions = new AIOptions(planModel, null)
+          const bot = new Bot(options, aiOptions, planFallbacks)
 
           // Generate plan
-          const {plan, metrics} = await generatePlan(
+          const {plan: generatedPlan, metrics} = await generatePlan(
             {
               tier,
               owner: repo.owner,
@@ -1132,10 +1198,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           )
 
           // Increment consumption for 'plan' type
-          await incrementConsumption(context.payload.repository.owner.id, 'plan')
+          await incrementConsumption(
+            context.payload.repository.owner.id,
+            'plan'
+          )
 
           // Format plan as comment
-          let planComment = formatPlanAsComment(plan)
+          let planComment = formatPlanAsComment(generatedPlan)
 
           // Comment length protection
           if (planComment.length > 60000) {
@@ -1238,6 +1307,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             }
           }
 
+          // Mark plan as completed to prevent duplicate planning
+          completedPlans.add(`${repoFullName}:${issueNumber}`)
+
           // Log metrics
           console.log('[ISSUE PLAN] Plan generated successfully', {
             issueNumber,
@@ -1265,7 +1337,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             owner: repo.owner,
             repo: repo.repo,
             comment_id: placeholderCommentId,
-            body: `❌ Failed to generate implementation plan: ${err.message}`
+            body: `❌ Failed to generate implementation plan: ${
+              err instanceof AllModelsFailedError
+                ? 'Our AI servers are currently experiencing high demand. Please try again in a few minutes. If the issue persists, contact support.'
+                : err.message
+            }`
           })
         } catch (updateErr: any) {
           console.error(
@@ -1454,7 +1530,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
           try {
             // Increment consumption for 'fix' type
-            await incrementConsumption(context.payload.repository.owner.id, 'fix')
+            await incrementConsumption(
+              context.payload.repository.owner.id,
+              'fix'
+            )
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
@@ -1463,11 +1542,16 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             // This allows !prix fix to run from issue_comment events
             options.createRemedyPR = true
 
-            const aiOptions = new AIOptions(
-              options.lightModel,
-              options.lightTokenLimits
-            )
-            const bot = new Bot(options, aiOptions)
+            const isPaidUser =
+              eligibility.plan !== 'free' && eligibility.plan !== 'none'
+            const fixModel = isPaidUser
+              ? Options.PAID_AUTOFIX_MODEL
+              : options.lightModel
+            const fixFallbacks = isPaidUser
+              ? Options.PAID_AUTOFIX_FALLBACKS
+              : undefined
+            const aiOptions = new AIOptions(fixModel, null)
+            const bot = new Bot(options, aiOptions, fixFallbacks)
 
             // ARCHITECTURE FIX: Parse existing review comments instead of rerunning audit
             // This ensures we use the SAME issues that were actually posted to GitHub
@@ -1852,13 +1936,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             trackEvent('AUTO_FIX_COMPLETED', {
               repo: repoFullName,
-              tier,
-              quota: quotaResult.quota
+              tier: eligibility.plan,
+              quota: eligibility.usageUsed
             })
 
             console.log('[ISSUE COMMAND] Fix generation completed', {
               repo: repoFullName,
-              quota: quotaResult.quota
+              quota: eligibility.usageUsed
             })
           } catch (fixErr: any) {
             // Update loading comment with error
@@ -1866,7 +1950,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               owner: repo.owner,
               repo: repo.repo,
               comment_id: loadingComment.data.id,
-              body: `❌ Failed to generate automated fixes: ${fixErr.message}`
+              body: `❌ Failed to generate automated fixes: ${
+                fixErr instanceof AllModelsFailedError
+                  ? 'Our AI servers are currently experiencing high demand. Please try again in a few minutes. If the issue persists, contact support.'
+                  : fixErr.message
+              }`
             })
 
             throw fixErr
@@ -1925,10 +2013,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
 ### Authorization
 - \`!prix fix\` can only be triggered by: PR author, repo owner, or collaborators with write access
-- \`!prix plan\` is available to all users
+- \`!prix plan\` can only be triggered by the repository owner
 
-### Need Help?
-For more information, visit [Prix AI Documentation](https://github.com/prix-ai/prix-ai)
+---
+
+> [Get Prix AI →](https://prix.xyz)
 `
 
     await context.octokit.issues.createComment({

@@ -49,7 +49,7 @@ import {
 import {isDuplicateIssue, registerIssue, clearDedupCache} from './dedup'
 import {Inputs} from './inputs'
 import {analyzeStatic, formatStaticAnalysisFindings} from './static-analyzer'
-import {type Options, AIOptions} from './options'
+import {Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Prompts} from './prompts'
 import {getTokenCount} from './tokenizer'
@@ -1025,7 +1025,8 @@ export const codeReview = async (
   lightBot: Bot,
   heavyBot: Bot,
   options: Options,
-  prompts: Prompts
+  prompts: Prompts,
+  plan?: string
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   const commenter: Commenter = new Commenter()
   commenter.strictMode = options.strictMode
@@ -1207,6 +1208,21 @@ export const codeReview = async (
     base: context.payload.pull_request.base.sha,
     head: context.payload.pull_request.head.sha
   })
+
+  // Paid tier: select review model based on total lines changed
+  const isPaid = plan && plan !== 'free' && plan !== 'none'
+  if (isPaid && targetBranchDiff.data.files) {
+    const totalLinesChanged = targetBranchDiff.data.files.reduce(
+      (sum: number, f: any) => sum + (f.changes || 0),
+      0
+    )
+    const selectedModel = Options.selectReviewModel(totalLinesChanged)
+    info(
+      `Paid tier review: ${totalLinesChanged} lines changed → using ${selectedModel}`
+    )
+    const paidAIOptions = new AIOptions(selectedModel)
+    heavyBot = new Bot(options, paidAIOptions, Options.PAID_REVIEW_FALLBACKS)
+  }
 
   const incrementalFiles = incrementalDiff.data.files
   const targetBranchFiles = targetBranchDiff.data.files
@@ -4441,7 +4457,8 @@ export {recordPROutcome}
 export const run = async (
   probotContext: any,
   options: Options,
-  prompts: Prompts
+  prompts: Prompts,
+  plan?: string
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
@@ -4479,7 +4496,7 @@ export const run = async (
   probotContext.log.info(`PRIX Audit starting for PR #${prNumber}`)
 
   try {
-    const result = await codeReview(lightBot, heavyBot, options, prompts)
+    const result = await codeReview(lightBot, heavyBot, options, prompts, plan)
     probotContext.log.info(`PRIX Audit completed for PR #${prNumber}`)
     return result
   } catch (err: any) {

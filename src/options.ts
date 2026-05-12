@@ -49,10 +49,48 @@ export class Options {
 
   strictMode: boolean // When true, posts style/naming issues. When false, skips them to avoid "eslint bot syndrome"
 
+  static readonly FREE_TIER_MODELS = [
+    'openai/gpt-oss-120b:free',
+    'mistralai/mistral-nemo',
+    'openai/gpt-oss-20b',
+    'qwen/qwen3-235b-a22b-2507'
+  ]
+
+  static readonly PAID_AUTOFIX_MODEL = 'openai/gpt-oss-120b'
+  static readonly PAID_PLAN_MODEL = 'qwen/qwen3-235b-a22b-2507'
+
+  static readonly PAID_REVIEW_FALLBACKS = [
+    'mistralai/mistral-nemo',
+    'openai/gpt-oss-120b',
+    'qwen/qwen3-235b-a22b-2507'
+  ]
+
+  static readonly PAID_AUTOFIX_FALLBACKS = [
+    'openai/gpt-oss-120b',
+    'qwen/qwen3-235b-a22b-2507',
+    'openai/gpt-oss-20b'
+  ]
+
+  static readonly PAID_PLAN_FALLBACKS = [
+    'qwen/qwen3-235b-a22b-2507',
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b'
+  ]
+
+  static selectReviewModel(totalLinesChanged: number): string {
+    if (totalLinesChanged < 400) return 'mistralai/mistral-nemo'
+    if (totalLinesChanged < 3000) return 'qwen/qwen3-235b-a22b-2507'
+    return 'openai/gpt-oss-120b'
+  }
+
   static readonly HEAVY_MODELS = [
     'openai/gpt-oss-120b',
 
     'openai/gpt-oss-120b:free',
+
+    'mistralai/mistral-nemo',
+
+    'qwen/qwen3-235b-a22b-2507',
 
     'moonshotai/kimi-k2-instruct-0905',
 

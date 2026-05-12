@@ -76,6 +76,13 @@ class TokenThrottler {
   }
 }
 
+export class AllModelsFailedError extends Error {
+  constructor() {
+    super('All AI models failed after exhausting fallback chain')
+    this.name = 'AllModelsFailedError'
+  }
+}
+
 export class Bot {
   private api: AIClient | null = null
   private readonly options: Options
@@ -83,22 +90,31 @@ export class Bot {
   private currentModel: string
   private fallbackModels: string[]
 
-  constructor(options: Options, aiOptions: AIOptions) {
+  constructor(
+    options: Options,
+    aiOptions: AIOptions,
+    fallbackModels?: string[]
+  ) {
     this.options = options
     this.aiOptions = aiOptions
     this.currentModel = aiOptions.model
 
     // Setup fallback chain based on tier
-    if (Options.HEAVY_MODELS.includes(this.currentModel)) {
-      this.fallbackModels = [...Options.HEAVY_MODELS]
+    if (fallbackModels) {
+      this.fallbackModels = fallbackModels.filter(m => m !== this.currentModel)
+    } else if (Options.FREE_TIER_MODELS.includes(this.currentModel)) {
+      this.fallbackModels = Options.FREE_TIER_MODELS.filter(
+        m => m !== this.currentModel
+      )
+    } else if (Options.HEAVY_MODELS.includes(this.currentModel)) {
+      this.fallbackModels = Options.HEAVY_MODELS.filter(
+        m => m !== this.currentModel
+      )
     } else {
-      this.fallbackModels = [...Options.LIGHT_MODELS]
+      this.fallbackModels = Options.LIGHT_MODELS.filter(
+        m => m !== this.currentModel
+      )
     }
-
-    // Remove current model from fallbacks to avoid immediate repeat
-    this.fallbackModels = this.fallbackModels.filter(
-      m => m !== this.currentModel
-    )
 
     this.initClient()
   }
@@ -145,6 +161,9 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
     } catch (e: unknown) {
       if (e instanceof AIError) {
         warning(`AI communication error: ${e.message}`)
+      }
+      if (e instanceof AllModelsFailedError) {
+        throw e
       }
       return res
     }
@@ -248,18 +267,17 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
                   throw e // Re-throw to fail immediately without retry
                 }
 
-                // 429 Rate Limit - can retry with model fallback
-                if (e?.status === 429 && this.fallbackModels.length > 0) {
+                // Any error: try fallback model if available (cycles through chain)
+                if (this.fallbackModels.length > 0) {
                   const nextModel = this.fallbackModels.shift()
                   if (nextModel) {
                     warning(
-                      `Rate limit hit for ${this.currentModel}. Switching to fallback: ${nextModel}`
+                      `Model ${this.currentModel} failed (${e?.status || e?.message}). Switching to fallback: ${nextModel}`
                     )
                     this.currentModel = nextModel
-                    this.initClient() // Re-initialize with new model
-                    // A5 Fix: clear conversation chain — new client has no message history
+                    this.initClient()
                     delete opts.parentMessageId
-                    throw e
+                    throw new AllModelsFailedError()
                   }
                 }
                 throw e

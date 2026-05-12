@@ -6,6 +6,7 @@ export interface EligibilityResult {
   plan: string
   usageUsed?: number
   usageLimit?: number
+  prsUsed?: number
 }
 
 /**
@@ -60,8 +61,8 @@ export async function verifyEligibility(
   // 2. On-the-fly billing cycle reset check
   // Check if we have entered a new billing period
   const lastReset = last_reset_at ? new Date(last_reset_at) : new Date(0)
-  const isNewBillingPeriod = 
-    (now.getFullYear() > lastReset.getFullYear()) || 
+  const isNewBillingPeriod =
+    now.getFullYear() > lastReset.getFullYear() ||
     (now.getMonth() > lastReset.getMonth() && now.getDate() >= billing_day)
 
   if (isNewBillingPeriod) {
@@ -122,7 +123,7 @@ export async function verifyEligibility(
 
 /**
  * Increments a specific consumption metric and the grand total atomically.
- * Types: 
+ * Types:
  * - 'review': Standard PR review
  * - 'fix': Automated PR fix (!prix fix)
  * - 'plan': Implementation plan (!prix plan)
@@ -132,12 +133,12 @@ export async function incrementConsumption(
   type: 'review' | 'fix' | 'plan'
 ): Promise<void> {
   const columnMap = {
-    review: { monthly: 'prs_reviewed_monthly', total: 'prs_reviewed_total' },
-    fix: { monthly: 'auto_prs_monthly', total: 'auto_prs_total' },
-    plan: { monthly: 'issues_planned_monthly', total: 'issues_planned_total' }
+    review: {monthly: 'prs_reviewed_monthly', total: 'prs_reviewed_total'},
+    fix: {monthly: 'auto_prs_monthly', total: 'auto_prs_total'},
+    plan: {monthly: 'issues_planned_monthly', total: 'issues_planned_total'}
   }
 
-  const { monthly, total } = columnMap[type]
+  const {monthly, total} = columnMap[type]
 
   // Atomic update of both specific counters and the grand total
   await db.query(
