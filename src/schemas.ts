@@ -233,13 +233,45 @@ export function parseStructuredResponse(raw: string): {
     console.log('PARSER: Extracted from markdown block')
   }
 
-  // 2. Try to find JSON object boundaries if no markdown
-  if (!jsonMatch) {
+  // 2. Try array boundaries first (model may return NDJSON array: [{...}, {...}])
+  if (!jsonMatch && raw.trimStart().startsWith('[')) {
+    const arrayStart = raw.indexOf('[')
+    const arrayEnd = raw.lastIndexOf(']')
+    if (arrayStart !== -1 && arrayEnd !== -1 && arrayEnd > arrayStart) {
+      jsonStr = raw.substring(arrayStart, arrayEnd + 1)
+      console.log('PARSER: Extracted using array boundaries')
+    }
+  }
+
+  // 3. Try to find JSON object boundaries if no markdown or array
+  if (!jsonMatch && jsonStr === raw) {
     const braceStart = raw.indexOf('{')
     const braceEnd = raw.lastIndexOf('}')
     if (braceStart !== -1 && braceEnd !== -1 && braceEnd > braceStart) {
       jsonStr = raw.substring(braceStart, braceEnd + 1)
       console.log('PARSER: Extracted using brace boundaries')
+      // If brace extraction got multiple objects (no array wrapping), wrap in array
+      if (
+        jsonStr.startsWith('{') &&
+        !jsonStr.trimStart().startsWith('{') === false
+      ) {
+        // Check if there are top-level commas suggesting multiple objects
+        let depth = 0
+        let hasNakedComma = false
+        for (let i = 0; i < jsonStr.length; i++) {
+          const ch = jsonStr[i]
+          if (ch === '{' || ch === '[') depth++
+          else if (ch === '}' || ch === ']') depth--
+          else if (ch === ',' && depth === 0) {
+            hasNakedComma = true
+            break
+          }
+        }
+        if (hasNakedComma) {
+          jsonStr = '[' + jsonStr + ']'
+          console.log('PARSER: Wrapped multi-object brace extraction in array')
+        }
+      }
     }
   }
 
@@ -383,17 +415,24 @@ function extractPartialIssues(raw: string): ReviewResponse {
     for (const match of matches) {
       try {
         // Pre-repair: fix common escape sequence issues
+        // CRITICAL: Do NOT blindly replace \\ with \ — that breaks properly escaped strings
         const repairedMatch = match
           .replace(/[\uFFFD]/g, '')
           .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
-          .replace(/\\"/g, '"') // Fix double-escaped quotes
-          .replace(/\\`/g, '`') // Fix escaped backticks
-          .replace(/\\\\/g, '\\') // Fix double backslashes
-          .replace(/"__main__\\":/g, '"__main__":') // Fix specific malformed escape
 
-        // Try to parse individual issue objects
+        // Try to parse individual issue objects FIRST without aggressive escape mangling
         const fixed = attemptJSONRepair(repairedMatch)
-        const issue = JSON.parse(fixed)
+        let issue: any
+        try {
+          issue = JSON.parse(fixed)
+        } catch {
+          // If that failed, try light escape fixes (only specific patterns, not blanket \\ → \)
+          const retry = fixed
+            .replace(/\\"/g, '"')
+            .replace(/\\`/g, '`')
+            .replace(/"__main__\\":/g, '"__main__":')
+          issue = JSON.parse(retry)
+        }
 
         // Minimal validation - if it has required fields, keep it
         if (issue.startLine && issue.severity && issue.title) {

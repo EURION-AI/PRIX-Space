@@ -48,7 +48,8 @@ $static_analysis
 Find bugs, security issues, and logic errors.
 
 ## Response Format:
-JSON with issues array or "LGTM".
+
+CRITICAL: You MUST respond with EXACTLY one valid JSON block ONLY. NO markdown tables, NO explanations, NO extra text.
 
 Output EACH issue on its own line as valid JSON.
 This enables partial recovery if one issue is malformed.
@@ -56,6 +57,8 @@ This enables partial recovery if one issue is malformed.
 \`\`\`json
 {"issue": {"startLine": 10, "endLine": 12, "severity": "major", "type": "performance", "title": "Brief title", "description": "What's wrong", "impact": "Why it matters", "confidence": 0.8}}
 \`\`\`
+
+VIOLATION: Any response that is NOT valid JSON will cause the review to fail.
 
 ## Priority Issues (ALWAYS report):
 - Syntax errors
