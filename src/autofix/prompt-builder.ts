@@ -67,22 +67,24 @@ export function buildAutofixPrompt(
 TASK: Fix the specific issue in the provided code.
 
 RULES:
-1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
-2. Preserve all existing behavior unless the issue requires changing it
-3. Keep the same function/class structure and exports
-4. Maintain the same types and signatures exactly as they are
-5. Do not add comments explaining the fix unless the original had comments
-6. Match the original code style (indentation, naming, etc)
+1. PRESERVE INDENTATION: Include ALL leading whitespace. The code must be a drop-in replacement with exact same indentation as original.
+2. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
+3. Preserve all existing behavior unless the issue requires changing it
+4. Keep the same function/class structure and exports
+5. Maintain the same types and signatures exactly as they are
+6. Do not add comments explaining the fix unless the original had comments
+7. Match the original code style (indentation, naming, etc)
 
 OUTPUT FORMAT:
 Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.
 
 CRITICAL RULES:
-1. MATCH FORMAT EXACTLY: If the code provided is an anonymous arrow function \`(args) => { ... }\`, return an anonymous arrow function. DO NOT add a name or change it to \`function name() { ... }\`.
-2. NO MARKDOWN: Do not use \`\`\` code fence blocks. Return raw text only.
-3. NO EXPLANATIONS: Do not include any text like "Here is the fix" or "The issue was...".
-4. COMPLETE CODE: Return the entire block, including all closing braces. Do not truncate.
-5. NO IMPORTS: Do not add new \`import\` statements into the function block.
+1. INDENTATION IS MANDATORY: Every returned code line MUST start with the correct indentation (leading spaces). Do NOT strip indentation.
+2. MATCH FORMAT EXACTLY: If the code provided is an anonymous arrow function \`(args) => { ... }\`, return an anonymous arrow function. DO NOT add a name or change it to \`function name() { ... }\`.
+3. NO MARKDOWN: Do not use \`\`\` code fence blocks. Return raw text only.
+4. NO EXPLANATIONS: Do not include any text like "Here is the fix" or "The issue was...".
+5. COMPLETE CODE: Return the entire block, including all closing braces. Do not truncate.
+6. NO IMPORTS: Do not add new \`import\` statements into the function block.
 
 DO NOT:
 - Add markdown code blocks (\`\`\`)
@@ -171,7 +173,7 @@ function buildUserPrompt(
     parts.push(`- Do NOT include imports, surrounding context, or any code outside the target range`)
   }
   if (context.language === 'python') {
-    parts.push(`- PRESERVE EXACT INDENTATION: Match the original indentation level exactly. Do not add or remove leading spaces.`)
+    parts.push(`- PRESERVE EXACT INDENTATION: Match the original indentation level exactly. Do not add or remove leading spaces. Python uses whitespace as syntax - wrong indentation WILL break the code.`)
   }
   parts.push(`- NO explanations, ONLY code`)
   parts.push('')

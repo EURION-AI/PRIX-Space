@@ -8,6 +8,35 @@
 import {ApiCheckout} from '../api-checkout'
 import {Project, DiagnosticCategory} from 'ts-morph'
 
+function getIndentation(line: string): string {
+  const match = line.match(/^(\s*)/)
+  return match ? match[1] : ''
+}
+
+function normalizeIndentation(newCode: string, referenceLine: string): string {
+  const baseIndent = getIndentation(referenceLine)
+  const lines = newCode.split('\n')
+
+  let minIndent = Infinity
+  for (const line of lines) {
+    if (line.trim()) {
+      const indent = getIndentation(line).length
+      minIndent = Math.min(minIndent, indent)
+    }
+  }
+
+  if (minIndent === Infinity) return newCode
+
+  const normalized = lines.map(line => {
+    if (!line.trim()) return ''
+    const currentIndent = getIndentation(line).length
+    const relativeIndent = currentIndent - minIndent
+    return baseIndent + ' '.repeat(relativeIndent) + line.trimStart()
+  })
+
+  return normalized.join('\n')
+}
+
 export interface PatchRequest {
   filename: string
   functionName?: string
@@ -55,12 +84,15 @@ export const applyPatchAPI = async (
       const startIdx = Math.max(0, request.functionStartLine - 1)
       const endIdx = Math.min(originalLines.length, request.functionEndLine)
 
+      const referenceLine = originalLines[startIdx]
+      const normalizedCode = normalizeIndentation(request.newCode, referenceLine)
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
 
       modifiedContent = [
         ...before,
-        ...request.newCode.split('\n'),
+        ...normalizedCode.split('\n'),
         ...after
       ].join('\n')
     } else if (request.lineStart && request.lineEnd) {
@@ -86,12 +118,15 @@ export const applyPatchAPI = async (
         }
       }
 
+      const referenceLine = originalLines[startIdx]
+      const normalizedCode = normalizeIndentation(patchedNewCode, referenceLine)
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
 
       modifiedContent = [
         ...before,
-        ...patchedNewCode.split('\n'),
+        ...normalizedCode.split('\n'),
         ...after
       ].join('\n')
     } else {
