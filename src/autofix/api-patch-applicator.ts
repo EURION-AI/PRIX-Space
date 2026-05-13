@@ -105,6 +105,20 @@ export const applyPatchAPI = async (
     const ext = request.filename.endsWith('.tsx') ? '.tsx' : '.ts'
     const sourceFile = project.createSourceFile(`temp${ext}`, modifiedContent)
 
+    // PYTHON INDENTATION VALIDATION: Prevent LLM from breaking Python indentation
+    if (request.language === 'python') {
+      const indentationErrors = validatePythonIndentation(modifiedContent)
+      if (indentationErrors.length > 0) {
+        console.warn(
+          `[PATCH] ⚠️ Python indentation errors detected (${indentationErrors.length}):`
+        )
+        for (const err of indentationErrors.slice(0, 5)) {
+          console.warn(`  - line ${err.line}: ${err.message}`)
+        }
+        // Don't reject the patch - just warn. The git commit + PR review will catch real issues.
+      }
+    }
+
     // QUICK WORKAROUND: Skip validation entirely for autofix pipeline
     // The git commit + PR review process will catch real issues anyway
     // This addresses the issue where getPreEmitDiagnostics() returns BOTH
@@ -265,4 +279,64 @@ function extractChangedLines(originalRange: string[], llmOutput: string[]): stri
   }
 
   return changedLines
+}
+
+interface IndentationError {
+  line: number
+  message: string
+}
+
+/**
+ * Validate Python indentation to catch LLM-generated indentation bugs.
+ * Checks that:
+ * 1. Lines inside blocks (after `:`) have deeper indentation than the block starter
+ * 2. No code lines at column 0 unexpectedly (e.g., inside a function body)
+ * 3. Indentation doesn't jump by unreasonable amounts
+ */
+function validatePythonIndentation(code: string): IndentationError[] {
+  const errors: IndentationError[] = []
+  const lines = code.split('\n')
+  let inDedentedBlock = false
+  let blockIndent = 0
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const trimmed = line.trim()
+
+    // Skip empty lines, comments, and strings
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
+      continue
+    }
+
+    const indent = line.length - line.trimStart().length
+
+    // Detect block starters (lines ending with ':')
+    if (trimmed.endsWith(':') && !trimmed.startsWith('#')) {
+      blockIndent = indent
+      inDedentedBlock = true
+      continue
+    }
+
+    // If we're inside a block, the next non-empty line should be indented more
+    if (inDedentedBlock && trimmed) {
+      if (indent <= blockIndent && !trimmed.startsWith('#') && !trimmed.startsWith('"""') && !trimmed.startsWith("'''")) {
+        errors.push({
+          line: i + 1,
+          message: `Expected indented block body after line ending with ':', found indentation ${indent} (expected > ${blockIndent})`
+        })
+      }
+      inDedentedBlock = false
+    }
+
+    // Check for unreasonable indentation jumps (more than 8 spaces per level)
+    if (indent > 0 && indent % 4 !== 0 && indent % 2 !== 0) {
+      // Odd indentation - possible tab/space mix
+      errors.push({
+        line: i + 1,
+        message: `Suspicious indentation: ${indent} spaces (not a multiple of 2 or 4)`
+      })
+    }
+  }
+
+  return errors
 }

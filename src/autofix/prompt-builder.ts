@@ -17,6 +17,8 @@ export interface IssueDetails {
     | 'reliability'
     | 'maintainability'
     | 'syntax'
+    | 'logic'
+    | 'api'
   lineStart: number
   lineEnd: number
 }
@@ -34,7 +36,9 @@ export const AUTOFIXABLE_CATEGORIES = [
   'performance', // O(n²)→O(n), memory leaks, etc
   'security', // SQL injection, XSS, unsafe eval
   'reliability', // Null checks, error handling, race conditions
-  'syntax' // Missing semicolons, type errors
+  'syntax', // Missing semicolons, type errors
+  'logic', // Wrong comparisons, off-by-one, inverted logic
+  'api' // Changed defaults, breaking signature changes
 ] as const
 
 export const REVIEW_ONLY_CATEGORIES = [
@@ -165,6 +169,9 @@ function buildUserPrompt(
   } else {
     parts.push(`- Return ONLY the replacement for the target lines, NOT the entire file`)
     parts.push(`- Do NOT include imports, surrounding context, or any code outside the target range`)
+  }
+  if (context.language === 'python') {
+    parts.push(`- PRESERVE EXACT INDENTATION: Match the original indentation level exactly. Do not add or remove leading spaces.`)
   }
   parts.push(`- NO explanations, ONLY code`)
   parts.push('')

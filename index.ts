@@ -1771,11 +1771,17 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   'performance',
                   'security',
                   'reliability',
-                  'syntax'
+                  'syntax',
+                  'logic',
+                  'api'
                 ]
-                if (!autofixableCategories.includes(issue.category)) {
+                const isAutofixable =
+                  autofixableCategories.includes(issue.category) ||
+                  issue.severity === 'critical' ||
+                  issue.severity === 'major'
+                if (!isAutofixable) {
                   console.log(
-                    `[AUTOFIX] Skipping ${issue.category} issue - not autofixable`
+                    `[AUTOFIX] Skipping ${issue.category}/${issue.severity} issue - not autofixable`
                   )
                   suggestionsWithRemedies.push(suggestion)
                   continue
@@ -1814,7 +1820,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                       'performance',
                       'security',
                       'reliability',
-                      'syntax'
+                      'syntax',
+                      'logic',
+                      'api'
                     ],
                     maxSeverity: 'major',
                     dryRun: true
