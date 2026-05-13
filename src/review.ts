@@ -4074,45 +4074,50 @@ export const createRemedyPR = async ({
         continue
       }
 
-      // STRATEGY 1: Full File Replacement (Most stable)
-      // Pick the LAST suggestion with fullPatchedContent as it contains cumulative fixes
+      // Apply fixes cumulatively:
+      // 1. Start with full file patch (if any suggestion provides one)
+      // 2. Overlay remaining individual fixes via line splicing
       const suggestions = suggestionsByFile[filename]
-      const lastFullPatch = [...suggestions]
-        .reverse()
-        .find(s => s.fullPatchedContent)?.fullPatchedContent
 
-      if (lastFullPatch) {
+      // Find the first full file patch (contains all fixes applied by autofix pipeline)
+      const fullPatch = suggestions.find(s => s.fullPatchedContent)
+        ?.fullPatchedContent
+
+      let content: string
+      if (fullPatch) {
         info(
-          `📄 GIT_OPERATION: Applying full file patch for ${filename} (cumulative fixes)`
+          `📄 GIT_OPERATION: Starting from full file patch for ${filename}`
         )
-        fs.writeFileSync(absFilename, lastFullPatch)
+        content = fullPatch
       } else {
-        // STRATEGY 2: Line Splicing (Fallback for suggestions without full context)
-        const content = fs.readFileSync(absFilename, 'utf8')
-        const lines = content.split('\n')
+        content = fs.readFileSync(absFilename, 'utf8')
+      }
 
-        // Sort by startLine descending to avoid line number shifts
-        const fileSuggestions = suggestions.sort(
-          (a, b) => b.startLine - a.startLine
-        )
+      const lines = content.split('\n')
 
-        for (const s of fileSuggestions) {
-          // Skip suggestions that have no remedy content to avoid deleting lines
-          const fixContent = s.suggestion || s.remedy || ''
-          if (!fixContent.trim()) {
-            warning(
-              `Skipping suggestion with empty remedy content at line ${s.startLine}`
-            )
-            continue
-          }
+      // Sort by startLine descending to avoid line number shifts
+      const sortedSuggestions = [...suggestions].sort(
+        (a, b) => b.startLine - a.startLine
+      )
 
-          const startIndex = s.startLine - 1
-          const numLinesToRemove = s.endLine - s.startLine + 1
-          lines.splice(startIndex, numLinesToRemove, fixContent)
+      for (const s of sortedSuggestions) {
+        // Skip suggestions whose fixes are already included in the full patch
+        if (fullPatch && s.fullPatchedContent) continue
+
+        const fixContent = s.suggestion || s.remedy || ''
+        if (!fixContent.trim()) {
+          warning(
+            `Skipping suggestion with empty remedy content at line ${s.startLine}`
+          )
+          continue
         }
 
-        fs.writeFileSync(absFilename, lines.join('\n'))
+        const startIndex = s.startLine - 1
+        const numLinesToRemove = s.endLine - s.startLine + 1
+        lines.splice(startIndex, numLinesToRemove, fixContent)
       }
+
+      fs.writeFileSync(absFilename, lines.join('\n'))
 
       modifiedFiles.push(filename)
       info(`✅ Applied ${suggestions.length} fix(es) to ${filename}`)

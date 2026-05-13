@@ -1716,10 +1716,14 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 }
               | undefined
 
-            if (existingSuggestions.length > 0) {
-              console.log(
-                '[ISSUE COMMAND] Creating remedy PR with parsed suggestions...'
-              )
+             // Hoisted counters for accurate fix reporting across scopes
+             let successfullyFixedCount = 0
+             let skippedCount = 0
+
+             if (existingSuggestions.length > 0) {
+               console.log(
+                 '[ISSUE COMMAND] Creating remedy PR with parsed suggestions...'
+               )
 
               // Ensure workingDir is set before proceeding
               if (!workingDir) {
@@ -1890,6 +1894,15 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 `[AUTOFIX] Enhanced ${enhancedSuggestions.length} suggestions with LLM-generated fixes`
               )
 
+              // Compute actual count of successfully fixed issues (has remedy or full patch)
+              successfullyFixedCount = enhancedSuggestions.filter(
+                s => (s.remedy && s.remedy.length > 0) || s.fullPatchedContent
+              ).length
+              skippedCount = existingSuggestions.length - successfullyFixedCount
+              console.log(
+                `[AUTOFIX] Successfully fixed: ${successfullyFixedCount}, skipped: ${skippedCount}`
+              )
+
               // Use enhanced suggestions (with LLM fixes) for PR creation
               prResult = await createRemedyPR({
                 suggestions: enhancedSuggestions,
@@ -1922,7 +1935,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               finalMessage =
                 '✅ No fixable issues found in existing review comments'
             } else if (prResult?.success && prResult.prUrl) {
-              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${existingSuggestions.length} issues fixed from review comments*`
+              const skippedReport = skippedCount > 0 ? ` (${skippedCount} skipped)` : ''
+              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${successfullyFixedCount} of ${existingSuggestions.length} issues fixed${skippedReport}*`
             } else {
               finalMessage = `❌ **Failed to create remedy PR**\n\n${prResult?.error || 'Unknown error during PR creation'}\n\nPlease check the logs for details.`
             }

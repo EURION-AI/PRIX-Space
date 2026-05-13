@@ -66,7 +66,7 @@ RULES:
 1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
 2. Preserve all existing behavior unless the issue requires changing it
 3. Keep the same function/class structure and exports
-4. Maintain TypeScript types exactly as they are
+4. Maintain the same types and signatures exactly as they are
 5. Do not add comments explaining the fix unless the original had comments
 6. Match the original code style (indentation, naming, etc)
 
@@ -75,7 +75,7 @@ Return ONLY the complete, fixed function/class/code block ready to be copy-paste
 
 CRITICAL RULES:
 1. MATCH FORMAT EXACTLY: If the code provided is an anonymous arrow function \`(args) => { ... }\`, return an anonymous arrow function. DO NOT add a name or change it to \`function name() { ... }\`.
-2. NO MARKDOWN: Do not use \` \`\`\`typescript \` blocks. Return raw text only.
+2. NO MARKDOWN: Do not use \`\`\` code fence blocks. Return raw text only.
 3. NO EXPLANATIONS: Do not include any text like "Here is the fix" or "The issue was...".
 4. COMPLETE CODE: Return the entire block, including all closing braces. Do not truncate.
 5. NO IMPORTS: Do not add new \`import\` statements into the function block.
@@ -158,7 +158,7 @@ function buildUserPrompt(
   parts.push(`- Fix the ${issue.category} issue: ${issue.title}`)
   parts.push(`- Preserve all existing behavior`)
   parts.push(`- Do not remove any functionality`)
-  parts.push(`- Keep the same TypeScript types`)
+   parts.push(`- Keep the same types and function signature`)
   parts.push(`- Return the complete fixed function/class`)
   parts.push(`- NO explanations, ONLY code`)
   parts.push('')
@@ -184,7 +184,7 @@ Quadratic search algorithm
 The function uses an O(n²) nested loop search unnecessarily.
 
 CURRENT FUNCTION CODE (lines 1-9):
-\`\`\`typescript
+\`\`\`
 function inefficientSearch(data, target) {
   for (let i = 0; i < data.length; i++) {
     for (let j = 0; j < data.length; j++) {
@@ -203,7 +203,7 @@ REQUIREMENTS:
 - Optimize to O(n) complexity
 - Preserve all existing behavior
 - Do not remove any functionality
-- Keep the same TypeScript types
+- Keep the same types and function signature
 - Return the complete fixed function
 - NO explanations, ONLY code
 
@@ -220,8 +220,8 @@ Unsafe eval execution
 Code uses eval() on user input which enables arbitrary code execution.
 
 CURRENT FUNCTION CODE (lines 1-4):
-\`\`\`typescript
-function processUserInput(input: string) {
+\`\`\`
+function processUserInput(input) {
   const result = eval(input);
   return result;
 }
@@ -234,7 +234,7 @@ REQUIREMENTS:
 - Use JSON.parse for JSON data, or structured parsing
 - Preserve the function signature and return type
 - Do not remove any functionality
-- Keep the same TypeScript types
+- Keep the same types and function signature
 - Return the complete fixed function
 - NO explanations, ONLY code
 
@@ -251,8 +251,8 @@ Potential null reference
 Object property access without null check can crash on null/undefined.
 
 CURRENT FUNCTION CODE (lines 1-9):
-\`\`\`typescript
-function deepMerge(target: any, source: any) {
+\`\`\`
+function deepMerge(target, source) {
   for (const key in source) {
     if (typeof source[key] === 'object') {
       target[key] = deepMerge(target[key], source[key]);
@@ -272,7 +272,7 @@ REQUIREMENTS:
 - Handle edge cases (null target, null source)
 - Preserve all existing behavior for valid inputs
 - Do not remove any functionality
-- Keep the same TypeScript types
+- Keep the same types and function signature
 - Return the complete fixed function
 - NO explanations, ONLY code
 
