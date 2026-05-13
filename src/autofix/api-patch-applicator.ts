@@ -68,12 +68,30 @@ export const applyPatchAPI = async (
       const startIdx = Math.max(0, request.lineStart - 1)
       const endIdx = Math.min(originalLines.length, request.lineEnd)
 
+      // SAFETY GUARD: Detect when LLM returns full file instead of just the fix
+      const originalRangeLen = endIdx - startIdx
+      const newCodeLines = request.newCode.split('\n')
+      let patchedNewCode = request.newCode
+      if (originalRangeLen > 0 && newCodeLines.length > originalRangeLen * 3) {
+        console.warn(
+          `[PATCH] LLM response (${newCodeLines.length} lines) is ${Math.round(newCodeLines.length / originalRangeLen)}x larger than target range (${originalRangeLen} lines). Attempting to extract only changed lines...`
+        )
+        const originalRange = originalLines.slice(startIdx, endIdx)
+        const extracted = extractChangedLines(originalRange, newCodeLines)
+        if (extracted && extracted.length > 0 && extracted.length <= originalRangeLen * 2) {
+          console.log(`[PATCH] Extracted ${extracted.length} changed lines from LLM response`)
+          patchedNewCode = extracted.join('\n')
+        } else {
+          console.warn(`[PATCH] Could not extract changed lines. Proceeding with full LLM response (risks duplication).`)
+        }
+      }
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
 
       modifiedContent = [
         ...before,
-        ...request.newCode.split('\n'),
+        ...patchedNewCode.split('\n'),
         ...after
       ].join('\n')
     } else {
@@ -200,4 +218,51 @@ export async function rollbackPatchAPI(
       error: `Rollback failed: ${error}`
     }
   }
+}
+
+/**
+ * Extract changed lines from LLM response when it returns full file content instead of just the fix.
+ * Works by finding the first differing line between the original range and the LLM response.
+ */
+function extractChangedLines(originalRange: string[], llmOutput: string[]): string[] | null {
+  // Try to find where the original range starts within the LLM output
+  const originalStr = originalRange.join('\n').trim()
+
+  // If the original range appears exactly in the LLM output, find the changed portion
+  const fullOutput = llmOutput.join('\n')
+
+  // Strategy 1: Find the first meaningful difference
+  // Walk line by line and find where they diverge
+  let diffStart = -1
+  for (let i = 0; i < Math.min(originalRange.length, llmOutput.length); i++) {
+    if (originalRange[i].trim() !== llmOutput[i].trim()) {
+      diffStart = i
+      break
+    }
+  }
+
+  if (diffStart === -1) {
+    // No diff found - LLM returned identical content
+    return null
+  }
+
+  // Find the end of the changed section
+  let diffEnd = diffStart + 1
+  for (let i = diffStart + 1; i < llmOutput.length; i++) {
+    const origIdx = i - diffStart + diffStart
+    if (origIdx < originalRange.length && llmOutput[i].trim() === originalRange[origIdx].trim()) {
+      // Lines match again - the change is complete
+      break
+    }
+    diffEnd = i + 1
+  }
+
+  const changedLines = llmOutput.slice(diffStart, diffEnd)
+
+  // Basic sanity: don't extract absurdly long content
+  if (changedLines.length > originalRange.length * 3) {
+    return null
+  }
+
+  return changedLines
 }

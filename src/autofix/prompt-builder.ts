@@ -85,7 +85,8 @@ DO NOT:
 - Explain what you changed
 - Include issue description in output
 - Return partial snippets that break compilation
-- Rename anonymous functions`
+- Rename anonymous functions
+- Return any imports, surrounding context, or unrelated code — ONLY the specific lines being fixed`
 
   const userPrompt = buildUserPrompt(context, issue)
 
@@ -158,8 +159,13 @@ function buildUserPrompt(
   parts.push(`- Fix the ${issue.category} issue: ${issue.title}`)
   parts.push(`- Preserve all existing behavior`)
   parts.push(`- Do not remove any functionality`)
-   parts.push(`- Keep the same types and function signature`)
-  parts.push(`- Return the complete fixed function/class`)
+  if (context.containingFunction) {
+    parts.push(`- Keep the same types and function signature`)
+    parts.push(`- Return the complete fixed function`)
+  } else {
+    parts.push(`- Return ONLY the replacement for the target lines, NOT the entire file`)
+    parts.push(`- Do NOT include imports, surrounding context, or any code outside the target range`)
+  }
   parts.push(`- NO explanations, ONLY code`)
   parts.push('')
 
