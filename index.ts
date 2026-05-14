@@ -47,6 +47,14 @@ import {
   type ParsedCommand
 } from './src/command-parser'
 
+import {enqueueTask, getQueueLength} from './src/queue'
+import {getRedisClient} from './src/redis-client'
+import {
+  getAiLimit,
+  getAiLimitHits,
+  incrementAiLimitHit
+} from './src/concurrency'
+
 // Import COMMENT_TAG to identify bot comments correctly
 const COMMENT_TAG = '<!-- This is an auto-generated comment by PRIX AI -->'
 
@@ -355,6 +363,24 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     router.get('/probot', (req, res) =>
       res.status(200).send('PRIX AI Auditor is active.')
     )
+    router.get('/health', (req, res) =>
+      res.status(200).json({
+        status: 'ok',
+        uptime: process.uptime(),
+        timestamp: new Date().toISOString()
+      })
+    )
+    router.get('/ready', (req, res) =>
+      res.status(200).json({
+        ready: true,
+        checks: {
+          redis: getRedisClient().isConnected() ? 'ok' : 'unavailable',
+          queueDepth: getQueueLength(),
+          aiConcurrencyHits: getAiLimitHits()
+        },
+        uptime: process.uptime()
+      })
+    )
   }
 
   // 0. GitHub App Configuration Validation
@@ -493,142 +519,137 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       'pull_request.reopened'
     ],
     async context => {
-      const {payload} = context
-      const prNumber = payload.pull_request.number
-      const repo = context.repo()
+      const {queued, error: queueError} = await enqueueTask(async () => {
+        const aiLimit = getAiLimit()
+        return aiLimit(async () => {
+          const {payload} = context
+          const prNumber = payload.pull_request.number
+          const repo = context.repo()
 
-      app.log.info(
-        `Received ${context.name}.${payload.action} for PR #${prNumber}`
-      )
-
-      trackEvent('PR_REVIEW_STARTED', {
-        prNumber,
-        repo: `${repo.owner}/${repo.repo}`,
-        action: payload.action
-      })
-
-      // --- ELIGIBILITY GATE ---
-      try {
-        const githubId = payload.repository.owner.id
-        const repoFullName = payload.repository.full_name
-        const isPrivate = payload.repository.private
-
-        const eligibility = await verifyEligibility(
-          githubId,
-          repoFullName,
-          isPrivate
-        )
-
-        if (!eligibility.eligible) {
           app.log.info(
-            `Skipping audit for ${repoFullName}: ${eligibility.reason}`
+            `Received ${context.name}.${payload.action} for PR #${prNumber}`
           )
-          trackEvent('AUDIT_SKIPPED', {
-            repo: repoFullName,
-            reason: eligibility.reason,
-            plan: eligibility.plan,
-            prsUsed: eligibility.prsUsed
+
+          trackEvent('PR_REVIEW_STARTED', {
+            prNumber,
+            repo: `${repo.owner}/${repo.repo}`,
+            action: payload.action
           })
-          return // Silent skip
-        }
 
-        app.log.info(
-          `Eligibility verified for ${repoFullName} (Plan: ${eligibility.plan})`
-        )
-      } catch (eligibilityErr: any) {
-        app.log.error(
-          `Error during eligibility check: ${eligibilityErr.message}`
-        )
-        // Fallback: If DB is down, we might want to fail-open or fail-closed.
-        // Failing-closed (return) is safer for business logic.
-        return
-      }
-      // --- END ELIGIBILITY GATE ---
+          // --- ELIGIBILITY GATE ---
+          try {
+            const githubId = payload.repository.owner.id
+            const repoFullName = payload.repository.full_name
+            const isPrivate = payload.repository.private
 
-      try {
-        const options = getOptions()
-        const prompts = new Prompts()
+            const eligibility = await verifyEligibility(
+              githubId,
+              repoFullName,
+              isPrivate
+            )
 
-        // Create a unique temporary directory for this audit
-        const tempDir = join(
-          tmpdir(),
-          `prix_audit_${payload.pull_request.id}_${Date.now()}`
-        )
-
-        // Create a safe, isolated execution context
-        await als.run(
-          {
-            probotContext: context,
-            octokit: context.octokit,
-            repo: context.repo(),
-            workingDir: tempDir
-          },
-          async () => {
-            try {
-              // Clone the repo locally so Git commands work
-              await checkoutRepo(tempDir)
-
-              // Initialize shims
-              setOctokit(context.octokit)
-
-              // Trigger the main PRIX Audit
-              await runAudit(context, options, prompts)
-
-              trackEvent('PR_REVIEW_COMPLETED', {
-                prNumber,
-                repo: `${repo.owner}/${repo.repo}`
+            if (!eligibility.eligible) {
+              app.log.info(
+                `Skipping audit for ${repoFullName}: ${eligibility.reason}`
+              )
+              trackEvent('AUDIT_SKIPPED', {
+                repo: repoFullName,
+                reason: eligibility.reason,
+                plan: eligibility.plan,
+                prsUsed: eligibility.prsUsed
               })
-
-              // Log audit completion to Supabase
-              try {
-                const githubId = payload.repository.owner.id
-                const repoFullName = payload.repository.full_name
-                await logAuditCompletion(githubId, repoFullName, prNumber)
-                app.log.info(
-                  `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
-                )
-              } catch (logErr: any) {
-                app.log.error(
-                  `Failed to log audit completion: ${logErr.message}`
-                )
-                // Don't throw here, the audit itself was successful
-              }
-            } catch (auditErr: any) {
-              Sentry?.captureException?.(auditErr, {
-                extra: {prNumber, repo, tempDir}
-              })
-              trackError(auditErr, {prNumber, repo, flow: 'audit'})
-              throw auditErr
-            } finally {
-              // Cleanup temp directory
-              try {
-                rmSync(tempDir, {recursive: true, force: true})
-              } catch (cleanupErr: any) {
-                app.log.error(
-                  `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
-                )
-                console.error('Cleanup failed', {
-                  tempDir,
-                  error: cleanupErr.message
-                })
-              }
+              return // Silent skip
             }
+
+            app.log.info(
+              `Eligibility verified for ${repoFullName} (Plan: ${eligibility.plan})`
+            )
+          } catch (eligibilityErr: any) {
+            app.log.error(
+              `Error during eligibility check: ${eligibilityErr.message}`
+            )
+            return
           }
-        )
+          // --- END ELIGIBILITY GATE ---
 
-        app.log.info(`Successfully processed audit for PR #${prNumber}`)
-      } catch (err: any) {
-        Sentry?.captureException?.(err, {extra: {prNumber, repo}})
-        trackError(err, {prNumber, repo, flow: 'pr_review'})
+          try {
+            const options = getOptions()
+            const prompts = new Prompts()
 
-        const errorMessage = err.message || 'Unknown error'
-        app.log.error(`PR audit failed — PR #${prNumber}: ${errorMessage}`)
-        console.error('PR_REVIEW_FAILED', {
-          prNumber,
-          repo,
-          error: errorMessage
+            const tempDir = join(
+              tmpdir(),
+              `prix_audit_${payload.pull_request.id}_${Date.now()}`
+            )
+
+            await als.run(
+              {
+                probotContext: context,
+                octokit: context.octokit,
+                repo: context.repo(),
+                workingDir: tempDir
+              },
+              async () => {
+                try {
+                  await checkoutRepo(tempDir)
+                  setOctokit(context.octokit)
+                  await runAudit(context, options, prompts)
+
+                  trackEvent('PR_REVIEW_COMPLETED', {
+                    prNumber,
+                    repo: `${repo.owner}/${repo.repo}`
+                  })
+
+                  try {
+                    const githubId = payload.repository.owner.id
+                    const repoFullName = payload.repository.full_name
+                    await logAuditCompletion(githubId, repoFullName, prNumber)
+                    app.log.info(
+                      `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
+                    )
+                  } catch (logErr: any) {
+                    app.log.error(
+                      `Failed to log audit completion: ${logErr.message}`
+                    )
+                  }
+                } catch (auditErr: any) {
+                  Sentry?.captureException?.(auditErr, {
+                    extra: {prNumber, repo, tempDir}
+                  })
+                  trackError(auditErr, {prNumber, repo, flow: 'audit'})
+                  throw auditErr
+                } finally {
+                  try {
+                    rmSync(tempDir, {recursive: true, force: true})
+                  } catch (cleanupErr: any) {
+                    app.log.error(
+                      `Failed to cleanup ${tempDir}: ${cleanupErr.message}`
+                    )
+                    console.error('Cleanup failed', {
+                      tempDir,
+                      error: cleanupErr.message
+                    })
+                  }
+                }
+              }
+            )
+
+            app.log.info(`Successfully processed audit for PR #${prNumber}`)
+          } catch (err: any) {
+            Sentry?.captureException?.(err, {extra: {prNumber, repo}})
+            trackError(err, {prNumber, repo, flow: 'pr_review'})
+
+            const errorMessage = err.message || 'Unknown error'
+            app.log.error(`PR audit failed — PR #${prNumber}: ${errorMessage}`)
+            console.error('PR_REVIEW_FAILED', {
+              prNumber,
+              repo,
+              error: errorMessage
+            })
+          }
         })
-        // Log specific reason without crashing as per requirements
+      })
+      if (!queued) {
+        app.log.warn(`[QUEUE] PR event dropped: ${queueError}`)
       }
     }
   )
@@ -730,193 +751,207 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
   // 4. Event Listener for "Chat with Bot" (Reply to comments) and Fix commands
   app.on('pull_request_review_comment.created', async context => {
-    const {payload} = context
-    const commentId = payload.comment.id
-    const prNumber = payload.pull_request?.number
-    const repo = context.repo()
-    const commentBody = payload.comment.body || ''
-    const commenter = payload.comment.user?.login
-    const repoFullName = `${repo.owner}/${repo.repo}`
+    const {queued, error: queueError} = await enqueueTask(async () => {
+      const {payload} = context
+      const commentId = payload.comment.id
+      const prNumber = payload.pull_request?.number
+      const repo = context.repo()
+      const commentBody = payload.comment.body || ''
+      const commenter = payload.comment.user?.login
+      const repoFullName = `${repo.owner}/${repo.repo}`
 
-    // DEBUG: Log all review comment events
-    console.log('[PR REVIEW COMMENT RECEIVED]', {
-      repo: repoFullName,
-      prNumber,
-      commentId,
-      commenter,
-      body: commentBody,
-      timestamp: new Date().toISOString()
-    })
-
-    // SAFETY: Ignore bot comments
-    if (isBotComment(commenter)) {
-      console.log('[PR REVIEW COMMAND] Ignoring bot comment', {commenter})
-      return
-    }
-
-    // Parse command
-    const parsed = parsePrixCommand(commentBody)
-    console.log('[PR REVIEW COMMAND] Parsed command', {
-      isPrixCommand: parsed.isPrixCommand,
-      command: parsed.command,
-      args: parsed.args
-    })
-
-    // Handle !prix fix command
-    if (parsed.isPrixCommand && parsed.command === 'fix') {
-      console.log('[PR REVIEW COMMAND] Processing fix command')
-
-      // Post acknowledgment
-      await context.octokit.rest.pulls.createReplyForReviewComment({
-        owner: repo.owner,
-        repo: repo.repo,
-        pull_number: prNumber,
-        comment_id: commentId,
-        body: '🤖 **Prix AI Fix**\n\nGenerating fix for this issue...'
+      // DEBUG: Log all review comment events
+      console.log('[PR REVIEW COMMENT RECEIVED]', {
+        repo: repoFullName,
+        prNumber,
+        commentId,
+        commenter,
+        body: commentBody,
+        timestamp: new Date().toISOString()
       })
 
-      // TODO: Implement actual fix generation for review comments
-      console.log('[PR REVIEW FIX] Fix generation would run here')
+      // SAFETY: Ignore bot comments
+      if (isBotComment(commenter)) {
+        console.log('[PR REVIEW COMMAND] Ignoring bot comment', {commenter})
+        return
+      }
 
-      return
-    }
+      // Parse command
+      const parsed = parsePrixCommand(commentBody)
+      console.log('[PR REVIEW COMMAND] Parsed command', {
+        isPrixCommand: parsed.isPrixCommand,
+        command: parsed.command,
+        args: parsed.args
+      })
 
-    // Original chat reply logic for non-command comments
-    app.log.info(
-      `Received ${context.name}.${payload.action} for comment ${commentId}`
-    )
+      // Handle !prix fix command
+      if (parsed.isPrixCommand && parsed.command === 'fix') {
+        console.log('[PR REVIEW COMMAND] Processing fix command')
 
-    trackEvent('CHAT_REPLY_STARTED', {
-      commentId,
-      prNumber,
-      repo: repoFullName
-    })
+        // Post acknowledgment
+        await context.octokit.rest.pulls.createReplyForReviewComment({
+          owner: repo.owner,
+          repo: repo.repo,
+          pull_number: prNumber,
+          comment_id: commentId,
+          body: '🤖 **Prix AI Fix**\n\nGenerating fix for this issue...'
+        })
 
-    try {
-      const options = getOptions()
-      const prompts = new Prompts()
+        // TODO: Implement actual fix generation for review comments
+        console.log('[PR REVIEW FIX] Fix generation would run here')
 
-      // Create a safe, isolated execution context for this event
-      await als.run(
-        {
-          probotContext: context,
-          octokit: context.octokit,
-          repo: context.repo()
-        },
-        async () => {
-          // Initialize shims for legacy compatibility
-          setOctokit(context.octokit)
+        return
+      }
 
-          // Trigger the "Chat with Bot" logic
-          await runChat(context, options, prompts)
-
-          trackEvent('CHAT_REPLY_COMPLETED', {
-            commentId,
-            prNumber,
-            repo: repoFullName
-          })
-        }
+      // Original chat reply logic for non-command comments
+      app.log.info(
+        `Received ${context.name}.${payload.action} for comment ${commentId}`
       )
 
-      app.log.info(`Successfully processed chat reply for comment ${commentId}`)
-    } catch (err: any) {
-      Sentry?.captureException?.(err, {extra: {commentId, prNumber, repo}})
-      trackError(err, {commentId, prNumber, repo, flow: 'chat_reply'})
-      app.log.error(`Chat reply failed — comment ${commentId}: ${err.message}`)
-      console.error('CHAT_REPLY_FAILED', {
+      trackEvent('CHAT_REPLY_STARTED', {
         commentId,
         prNumber,
-        repo,
-        error: err.message
+        repo: repoFullName
       })
+
+      try {
+        const options = getOptions()
+        const prompts = new Prompts()
+
+        // Create a safe, isolated execution context for this event
+        await als.run(
+          {
+            probotContext: context,
+            octokit: context.octokit,
+            repo: context.repo()
+          },
+          async () => {
+            // Initialize shims for legacy compatibility
+            setOctokit(context.octokit)
+
+            // Trigger the "Chat with Bot" logic
+            await runChat(context, options, prompts)
+
+            trackEvent('CHAT_REPLY_COMPLETED', {
+              commentId,
+              prNumber,
+              repo: repoFullName
+            })
+          }
+        )
+
+        app.log.info(
+          `Successfully processed chat reply for comment ${commentId}`
+        )
+      } catch (err: any) {
+        Sentry?.captureException?.(err, {extra: {commentId, prNumber, repo}})
+        trackError(err, {commentId, prNumber, repo, flow: 'chat_reply'})
+        app.log.error(
+          `Chat reply failed — comment ${commentId}: ${err.message}`
+        )
+        console.error('CHAT_REPLY_FAILED', {
+          commentId,
+          prNumber,
+          repo,
+          error: err.message
+        })
+      }
+    })
+    if (!queued) {
+      app.log.warn(`[QUEUE] Review comment event dropped: ${queueError}`)
     }
   })
 
   // 5. Unified Issue Comment Command Handler
   app.on('issue_comment', async context => {
-    const {payload} = context
-    const commentBody = payload.comment.body || ''
-    const repo = context.repo()
-    const issueNumber = payload.issue?.number
-    const commenter = payload.comment.user?.login
-    const repoFullName = `${repo.owner}/${repo.repo}`
-    const action = payload.action
+    const {queued, error: queueError} = await enqueueTask(async () => {
+      const {payload} = context
+      const commentBody = payload.comment.body || ''
+      const repo = context.repo()
+      const issueNumber = payload.issue?.number
+      const commenter = payload.comment.user?.login
+      const repoFullName = `${repo.owner}/${repo.repo}`
+      const action = payload.action
 
-    // DEBUG LOGGING: Log all issue comment events
-    console.log('[ISSUE COMMENT EVENT RECEIVED]', {
-      action,
-      repo: repoFullName,
-      issueNumber,
-      commenter,
-      body: commentBody,
-      isPR: !!payload.issue?.pull_request,
-      timestamp: new Date().toISOString()
+      // DEBUG LOGGING: Log all issue comment events
+      console.log('[ISSUE COMMENT EVENT RECEIVED]', {
+        action,
+        repo: repoFullName,
+        issueNumber,
+        commenter,
+        body: commentBody,
+        isPR: !!payload.issue?.pull_request,
+        timestamp: new Date().toISOString()
+      })
+
+      // Only process created comments
+      if (action !== 'created') {
+        console.log('[ISSUE COMMENT] Ignoring non-created action', {action})
+        return
+      }
+
+      // SAFETY: Ignore bot comments to prevent loops
+      if (isBotComment(commenter)) {
+        console.log('[ISSUE COMMAND] Ignoring bot comment', {commenter})
+        return
+      }
+
+      // PR vs ISSUE detection
+      const isPR = !!payload.issue?.pull_request
+      console.log('[ISSUE COMMAND] PR vs Issue detection', {
+        repo: repoFullName,
+        issueNumber,
+        isPR,
+        type: isPR ? 'Pull Request' : 'Issue'
+      })
+
+      // Parse command
+      const parsed = parsePrixCommand(commentBody)
+      console.log('[ISSUE COMMAND] Parsed command', {
+        isPrixCommand: parsed.isPrixCommand,
+        command: parsed.command,
+        args: parsed.args,
+        rawCommand: parsed.rawCommand
+      })
+
+      if (!parsed.isPrixCommand) {
+        return
+      }
+
+      // Handle different commands
+      switch (parsed.command) {
+        case 'plan':
+          await handlePlanCommand(
+            context,
+            parsed,
+            isPR,
+            repoFullName,
+            issueNumber,
+            getOptions
+          )
+          break
+        case 'fix':
+          await handleFixCommand(
+            context,
+            parsed,
+            isPR,
+            repoFullName,
+            issueNumber,
+            commenter,
+            getOptions
+          )
+          break
+        case 'help':
+          await handleHelpCommand(context, isPR, repoFullName, issueNumber)
+          break
+        default:
+          console.log('[ISSUE COMMAND] Unknown command', {
+            command: parsed.command
+          })
+      }
     })
-
-    // Only process created comments
-    if (action !== 'created') {
-      console.log('[ISSUE COMMENT] Ignoring non-created action', {action})
-      return
-    }
-
-    // SAFETY: Ignore bot comments to prevent loops
-    if (isBotComment(commenter)) {
-      console.log('[ISSUE COMMAND] Ignoring bot comment', {commenter})
-      return
-    }
-
-    // PR vs ISSUE detection
-    const isPR = !!payload.issue?.pull_request
-    console.log('[ISSUE COMMAND] PR vs Issue detection', {
-      repo: repoFullName,
-      issueNumber,
-      isPR,
-      type: isPR ? 'Pull Request' : 'Issue'
-    })
-
-    // Parse command
-    const parsed = parsePrixCommand(commentBody)
-    console.log('[ISSUE COMMAND] Parsed command', {
-      isPrixCommand: parsed.isPrixCommand,
-      command: parsed.command,
-      args: parsed.args,
-      rawCommand: parsed.rawCommand
-    })
-
-    if (!parsed.isPrixCommand) {
-      return
-    }
-
-    // Handle different commands
-    switch (parsed.command) {
-      case 'plan':
-        await handlePlanCommand(
-          context,
-          parsed,
-          isPR,
-          repoFullName,
-          issueNumber,
-          getOptions
-        )
-        break
-      case 'fix':
-        await handleFixCommand(
-          context,
-          parsed,
-          isPR,
-          repoFullName,
-          issueNumber,
-          commenter,
-          getOptions
-        )
-        break
-      case 'help':
-        await handleHelpCommand(context, isPR, repoFullName, issueNumber)
-        break
-      default:
-        console.log('[ISSUE COMMAND] Unknown command', {
-          command: parsed.command
-        })
+    if (!queued) {
+      app.log.warn(`[QUEUE] Issue comment event dropped: ${queueError}`)
     }
   })
 
@@ -1498,7 +1533,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 token = tokenResp.data.token
 
                 // Create temp directory
-                const {mkdirSync, existsSync, rmSync} = require('fs')
+                const {mkdirSync, existsSync} = await import('fs')
                 if (existsSync(tempDir)) {
                   rmSync(tempDir, {recursive: true, force: true})
                 }
@@ -1572,8 +1607,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 // Update ALS context with workingDir for createRemedyPR
                 const currentStore = als.getStore()
                 if (currentStore) {
-                  // @ts-ignore - extending store
-                  currentStore.workingDir = workingDir
+                  ;(currentStore as any).workingDir = workingDir
                 }
               } catch (checkoutErr: any) {
                 console.error(
@@ -1684,22 +1718,22 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     issue: i.issue,
                     location: i.location
                   })),
-                {
-                  apiCheckout: new ApiCheckout(context, {
-                        owner: prData.head.repo.owner.login,
-                        repo: prData.head.repo.name,
-                        ref: prData.head.sha,
-                        branch: prData.head.ref
-                      }),
-                     enabledCategories: [
-                       'performance',
-                       'security',
-                       'reliability',
-                       'syntax'
-                     ],
-                     maxSeverity: 'major',
-                     dryRun: true
-                   },
+                  {
+                    apiCheckout: new ApiCheckout(context, {
+                      owner: prData.head.repo.owner.login,
+                      repo: prData.head.repo.name,
+                      ref: prData.head.sha,
+                      branch: prData.head.ref
+                    }),
+                    enabledCategories: [
+                      'performance',
+                      'security',
+                      'reliability',
+                      'syntax'
+                    ],
+                    maxSeverity: 'major',
+                    dryRun: true
+                  },
                   heavyBot
                 )
               } catch (e) {
@@ -1843,7 +1877,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             // CRITICAL: Cleanup temp directory to avoid disk space issues
             if (workingDir) {
               try {
-                const {rmSync} = require('fs')
                 rmSync(workingDir, {recursive: true, force: true})
                 console.log(
                   `[ISSUE COMMAND] Cleaned up temp directory: ${workingDir}`

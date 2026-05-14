@@ -1,4 +1,4 @@
-===== Application Startup at 2026-05-12 04:38:02 =====
+===== Application Startup at 2026-05-12 07:05:08 =====
 
 
 > prix-ai-auditor@1.1.0 start
@@ -18,744 +18,1016 @@
 [GITHUB APP CONFIG] Configuration validation complete
 
 [SENTRY] Error tracking disabled
-{"level":30,"time":1778560715680,"pid":26,"hostname":"r-rachit-tw-prininit-q3zqxkzy-3dbe2-zd69c","name":"probot","name":"probot","msg":"PRIX Service Started"}
-[ANALYTICS] {"timestamp":"2026-05-12T04:38:35.681Z","event":"SERVICE_STARTED","version":"1.1.0"}
-{"level":30,"time":1778560715682,"pid":26,"hostname":"r-rachit-tw-prininit-q3zqxkzy-3dbe2-zd69c","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
-{"level":30,"time":1778560715685,"pid":26,"hostname":"r-rachit-tw-prininit-q3zqxkzy-3dbe2-zd69c","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
+{"level":30,"time":1778569529785,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"PRIX Service Started"}
+[ANALYTICS] {"timestamp":"2026-05-12T07:05:29.786Z","event":"SERVICE_STARTED","version":"1.1.0"}
+{"level":30,"time":1778569529787,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","msg":"Running Probot v12.4.0 (Node.js: v20.20.2)"}
+{"level":30,"time":1778569529790,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","msg":"Listening on http://localhost:7860"}
 MEMORY_USAGE {
-  rss: '206 MB',
-  heapUsed: '95 MB',
-  heapTotal: '99 MB',
+  rss: '261 MB',
+  heapUsed: '125 MB',
+  heapTotal: '156 MB',
   external: '21 MB'
-}
-MEMORY_USAGE {
-  rss: '207 MB',
-  heapUsed: '96 MB',
-  heapTotal: '98 MB',
-  external: '21 MB'
-}
-MEMORY_USAGE {
-  rss: '207 MB',
-  heapUsed: '96 MB',
-  heapTotal: '99 MB',
-  external: '21 MB'
-}
-MEMORY_USAGE {
-  rss: '207 MB',
-  heapUsed: '96 MB',
-  heapTotal: '99 MB',
-  external: '21 MB'
-}
-MEMORY_USAGE {
-  rss: '205 MB',
-  heapUsed: '96 MB',
-  heapTotal: '99 MB',
-  external: '21 MB'
-}
-[ISSUE COMMENT EVENT RECEIVED] {
-  action: 'created',
-  repo: 'ShaikhWarsi/AscendPrep',
-  issueNumber: 1,
-  commenter: 'ShaikhWarsi',
-  body: '!prix fix',
-  isPR: true,
-  timestamp: '2026-05-12T04:41:19.776Z'
-}
-[ISSUE COMMAND] PR vs Issue detection {
-  repo: 'ShaikhWarsi/AscendPrep',
-  issueNumber: 1,
-  isPR: true,
-  type: 'Pull Request'
-}
-[ISSUE COMMAND] Parsed command {
-  isPrixCommand: true,
-  command: 'fix',
-  args: [],
-  rawCommand: '!prix fix'
-}
-FIX_PIPELINE_CONTEXT {
-  event: 'issue_comment',
-  issueNumber: 1,
-  prNumber: 1,
-  hasPullRequestObject: true,
-  isValid: true
-}
-[ISSUE COMMAND] Processing fix command {
-  repo: 'ShaikhWarsi/AscendPrep',
-  issueNumber: 1,
-  isPR: true,
-  commenter: 'ShaikhWarsi'
-}
-[ANALYTICS] {"timestamp":"2026-05-12T04:41:19.786Z","event":"AUTO_FIX_STARTED","issueNumber":1,"repo":"ShaikhWarsi/AscendPrep","commenter":"ShaikhWarsi"}
-[ISSUE COMMAND] Authorization check {
-  commenter: 'ShaikhWarsi',
-  prAuthor: 'Rachit-Tiwari-7',
-  repoOwner: 'ShaikhWarsi'
 }
 [WEBHOOK RECEIVED] {
-  event: 'issue_comment',
-  action: 'created',
+  event: 'pull_request',
+  action: 'closed',
   repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-12T04:41:19.791Z'
+  timestamp: '2026-05-12T07:06:01.461Z'
 }
+{"level":30,"time":1778569561468,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","name":"http","req":{"id":"UkTrFo, UkTrFo","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.126","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02d159-11f4ca6a29eef643058a1d38","content-length":"23379","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"080cb470-4dd1-11f1-8b81-2561642ce03d","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=844e4323cbb1acc9cc7ad1b1275135841dcf9aa8","x-hub-signature-256":"sha256=30e467dfff7258a49da5cb62164bcd1831e3ced15a95f80cfc337051f7e85e7b","x-request-id":"UkTrFo, UkTrFo","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTI2IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODU2OTYyMX0.Fd8hmpqbtiwx4hQor-n32RmUGNz3x-baV602-dcPICc","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/9hsz8"},"remoteAddress":"::ffff:10.16.1.102","remotePort":59628},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":29,"msg":"POST / 200 - 29ms"}
+[WEBHOOK RECEIVED] {
+  event: 'pull_request',
+  action: 'reopened',
+  repo: 'ShaikhWarsi/AscendPrep',
+  timestamp: '2026-05-12T07:06:05.013Z'
+}
+[CONCURRENCY] Initialized global AI queue with limit: 6
+{"level":30,"time":1778569565017,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Received pull_request.reopened for PR #1"}
+[ANALYTICS] {"timestamp":"2026-05-12T07:06:05.018Z","event":"PR_REVIEW_STARTED","prNumber":1,"repo":"ShaikhWarsi/AscendPrep","action":"reopened"}
+{"level":30,"time":1778569566691,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Eligibility verified for ShaikhWarsi/AscendPrep (Plan: pro)"}
+Cloning ShaikhWarsi/AscendPrep (shallow)...
 Initialized AI client with model: openai/gpt-oss-120b:free
-[ISSUE COMMAND] Parsing existing review comments for fixes...
-[FIX PIPELINE] Fetching existing review comments for PR #1...
-[FIX PIPELINE] Found 25 review comments, 92 issue comments
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:910
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:910
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Performance issue | 🟠 Major
-
-*Excessive and repetitive processing functions*
-
-The file defines 100 nearly identical `processIterationX` functions and then calls each of them ...
-[FIX PIPELINE] Parsed issue: "Excessive and repetitive processing functions" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Excessive and repetitive processing functions (major)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1022
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1022
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Performance issue | 🟠 Major
-
-*Quadratic search algorithm (findInefficient)*
-
-The `findInefficient` function uses two nested loops over `currentData`, resulting in O(N²) compl...
-[FIX PIPELINE] Parsed issue: "Quadratic search algorithm (findInefficient)" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Quadratic search algorithm (findInefficient) (major)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1020
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1020
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Code issue | 🟡 Minor
-
-*Potential logical error in `findInefficient` result*
-
-The function continues iterating even after a match is found, overwriting `found` with later matc...
-[FIX PIPELINE] Parsed issue: "Potential logical error in `findInefficient` result" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Potential logical error in `findInefficient` result (minor)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:32
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:32
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Security issue | 🟡 Minor
-
-*Plain‑text password handling*
-
-The POST handler stores the received `password` directly in the response without hashing or any validation.
-
-**Confi...
-[FIX PIPELINE] Parsed issue: "Plain‑text password handling" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Plain‑text password handling (minor)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:73
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:73
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔵 Performance issue | 🟢 Info
-
-*Recursive fetch may cause deep call stack*
-
-`recursiveFetch` calls itself for each `id` up to 100, building a nested object chain.
-
-**Confidence:...
-[FIX PIPELINE] Parsed issue: "Recursive fetch may cause deep call stack" (info) with no fix
-[FIX PIPELINE] Successfully parsed: Recursive fetch may cause deep call stack (info)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:163
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:163
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔴 Bug | 🔴 Critical
-
-*Incorrect deep merge implementation*
-
-`deepMerge` mutates the `source` object and uses `Object.assign(source[key], ...)` which can throw when `target[key]`...
-[FIX PIPELINE] Parsed issue: "Incorrect deep merge implementation" (critical) with no fix
-[FIX PIPELINE] Successfully parsed: Incorrect deep merge implementation (critical)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:60
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:60
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔴 Bug | 🔴 Critical
-
-*DELETE handler does not validate `id`*
-
-`id` is taken from query parameters and used directly in the response message without checking for null/undefined.
-...
-[FIX PIPELINE] Parsed issue: "DELETE handler does not validate `id`" (critical) with no fix
-[FIX PIPELINE] Successfully parsed: DELETE handler does not validate `id` (critical)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:14
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:14
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Security issue | 🟡 Minor
-
-*Potential SSRF via external fetch*
-
-The `GET` handler fetches data from `jsonplaceholder.typicode.com` using a user‑controlled `userId` query param...
-[FIX PIPELINE] Parsed issue: "Potential SSRF via external fetch" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Potential SSRF via external fetch (minor)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:40
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:40
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Security issue | 🟡 Minor
-
-*Storing plain‑text passwords*
-
-The `POST` handler creates a new user object that includes the raw `password` field without hashing or encryption.
-
-...
-[FIX PIPELINE] Parsed issue: "Storing plain‑text passwords" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Storing plain‑text passwords (minor)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:200
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:200
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔵 Performance issue | 🟢 Info
-
-*Redundant busy‑wait loop*
-
-`neverEndingLoop` runs a while‑true loop that increments a counter until it reaches 1,000,000. This wastes CPU cycles ...
-[FIX PIPELINE] Parsed issue: "Redundant busy‑wait loop" (info) with no fix
-[FIX PIPELINE] Successfully parsed: Redundant busy‑wait loop (info)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:205
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:205
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔵 Performance issue | 🟢 Info
-
-*Artificial 5‑second delay in `slowResponse`*
-
-The function deliberately waits 5 seconds before responding. While possibly intentional for testing...
-[FIX PIPELINE] Parsed issue: "Artificial 5‑second delay in `slowResponse`" (info) with no fix
-[FIX PIPELINE] Successfully parsed: Artificial 5‑second delay in `slowResponse` (info)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:73
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:73
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔵 Performance issue | 🟢 Info
-
-*Recursive fetch may cause deep call stack*
-
-`recursiveFetch` calls itself for each id up to 100, building a deeply nested object. While the depth...
-[FIX PIPELINE] Parsed issue: "Recursive fetch may cause deep call stack" (info) with no fix
-[FIX PIPELINE] Successfully parsed: Recursive fetch may cause deep call stack (info)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:80
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:80
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔴 Critical issue | 🔴 Critical
-
-*Memory leak in HEAD handler*
-
-The HEAD endpoint creates a new array of 1,000,000 strings and stores it in a global object on every request. This...
-[FIX PIPELINE] Parsed issue: "Memory leak in HEAD handler" (critical) with no fix
-[FIX PIPELINE] Successfully parsed: Memory leak in HEAD handler (critical)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:85
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:85
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔴 Security issue | 🔴 Critical
-
-*Arbitrary code execution via eval*
-
-The `insecureExecute` function uses `eval` on a header value (`x-cmd`). An attacker can supply any JavaScrip...
-[FIX PIPELINE] Parsed issue: "Arbitrary code execution via eval" (critical) with no fix
-[FIX PIPELINE] Successfully parsed: Arbitrary code execution via eval (critical)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:100
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:100
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Async issue | 🟠 Major
-
-*Unhandled promise rejection*
-
-`unhandledPromise` creates a promise that rejects after a timeout, but the rejection is never caught. This results in an...
-[FIX PIPELINE] Parsed issue: "Unhandled promise rejection" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Unhandled promise rejection (major)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:68
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:68
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Performance issue | 🟠 Major
-
-*Unbounded recursion in `recursiveFetch`*
-
-`recursiveFetch` calls itself for every `id` up to 100, building a deeply nested object. This can caus...
-[FIX PIPELINE] Parsed issue: "Unbounded recursion in `recursiveFetch`" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Unbounded recursion in `recursiveFetch` (major)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:162
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:162
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Bug | 🟠 Major
-
-*Incorrect deep merge implementation*
-
-`deepMerge` mutates the source object and incorrectly uses `Object.assign(source[key], ...)` which can overwrite target ...
-[FIX PIPELINE] Parsed issue: "Incorrect deep merge implementation" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Incorrect deep merge implementation (major)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:192
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:192
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Performance issue | 🟡 Minor
-
-*Inefficient O(n²) search*
-
-`inefficientSearch` loops over `heavyData` twice, but only needs a single pass to find a matching value. The inner lo...
-[FIX PIPELINE] Parsed issue: "Inefficient O(n²) search" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Inefficient O(n²) search (minor)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:212
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:212
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Performance issue | 🟡 Minor
-
-*Artificial delay in PROPFIND endpoint*
-
-`slowResponse` introduces a 5‑second timeout before responding. Combined with `neverEndingLoop` (which r...
-[FIX PIPELINE] Parsed issue: "Artificial delay in PROPFIND endpoint" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Artificial delay in PROPFIND endpoint (minor)
-[FIX PIPELINE] Parsing bot comment on app/api/debug/route.ts:53
-[FIX PIPELINE DEBUG] Parsing comment body for app/api/debug/route.ts:53
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔵 Suggestion | 🟢 Info
-
-*PUT handler does not persist updates*
-
-The PUT endpoint creates a mock `user` object, merges updates, and returns it, but never saves the changes to any...
-[FIX PIPELINE] Parsed issue: "PUT handler does not persist updates" (info) with no fix
-[FIX PIPELINE] Successfully parsed: PUT handler does not persist updates (info)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1015
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1015
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🔴 Bug | 🔴 Critical
-
-*Potential undefined access*
-
-If `currentData` is empty, the nested loops will never execute and `found` remains `null`. While this is handled, the function...
-[FIX PIPELINE] Parsed issue: "Potential undefined access" (critical) with no fix
-[FIX PIPELINE] Successfully parsed: Potential undefined access (critical)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:13
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:13
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Syntax error | 🟠 Major
-
-*Implicit any for function parameters*
-
-The `processIterationX` functions (e.g., `processIteration1`) accept an `items` parameter without a type annot...
-[FIX PIPELINE] Parsed issue: "Implicit any for function parameters" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Implicit any for function parameters (major)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1022
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1022
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟠 Performance issue | 🟠 Major
-
-*Quadratic time search algorithm*
-
-The `findInefficient` function uses two nested loops over `currentData`, resulting in O(n²) complexity for eac...
-[FIX PIPELINE] Parsed issue: "Quadratic time search algorithm" (major) with no fix
-[FIX PIPELINE] Successfully parsed: Quadratic time search algorithm (major)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1015
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1015
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Bug | 🟡 Minor
-
-*Missing type for `val` parameter*
-
-`findInefficient` receives a `val` argument without a type annotation, leading to an implicit `any` type.
-
-**Confidence:** ...
-[FIX PIPELINE] Parsed issue: "Missing type for `val` parameter" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Missing type for `val` parameter (minor)
-[FIX PIPELINE] Parsing bot comment on lib/utils/heavy-logic.ts:1
-[FIX PIPELINE DEBUG] Parsing comment body for lib/utils/heavy-logic.ts:1
-[FIX PIPELINE DEBUG] Body preview: ## 🤖 PRIX AI Review
-
-🟡 Performance issue | 🟡 Minor
-
-*Excessive creation of intermediate arrays*
-
-Each `processIterationX` creates a new array via `map`. Running 100 such iterations on 1,000 items c...
-[FIX PIPELINE] Parsed issue: "Excessive creation of intermediate arrays" (minor) with no fix
-[FIX PIPELINE] Successfully parsed: Excessive creation of intermediate arrays (minor)
-[FIX PIPELINE] Successfully parsed 25 fixable suggestions from review comments
-[ISSUE COMMAND] Parsed existing suggestions: {
-  count: 25,
-  suggestions: [
-    { file: 'lib/utils/heavy-logic.ts', line: 910, severity: 'major' },
-    { file: 'lib/utils/heavy-logic.ts', line: 1022, severity: 'major' },
-    { file: 'lib/utils/heavy-logic.ts', line: 1020, severity: 'minor' },
-    { file: 'app/api/debug/route.ts', line: 32, severity: 'minor' },
-    { file: 'app/api/debug/route.ts', line: 73, severity: 'info' },
-    { file: 'app/api/debug/route.ts', line: 163, severity: 'critical' },
-    { file: 'app/api/debug/route.ts', line: 60, severity: 'critical' },
-    { file: 'app/api/debug/route.ts', line: 14, severity: 'minor' },
-    { file: 'app/api/debug/route.ts', line: 40, severity: 'minor' },
-    { file: 'app/api/debug/route.ts', line: 200, severity: 'info' },
-    { file: 'app/api/debug/route.ts', line: 205, severity: 'info' },
-    { file: 'app/api/debug/route.ts', line: 73, severity: 'info' },
-    { file: 'app/api/debug/route.ts', line: 80, severity: 'critical' },
-    { file: 'app/api/debug/route.ts', line: 85, severity: 'critical' },
-    { file: 'app/api/debug/route.ts', line: 100, severity: 'major' },
-    { file: 'app/api/debug/route.ts', line: 68, severity: 'major' },
-    { file: 'app/api/debug/route.ts', line: 162, severity: 'major' },
-    { file: 'app/api/debug/route.ts', line: 192, severity: 'minor' },
-    { file: 'app/api/debug/route.ts', line: 212, severity: 'minor' },
-    { file: 'app/api/debug/route.ts', line: 53, severity: 'info' },
+Initialized AI client with model: openai/gpt-oss-120b:free
+{"level":30,"time":1778569568081,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"PRIX Audit starting for PR #1"}
+{"level":30,"time":1778569569026,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Will review from the base commit: dbc8ea651b62e00594ee7cc99bdbaf0481fab157"}
+REVIEW_OPTIMIZATION {
+  skippedFiles: 0,
+  skippedTokensEstimate: 0,
+  reason: 'File classification filtering',
+  categories: {}
+}
+checking path: app/api/debug/route.ts => true
+checking path: components/HeavyComponent.tsx => true
+checking path: lib/utils/heavy-logic.ts => true
+checking path: styles/messy.css => true
+FILE_FETCH_DEBUG {
+  path: 'app/api/debug/route.ts',
+  ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
+  success: true,
+  contentLength: 5506,
+  isNewFile: true
+}
+FILE_FETCH_DEBUG {
+  path: 'styles/messy.css',
+  ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
+  success: true,
+  contentLength: 106256,
+  isNewFile: true
+}
+FILE_SKIPPED: styles/messy.css — no parseable diff hunks (status: added, changes: 6801)
+FILE_FETCH_DEBUG {
+  path: 'components/HeavyComponent.tsx',
+  ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
+  success: true,
+  contentLength: 102027,
+  isNewFile: true
+}
+FILE_SKIPPED: components/HeavyComponent.tsx — no parseable diff hunks (status: added, changes: 2755)
+FILE_FETCH_DEBUG {
+  path: 'lib/utils/heavy-logic.ts',
+  ref: 'd7cbd080071e9959b8c3446e05faa946a4d09100',
+  success: true,
+  contentLength: 40185,
+  isNewFile: true
+}
+{"level":30,"time":1778569569839,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"reviewing app/api/debug/route.ts"}
+{"level":30,"time":1778569569842,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"reviewing lib/utils/heavy-logic.ts"}
+{"level":30,"time":1778569569849,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"🔥 DEEP REVIEW MODE: app/api/debug/route.ts (context: 50 lines)"}
+{"level":30,"time":1778569569867,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Context token usage for app/api/debug/route.ts: 1173 tokens (budget: 1200)"}
+PROMPT_VALIDATION {
+  hasLiteralFileContentPlaceholder: false,
+  hasLiteralStaticAnalysisPlaceholder: false,
+  finalLength: 10039,
+  estimatedTokens: 3346
+}
+{"level":30,"time":1778569569908,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Context token usage for lib/utils/heavy-logic.ts: 853 tokens (budget: 800)"}
+PROMPT_VALIDATION {
+  hasLiteralFileContentPlaceholder: false,
+  hasLiteralStaticAnalysisPlaceholder: false,
+  finalLength: 8583,
+  estimatedTokens: 2861
+}
+PROMPT_SIZE_CAP {
+  originalLength: 56610,
+  originalTokens: 18870,
+  action: 'truncating_to_6k_tokens'
+}
+PROMPT_VALIDATION {
+  hasLiteralFileContentPlaceholder: false,
+  hasLiteralStaticAnalysisPlaceholder: false,
+  finalLength: 48934,
+  estimatedTokens: 16311
+}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== PROMPT DEBUG FOR lib/utils/heavy-logic.ts ==="}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent exists: true"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent length: 2681"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent preview: ...\n1: export const heavyLogic = () => {\n2:     const data = [];\n3:     for (let i = 0; i < 1000; i+..."}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis exists: true"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis length: 127801"}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis preview: Static analysis detected:\n- ERROR line 1 [syntax-balance]: Unmatched braces detected\n- ERROR line 3 ..."}
+{"level":30,"time":1778569570266,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.patches length: 48035"}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $file_content: false"}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $static_analysis: false"}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Actual prompt preview: Find code issues in this change.\n\nFile: lib/utils/heavy-logic.ts\n\n## Diff:\n\n\n---new_hunk---\n```\n1: export const heavyLogic = () => {\n2:     const data = [];\n3:     for (let i = 0; i < 1000; i++) {\n4:         data.push({\n5:             id: i,\n6:             value: Math.random(),\n7:             text: \"Initial text \" + i\n8:         });\n9:     }\n10: \n11:     const processIteration1 = (items) => {\n12:         return items.map(item => ({\n13:             ...item,\n14:             val1: Math.pow(item.val..."}
+{"level":30,"time":1778569570267,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== END PROMPT DEBUG ==="}
+MESSAGE_SIZE_CHARS 48934
+MESSAGE_SIZE_KB 47.787109375
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW Find code issues in this change.
+
+File: lib/utils/heavy-logic.ts
+
+## Diff:
+
+
+---new_hunk---
+```
+1: export const heavyLogic = () => {
+2:     const data = [];
+3:     for (let i = 0; i < 1000; i++) {
+4:         data.push({
+5:             id: i,
+6:             value: Math.random(),
+7:             text: "Initial text " + i
+8:         });
+9:     }
+10: 
+11:     const processIteration1 = (items) => {
+12:         return items.map(item => ({
+13:             ...item,
+14:             val1: Math.pow(item.val
+Initialized AI client with model: openai/gpt-oss-120b:free
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (13668 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
     {
-      file: 'lib/utils/heavy-logic.ts',
-      line: 1015,
-      severity: 'critical'
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-12\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
     },
-    { file: 'lib/utils/heavy-logic.ts', line: 13, severity: 'major' },
-    { file: 'lib/utils/heavy-logic.ts', line: 1022, severity: 'major' },
-    { file: 'lib/utils/heavy-logic.ts', line: 1015, severity: 'minor' },
-    { file: 'lib/utils/heavy-logic.ts', line: 1, severity: 'minor' }
-  ]
+    {
+      role: 'user',
+      content: 'Find code issues in this change.\n' +
+        '\n' +
+        'File: lib/utils/heavy-logic.ts\n' +
+        '\n' +
+        '## Diff:\n' +
+        '\n' +
+        '\n' +
+        '---new_hunk---\n' +
+        '```\n' +
+        '1: export const heavyLogic = () => {\n' +
+        '2:     const data = [];\n' +
+        '3:     for (let i = 0; i < 1000; i++) {\n' +
+        '4:         data.push({\n' +
+        '5:             id: i,\n' +
+        '6:             value: Math.random(),\n' +
+        '7:             text: "Initial text " + i\n' +
+        '8:         });\n' +
+        '9:     }\n' +
+        '10: \n' +
+        '11:     const processIteration1 = (items) => {\n' +
+        '12:         return items.map(item => ({\n' +
+        '13:             ...item,\n' +
+        '14:             val1: Math.pow(item.value, 2),\n' +
+        '15:             status: "inactive",\n' +
+        '16:             computed: item.value * 1\n' +
+        '17:         }));\n' +
+        '18:     };\n' +
+        '19: \n' +
+        '20:     const processIteration2 = (items) => {\n' +
+        '21:         return items.map(item => ({\n' +
+        '22:             ...item,\n' +
+        '23:             val2: Math.pow(item.value, 3),\n' +
+        '24:             status: "active",\n' +
+        '25:             computed: item.value * 2\n' +
+        '26:         }));\n' +
+        '27:     };\n' +
+        '28: \n' +
+        '29:     const processIteration3 = (items) => {\n' +
+        '30:         return items.map(item => ({\n' +
+        '31:             ...item,\n' +
+        '32:             val3: Math.pow(item.value, 4),\n' +
+        '33:             status: "inactive",\n' +
+        '34:             computed: item.value * 3\n' +
+        '35:         }));\n' +
+        '36:     };\n' +
+        '37: \n' +
+        '38:     const processIteration4 = (items) => {\n' +
+        '39:         return items.map(item => ({\n' +
+        '40:             ...item,\n' +
+        '41:             val4: Math.pow(item.value, 5),\n' +
+        '42:             status: "active",\n' +
+        '43:             computed: item.value * 4\n' +
+        '44:         }));\n' +
+        '45:     };\n' +
+        '46: \n' +
+        '47:     const processIteration5 = (items) => {\n' +
+        '48:         return items.map(item => ({\n' +
+        '49:             ...item,\n' +
+        '50:             val5: Math.pow(item.value, 1),\n' +
+        '51:             status: "inactive",\n' +
+        '52:             computed: item.value * 5\n' +
+        '53:         }));\n' +
+        '54:     };\n' +
+        '55: \n' +
+        '56:     const processIteration6 = (items) => {\n' +
+        '57:         return items.map(item => ({\n' +
+        '58:             ...item,\n' +
+        '59:             val6: Math.pow(item.value, 2),\n' +
+        '60:             status: "active",\n' +
+        '61:             computed: item.value * 6\n' +
+        '62:         }));\n' +
+        '63:     };\n' +
+        '64: \n' +
+        '65:     const processIteration7 = (items) => {\n' +
+        '66:         return items.map(item => ({\n' +
+        '67:             ...item,\n' +
+        '68:             val7: Math.pow(item.value, 3),\n' +
+        '69:             status: "inactive",\n' +
+        '70:             computed: item.value * 7\n' +
+        '71:         }));\n' +
+        '72:     };\n' +
+        '73: \n' +
+        '74:     const processIteration8 = (items) => {\n' +
+        '75:         return items.map(item => ({\n' +
+        '76:             ...item,\n' +
+        '77:             val8: Math.pow(item.value, 4),\n' +
+        '78:             status: "active",\n' +
+        '79:             computed: item.value * 8\n' +
+        '80:         }));\n' +
+        '81:     };\n' +
+        '82: \n' +
+        '83:     const processIteration9 = (items) => {\n' +
+        '84:         return items.map(item => ({\n' +
+        '85:             ...item,\n' +
+        '86:             val9: Math.pow(item.value, 5),\n' +
+        '87:             status: "inactive",\n' +
+        '88:             computed: item.value * 9\n' +
+        '89:         }));\n' +
+        '90:     };\n' +
+        '91: \n' +
+        '92:     const processIteration10 = (items) => {\n' +
+        '93:         return items.map(item => ({\n' +
+        '94:             ...item,\n' +
+        '95:             val10: Math.pow(item.value, 1),\n' +
+        '96:             status: "active",\n' +
+        '97:             computed: item.value * 10\n' +
+        '98:         }));\n' +
+        '99:     };\n' +
+        '100: \n' +
+        '101:     const processIteration11 = (items) => {\n' +
+        '102:         return items.map(item => ({\n' +
+        '103:             ...item,\n' +
+        '104:             val11: Math.pow(item.value, 2),\n' +
+        '105:             status: "inactive",\n' +
+        '106:             computed: item.value * 11\n' +
+        '107:         }));\n' +
+        '108:     };\n' +
+        '109: \n' +
+        '110:     const processIteration12 = (items) => {\n' +
+        '111:         return items.map(item => ({\n' +
+        '112:             ...item,\n' +
+        '113:             val12: Math.pow(item.value, 3),\n' +
+        '114:             status: "active",\n' +
+        '115:             computed: item.value * 12\n' +
+        '116:         }));\n' +
+        '117:     };\n' +
+        '118: \n' +
+        '119:     const processIteration13 = (items) => {\n' +
+        '120:         return items.map(item => ({\n' +
+        '121:             ...item,\n' +
+        '122:             val13: Math.pow(item.value, 4),\n' +
+        '123:             status: "inactive",\n' +
+        '124:             computed: item.value * 13\n' +
+        '125:         }));\n' +
+        '126:     };\n' +
+        '127: \n' +
+        '128:     const processIteration14 = (items) => {\n' +
+        '129:         return items.map(item => ({\n' +
+        '130:             ...item,\n' +
+        '131:             val14: Math.pow(item.value, 5),\n' +
+        '132:             status: "active",\n' +
+        '133:             computed: item.value * 14\n' +
+        '134:         }));\n' +
+        '135:     };\n' +
+        '136: \n' +
+        '137:     const processIteration15 = (items) => {\n' +
+        '138:         return items.map(item => ({\n' +
+        '139:             ...item,\n' +
+        '140:             val15: Math.pow(item.value, 1),\n' +
+        '141:             status: "inactive",\n' +
+        '142:             computed: item.value * 15\n' +
+        '143:         }));\n' +
+        '144:     };\n' +
+        '145: \n' +
+        '146:     const processIteration16 = (items) => {\n' +
+        '147:         return items.map(item => ({\n' +
+        '148:             ...item,\n' +
+        '149:             val16: Math.pow(item.value, 2),\n' +
+        '150:             status: "active",\n' +
+        '151:             computed: item.value * 16\n' +
+        '152:         }));\n' +
+        '153:     };\n' +
+        '154: \n' +
+        '155:     const processIteration17 = (items) => {\n' +
+        '156:         return items.map(item => ({\n' +
+        '157:             ...item,\n' +
+        '158:             val17: Math.pow(item.value, 3),\n' +
+        '159:             status: "inactive",\n' +
+        '160:             computed: item.value * 17\n' +
+        '161:         }));\n' +
+        '162:     };\n' +
+        '163: \n' +
+        '164:     const processIteration18 = (items) => {\n' +
+        '165:         return items.map(item => ({\n' +
+        '166:             ...item,\n' +
+        '167:             val18: Math.pow(item.value, 4),\n' +
+        '168:             status: "active",\n' +
+        '169:             computed: item.value * 18\n' +
+        '170:         }));\n' +
+        '171:     };\n' +
+        '172: \n' +
+        '173:     const processIteration19 = (items) => {\n' +
+        '174:         return items.map(item => ({\n' +
+        '175:             ...item,\n' +
+        '176:             val19: Math.pow(item.value, 5),\n' +
+        '177:             status: "inactive",\n' +
+        '178:             computed: item.value * 19\n' +
+        '179:         }));\n' +
+        '180:     };\n' +
+        '181: \n' +
+        '182:     const processIteration20 = (items) => {\n' +
+        '183:         return items.map(item => ({\n' +
+        '184:             ...item,\n' +
+        '185:             val20: Math.pow(item.value, 1),\n' +
+        '186:             status: "active",\n' +
+        '187:             computed: item.value * 20\n' +
+        '188:         }));\n' +
+        '189:     };\n' +
+        '190: \n' +
+        '191:     const processIteration21 = (items) => {\n' +
+        '192:         return items.map(item => ({\n' +
+        '193:             ...item,\n' +
+        '194:             val21: Math.pow(item.value, 2),\n' +
+        '195:             status: "inactive",\n' +
+        '196:             computed: item.value * 21\n' +
+        '197:         }));\n' +
+        '198:     };\n' +
+        '199: \n' +
+        '200:     const processIteration22 = (items) => {\n' +
+        '201:         return items.map(item => ({\n' +
+        '202:             ...item,\n' +
+        '203:             val22: Math.pow(item.value, 3),\n' +
+        '204:             status: "active",\n' +
+        '205:             computed: item.value * 22\n' +
+        '206:         }));\n' +
+        '207:     };\n' +
+        '208: \n' +
+        '209:     const processIteration23 = (items) => {\n' +
+        '210:         return items.map(item => ({\n' +
+        '211:             ...item,\n' +
+        '212:             val23: Math.pow(item.value, 4),\n' +
+        '213:             status: "inactive",\n' +
+        '214:             computed: item.value * 23\n' +
+        '215:         }));\n' +
+        '216:     };\n' +
+        '217: \n' +
+        '218:     const processIteration24 = (items) => {\n' +
+        '219:         return items.map(item => ({\n' +
+        '220:             ...item,\n' +
+        '221:             val24: Math.pow(item.value, 5),\n' +
+        '222:             status: "active",\n' +
+        '223:             computed: item.value * 24\n' +
+        '224:         }));\n' +
+        '225:     };\n' +
+        '226: \n' +
+        '227:     const processIteration25 = (items) => {\n' +
+        '228:         return items.map(item => ({\n' +
+        '229:             ...item,\n' +
+        '230:             val25: Math.pow(item.value, 1),\n' +
+        '231:             status: "inactive",\n' +
+        '232:             computed: item.value * 25\n' +
+        '233:         }));\n' +
+        '234:     };\n' +
+        '235: \n' +
+        '236:     const processIteration26 = (items) => {\n' +
+        '237:         return items.map(item => ({\n' +
+        '238:             ...item,\n' +
+        '239:             val26: Math.pow(item.value, 2),\n' +
+        '240:             status: "active",\n' +
+        '241:             computed: item.value * 26\n' +
+        '242:         }));\n' +
+        '243:     };\n' +
+        '244: \n' +
+        '245:     const processIteration27 = (items) => {\n' +
+        '246:         return items.map(item => ({\n' +
+        '247:             ...item,\n' +
+        '248:             val27: Math.pow(item.value, 3),\n' +
+        '249:             status: "inactive",\n' +
+        '250:             computed: item.value * 27\n' +
+        '251:         }));\n' +
+        '252:     };\n' +
+        '253: \n' +
+        '254:     const processIteration28 = (items) => {\n' +
+        '255:         return items.map(item => ({\n' +
+        '256:             ...item,\n' +
+        '257:             val28: Math.pow(item.value, 4),\n' +
+        '258:             status: "active",\n' +
+        '259:             computed: item.value * 28\n' +
+        '260:         }));\n' +
+        '261:     };\n' +
+        '262: \n' +
+        '263:     const processIteration29 = (items) => {\n' +
+        '264:         return items.map(item => ({\n' +
+        '265:             ...item,\n' +
+        '266:             val29: Math.pow(item.value, 5),\n' +
+        '267:             status: "inactive",\n' +
+        '268:             computed: item.value * 29\n' +
+        '269:         }));\n' +
+        '270:     };\n' +
+        '271: \n' +
+        '272:     const processIteration30 = (items) => {\n' +
+        '273:         return items.map(item => ({\n' +
+        '274:             ...item,\n' +
+        '275:             val30: Math.pow(item.value, 1),\n' +
+        '276:             status: "active",\n' +
+        '277:             computed: item.value * 30\n' +
+        '278:         }));\n' +
+        '279:     };\n' +
+        '280: \n' +
+        '281:     const processIteration31 = (items) => {\n' +
+        '282:         return items.map(item => ({\n' +
+        '283:             ...item,\n' +
+        '284:             val31: Math.pow(item.value, 2),\n' +
+        '285:             status: "inactive",\n' +
+        '286:             computed: item.value * 31\n' +
+        '287:         }));\n' +
+        '288:     };\n' +
+        '289: \n' +
+        '290:     const processIteration32 = (items) => {\n' +
+        '291:         return items.map(item => ({\n' +
+        '292:             ...item,\n' +
+        '293:             val32: Math.pow(item.value, 3),\n' +
+        '294:             status: "active",\n' +
+        '295:             computed: item.value * 32\n' +
+        '296:         }));\n' +
+        '297:     };\n' +
+        '298: \n' +
+        '299:     const processIteration33 = (items) => {\n' +
+        '300:         return items.map(item => ({\n' +
+        '301:             ...item,\n' +
+        '302:             val33: Math.pow(item.value, 4),\n' +
+        '303:             status: "inactive",\n' +
+        '304:             computed: item.value * 33\n' +
+        '305:         }));\n' +
+        '306:     };\n' +
+        '307: \n' +
+        '308:     const processIteration34 = (items) => {\n' +
+        '309:         return items.map(item => ({\n' +
+        '310:             ...item,\n' +
+        '311:             val34: Math.pow(item.value, 5),\n' +
+        '312:             status: "active",\n' +
+        '313:             computed: item.value * 34\n' +
+        '314:         }));\n' +
+        '315:     };\n' +
+        '316: \n' +
+        '317:     const processIteration35 = (items) => {\n' +
+        '318:         return items.map(item => ({\n' +
+        '319:             ...item,\n' +
+        '320:             val35: Math.pow(item.value, 1),\n' +
+        '321:             status: "inactive",\n' +
+        '322:             computed: item.value * 35\n' +
+        '32'... 38934 more characters,
+      name: undefined
+    }
+  ],
+  stream: false
 }
-[ISSUE COMMAND] Fetching PR #1 metadata...
-[ISSUE COMMENT EVENT RECEIVED] {
-  action: 'created',
-  repo: 'ShaikhWarsi/AscendPrep',
-  issueNumber: 1,
-  commenter: 'prix-ai-automation[bot]',
-  body: '🔄 Generating automated fixes... This may take a moment.',
-  isPR: true,
-  timestamp: '2026-05-12T04:41:21.560Z'
+PROMPT_VALIDATION {
+  hasLiteralFileContentPlaceholder: false,
+  hasLiteralStaticAnalysisPlaceholder: false,
+  finalLength: 16566,
+  estimatedTokens: 5522
 }
-[ISSUE COMMAND] Ignoring bot comment { commenter: 'prix-ai-automation[bot]' }
-[WEBHOOK RECEIVED] {
-  event: 'issue_comment',
-  action: 'created',
-  repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-12T04:41:21.560Z'
-}
-{"level":30,"time":1778560881561,"pid":26,"hostname":"r-rachit-tw-prininit-q3zqxkzy-3dbe2-zd69c","name":"probot","name":"server","name":"http","req":{"id":"kCuQMI, kCuQMI","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.247","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02af71-4927dfb65ef27ba723b8310b","content-length":"12388","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"d2a11b00-4dbc-11f1-90f6-acbfed51d9d9","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=e982f44dfb7a50e818fcfe533434f5be92f2acee","x-hub-signature-256":"sha256=13ed7371a416b729100fe93e26eaf785a1566d602aa0714929156ae117f6c977","x-request-id":"kCuQMI, kCuQMI","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMjQ3IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODU2MDk0MX0.qNgqlr0_odu4Iev96dZ0YtB6aB4V39jr4CeVpmbgSb4","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/zd69c"},"remoteAddress":"::ffff:10.16.29.229","remotePort":40056},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":56,"msg":"POST / 200 - 56ms"}
-[ISSUE COMMAND] PR metadata fetched: Introduce large-scale buggy code for stress testing (base: main, head: d7cbd08)
-[ISSUE COMMAND] Checking out repository to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778560881685...
-[ISSUE COMMAND] Cloning ShaikhWarsi/AscendPrep...
-[ISSUE COMMAND] Repository checked out successfully to /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778560881685
-[ISSUE COMMAND] Creating remedy PR with parsed suggestions...
-[AUTOFIX] Generating LLM remedies for 25 issues...
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== PROMPT DEBUG FOR app/api/debug/route.ts ==="}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent exists: true"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent length: 4140"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.fileContent preview: ...\n1: import { NextRequest, NextResponse } from 'next/server';\n2: \n3: export async function GET(req..."}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis exists: true"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis length: 13286"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.staticAnalysis preview: Static analysis detected:\n- ERROR line 3 [syntax-balance]: Unmatched braces detected\n- ERROR line 4 ..."}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"batchIns.patches length: 6535"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $file_content: false"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Contains literal $static_analysis: false"}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Actual prompt preview: Find code issues in this change.\n\nFile: app/api/debug/route.ts\n\n## Diff:\n\n\n---new_hunk---\n```\n1: import { NextRequest, NextResponse } from 'next/server';\n2: \n3: export async function GET(req: NextRequest) {\n4:     try {\n5:         const url = new URL(req.url);\n6:         const userId = url.searchParams.get('userId');\n7:         const action = url.searchParams.get('action');\n8: \n9:         let data: any = {};\n10: \n11:         if (action === 'fetchData') {\n12:             const res = await fetch(`..."}
+{"level":30,"time":1778569570417,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"=== END PROMPT DEBUG ==="}
+MESSAGE_SIZE_CHARS 16566
+MESSAGE_SIZE_KB 16.177734375
+HAS_PARENT_MESSAGE_ID false
+HAS_CONVERSATION_ID false
+MESSAGE_PREVIEW Find code issues in this change.
+
+File: app/api/debug/route.ts
+
+## Diff:
+
+
+---new_hunk---
+```
+1: import { NextRequest, NextResponse } from 'next/server';
+2: 
+3: export async function GET(req: NextRequest) {
+4:     try {
+5:         const url = new URL(req.url);
+6:         const userId = url.searchParams.get('userId');
+7:         const action = url.searchParams.get('action');
+8: 
+9:         let data: any = {};
+10: 
+11:         if (action === 'fetchData') {
+12:             const res = await fetch(`
 Initialized AI client with model: openai/gpt-oss-120b:free
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Skipping maintainability issue - not autofixable
-[AUTOFIX] Processing 12 issues in function groups...
-[AUTOFIX] Grouping 12 issues by function...
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async groupIssuesByFunction (/app/lib/src/autofix/index.js:285:25)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:370:20)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Grouped into 10 function groups
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Quadratic time search algorithm (performance)
-[AUTOFIX] Extracting context for lib/utils/heavy-logic.ts:1022
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Potential logical error in `findInefficient` result (reliability)
-[AUTOFIX] Extracting context for lib/utils/heavy-logic.ts:1020
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Incorrect deep merge implementation (reliability)
-[AUTOFIX] Extracting context for app/api/debug/route.ts:163
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: DELETE handler does not validate `id` (reliability)
-[AUTOFIX] Extracting context for app/api/debug/route.ts:60
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Memory leak in HEAD handler (performance)
-[AUTOFIX] Extracting context for app/api/debug/route.ts:80
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Unhandled promise rejection (reliability)
-[AUTOFIX] Extracting context for app/api/debug/route.ts:100
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Inefficient O(n²) search (performance)
-[AUTOFIX] Extracting context for app/api/debug/route.ts:192
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Artificial delay in PROPFIND endpoint (performance)
-[AUTOFIX] Extracting context for app/api/debug/route.ts:212
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Missing type for `val` parameter (syntax)
-[AUTOFIX] Extracting context for lib/utils/heavy-logic.ts:1015
-[CONTEXT] Failed to extract context for app/api/debug/route.ts: Error: Failed to get file app/api/debug/route.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] Processing group: unknown (1 issues)
-[AUTOFIX] Processing issue: Implicit any for function parameters (reliability)
-[AUTOFIX] Extracting context for lib/utils/heavy-logic.ts:13
-[CONTEXT] Failed to extract context for lib/utils/heavy-logic.ts: Error: Failed to get file lib/utils/heavy-logic.ts: HttpError: Not Found
-    at ApiCheckout.getFile (/app/lib/src/api-checkout.js:69:19)
-    at async extractIssueContextAPI (/app/lib/src/autofix/api-context-extractor.js:28:22)
-    at async processIssueForAutofix (/app/lib/src/autofix/index.js:47:21)
-    at async processGroupedIssues (/app/lib/src/autofix/index.js:378:28)
-    at async /app/lib/index.js:1226:46
-    at async handleFixCommand (/app/lib/index.js:1044:13)
-    at async /app/lib/index.js:660:17
-    at async Promise.all (index 0)
-    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[AUTOFIX] ✗ Failed: Failed to extract code context
-[ISSUE COMMAND] Cleaned up temp directory: /tmp/prix-fix-ShaikhWarsi-AscendPrep-1-1778560881685
-{"level":30,"time":1778560885253,"pid":26,"hostname":"r-rachit-tw-prininit-q3zqxkzy-3dbe2-zd69c","name":"probot","name":"server","name":"http","req":{"id":"HGrVUS, HGrVUS","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.119","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02af6f-5e51a1430a14e24d2e46cac7","content-length":"10458","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"d1876da0-4dbc-11f1-9875-003290ef17ad","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=61253925d197d49e6c263e42d4ad902d64de2e6d","x-hub-signature-256":"sha256=01657f212766cd4b942e712e4ae2077a3a4acfb3cf82ace8fffec059626fa46a","x-request-id":"HGrVUS, HGrVUS","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMTE5IiwidXNlciI6bnVsbCwidXVpZCI6bnVsbCwiZXJyb3IiOm51bGwsImV4cCI6MTc3ODU2MDkzOX0.sxpW7cUHi67zubda8bRTgpfmu1c5PWS14VLba4pdWTY","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/zd69c"},"remoteAddress":"::ffff:10.16.29.229","remotePort":16738},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":5540,"msg":"POST / 200 - 5540ms"}
-[ANALYTICS_ERROR] {"timestamp":"2026-05-12T04:41:25.251Z","event":"ERROR","error":"Cannot read properties of undefined (reading 'success')","stack":"TypeError: Cannot read properties of undefined (reading 'success')\n    at /app/lib/index.js:1258:40\n    at async handleFixCommand (/app/lib/index.js:1044:13)\n    at async /app/lib/index.js:660:17\n    at async Promise.all (index 0)\n    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)","issueNumber":1,"repo":"ShaikhWarsi/AscendPrep","flow":"auto_fix"}
-[ISSUE COMMAND] Fix generation failed {
-  issueNumber: 1,
-  repo: 'ShaikhWarsi/AscendPrep',
-  error: "Cannot read properties of undefined (reading 'success')",
-  stack: "TypeError: Cannot read properties of undefined (reading 'success')\n" +
-    '    at /app/lib/index.js:1258:40\n' +
-    '    at async handleFixCommand (/app/lib/index.js:1044:13)\n' +
-    '    at async /app/lib/index.js:660:17\n' +
-    '    at async Promise.all (index 0)\n' +
-    '    at async middleware (/app/node_modules/@octokit/webhooks/dist-node/index.js:355:5)'
+REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION
+sendMessage (4509 tokens) {
+  max_tokens: 1800,
+  model: 'openai/gpt-oss-120b:free',
+  temperature: 0,
+  top_p: 1,
+  presence_penalty: 1,
+  messages: [
+    {
+      role: 'system',
+      content: '\n' +
+        'Knowledge cutoff: 2023-12-01\n' +
+        'Current date: 2026-05-12\n' +
+        'IMPORTANT: Entire response must be in ISO code: en-US\n'
+    },
+    {
+      role: 'user',
+      content: 'Find code issues in this change.\n' +
+        '\n' +
+        'File: app/api/debug/route.ts\n' +
+        '\n' +
+        '## Diff:\n' +
+        '\n' +
+        '\n' +
+        '---new_hunk---\n' +
+        '```\n' +
+        "1: import { NextRequest, NextResponse } from 'next/server';\n" +
+        '2: \n' +
+        '3: export async function GET(req: NextRequest) {\n' +
+        '4:     try {\n' +
+        '5:         const url = new URL(req.url);\n' +
+        "6:         const userId = url.searchParams.get('userId');\n" +
+        "7:         const action = url.searchParams.get('action');\n" +
+        '8: \n' +
+        '9:         let data: any = {};\n' +
+        '10: \n' +
+        "11:         if (action === 'fetchData') {\n" +
+        '12:             const res = await fetch(`https://jsonplaceholder.typicode.com/posts?userId=${userId}`);\n' +
+        '13:             data = await res.json();\n' +
+        "14:         } else if (action === 'deleteUser') {\n" +
+        "15:             data = { status: 'deleted', userId: userId };\n" +
+        '16:         } else {\n' +
+        "17:             data = { error: 'invalid action' };\n" +
+        '18:         }\n' +
+        '19: \n' +
+        '20:         return NextResponse.json(data);\n' +
+        '21:     } catch (e) {\n' +
+        "22:         return NextResponse.json({ error: 'something went wrong' }, { status: 500 });\n" +
+        '23:     }\n' +
+        '24: }\n' +
+        '25: \n' +
+        '26: export async function POST(req: NextRequest) {\n' +
+        '27:     const body = await req.json();\n' +
+        '28:     const { name, email, password } = body;\n' +
+        '29: \n' +
+        '30:     if (!name || !email || !password) {\n' +
+        "31:         return NextResponse.json({ error: 'missing fields' }, { status: 400 });\n" +
+        '32:     }\n' +
+        '33: \n' +
+        '34:     const newUser = {\n' +
+        '35:         id: Math.random().toString(36).substring(7),\n' +
+        '36:         name,\n' +
+        '37:         email,\n' +
+        '38:         password,\n' +
+        '39:         createdAt: new Date().toISOString()\n' +
+        '40:     };\n' +
+        '41: \n' +
+        '42:     return NextResponse.json(newUser, { status: 201 });\n' +
+        '43: }\n' +
+        '44: \n' +
+        '45: export async function PUT(req: NextRequest) {\n' +
+        '46:     const body = await req.json();\n' +
+        '47:     const { id, ...updates } = body;\n' +
+        '48: \n' +
+        "49:     let user: any = { id, name: 'Old Name', email: 'old@example.com' };\n" +
+        '50: \n' +
+        '51:     user = { ...user, ...updates };\n' +
+        '52: \n' +
+        '53:     return NextResponse.json(user);\n' +
+        '54: }\n' +
+        '55: \n' +
+        '56: export async function DELETE(req: NextRequest) {\n' +
+        '57:     const url = new URL(req.url);\n' +
+        "58:     const id = url.searchParams.get('id');\n" +
+        '59: \n' +
+        '60:     return NextResponse.json({ message: `user ${id} deleted` });\n' +
+        '61: }\n' +
+        '62: \n' +
+        '63: async function recursiveFetch(id: number): Promise<any> {\n' +
+        '64:     if (id > 100) return { done: true };\n' +
+        '65:     const res = await fetch(`https://jsonplaceholder.typicode.com/todos/${id}`);\n' +
+        '66:     const data = await res.json();\n' +
+        '67:     return { ...data, next: await recursiveFetch(id + 1) };\n' +
+        '68: }\n' +
+        '69: \n' +
+        '70: export async function PATCH(req: NextRequest) {\n' +
+        '71:     const data = await recursiveFetch(1);\n' +
+        '72:     return NextResponse.json(data);\n' +
+        '73: }\n' +
+        '74: \n' +
+        '75: const globalCache: any = {};\n' +
+        '76: \n' +
+        '77: export async function HEAD(req: NextRequest) {\n' +
+        '78:     const key = Math.random().toString();\n' +
+        "79:     globalCache[key] = new Array(1000000).fill('leak');\n" +
+        '80:     return new NextResponse(null, { status: 200 });\n' +
+        '81: }\n' +
+        '82: \n' +
+        '83: function insecureExecute(cmd: string) {\n' +
+        '84:     return eval(cmd);\n' +
+        '85: }\n' +
+        '86: \n' +
+        '87: export async function OPTIONS(req: NextRequest) {\n' +
+        "88:     const cmd = req.headers.get('x-cmd');\n" +
+        '89:     if (cmd) {\n' +
+        '90:         const result = insecureExecute(cmd);\n' +
+        '91:         return NextResponse.json({ result });\n' +
+        '92:     }\n' +
+        '93:     return new NextResponse(null, { status: 204 });\n' +
+        '94: }\n' +
+        '95: \n' +
+        '96: async function unhandledPromise() {\n' +
+        '97:     new Promise((resolve, reject) => {\n' +
+        "98:         setTimeout(() => reject('uncaught'), 1000);\n" +
+        '99:     });\n' +
+        '100: }\n' +
+        '101: \n' +
+        '102: export async function TRACE(req: NextRequest) {\n' +
+        '103:     unhandledPromise();\n' +
+        "104:     return NextResponse.json({ message: 'tracing' });\n" +
+        '105: }\n' +
+        '106: \n' +
+        '107: const users: any[] = [];\n' +
+        '108: \n' +
+        '109: for (let i = 0; i < 50; i++) {\n' +
+        '110:     users.push({\n' +
+        '111:         id: i,\n' +
+        '112:         name: `User ${i}`,\n' +
+        '113:         email: `user${i}@example.com`,\n' +
+        '114:         profile: {\n' +
+        "115:             bio: 'This is a long bio that should be truncated but we are not doing that here because it is a buggy file and we want it to be large and messy.',\n" +
+        '116:             socials: {\n' +
+        '117:                 twitter: `user${i}`,\n' +
+        '118:                 github: `user${i}`,\n' +
+        '119:                 linkedin: `user${i}`\n' +
+        '120:             }\n' +
+        '121:         }\n' +
+        '122:     });\n' +
+        '123: }\n' +
+        '124: \n' +
+        '125: function findUser(id: number) {\n' +
+        '126:     let found = null;\n' +
+        '127:     users.forEach(u => {\n' +
+        '128:         if (u.id == id) found = u;\n' +
+        '129:     });\n' +
+        '130:     return found;\n' +
+        '131: }\n' +
+        '132: \n' +
+        '133: function processData(data: any) {\n' +
+        "134:     if (typeof data === 'string') {\n" +
+        '135:         return data.toUpperCase();\n' +
+        "136:     } else if (typeof data === 'number') {\n" +
+        '137:         return data * 2;\n' +
+        '138:     } else if (Array.isArray(data)) {\n' +
+        '139:         return data.map(i => processData(i));\n' +
+        "140:     } else if (typeof data === 'object') {\n" +
+        '141:         const result: any = {};\n' +
+        '142:         for (const key in data) {\n' +
+        '143:             result[key] = processData(data[key]);\n' +
+        '144:         }\n' +
+        '145:         return result;\n' +
+        '146:     }\n' +
+        '147:     return data;\n' +
+        '148: }\n' +
+        '149: \n' +
+        '150: export async function CONNECT(req: NextRequest) {\n' +
+        '151:     const result = processData(users);\n' +
+        '152:     return NextResponse.json(result);\n' +
+        '153: }\n' +
+        '154: \n' +
+        '155: function deepMerge(target: any, source: any) {\n' +
+        '156:     for (const key in source) {\n' +
+        '157:         if (source[key] instanceof Object) {\n' +
+        '158:             Object.assign(source[key], deepMerge(target[key], source[key]));\n' +
+        '159:         }\n' +
+        '160:     }\n' +
+        '161:     Object.assign(target || {}, source);\n' +
+        '162:     return target;\n' +
+        '163: }\n' +
+        '164: \n' +
+        '165: function buggyMerge() {\n' +
+        '166:     const a = { x: 1, y: { z: 2 } };\n' +
+        '167:     const b = { y: { w: 3 } };\n' +
+        '168:     return deepMerge(a, b);\n' +
+        '169: }\n' +
+        '170: \n' +
+        '171: const heavyData = new Array(1000).fill(0).map((_, i) => ({\n' +
+        '172:     id: i,\n' +
+        '173:     value: Math.random(),\n' +
+        '174:     nested: {\n' +
+        '175:         a: 1,\n' +
+        '176:         b: 2,\n' +
+        '177:         c: 3,\n' +
+        '178:         d: 4,\n' +
+        '179:         e: 5\n' +
+        '180:     }\n' +
+        '181: }));\n' +
+        '182: \n' +
+        '183: function inefficientSearch(val: number) {\n' +
+        '184:     let found = null;\n' +
+        '185:     for (let i = 0; i < heavyData.length; i++) {\n' +
+        '186:         for (let j = 0; j < heavyData.length; j++) {\n' +
+        '187:             if (heavyData[i].value === val) {\n' +
+        '188:                 found = heavyData[i];\n' +
+        '189:             }\n' +
+        '190:         }\n' +
+        '191:     }\n' +
+        '192:     return found;\n' +
+        '193: }\n' +
+        '194: \n' +
+        '195: function neverEndingLoop() {\n' +
+        '196:     let i = 0;\n' +
+        '197:     while (true) {\n' +
+        '198:         i++;\n' +
+        '199:         if (i > 1000000) break;\n' +
+        '200:     }\n' +
+        '201: }\n' +
+        '202: \n' +
+        '203: async function slowResponse() {\n' +
+        '204:     await new Promise(r => setTimeout(r, 5000));\n' +
+        "205:     return { status: 'slow' };\n" +
+        '206: }\n' +
+        '207: \n' +
+        '208: export async function PROPFIND(req: NextRequest) {\n' +
+        '209:     neverEndingLoop();\n' +
+        '210:     const data = await slowResponse();\n' +
+        '211:     return NextResponse.json(data);\n' +
+        '212: }\n' +
+        '```\n' +
+        '\n' +
+        '---old_hunk---\n' +
+        '```\n' +
+        '\n' +
+        '```\n' +
+        '\n' +
+        '\n' +
+        '---end_change_section---\n' +
+        '\n' +
+        '\n' +
+        '## Context:\n' +
+        '...\n' +
+        "1: import { NextRequest, NextResponse } from 'next/server';\n" +
+        '2: \n' +
+        '3: export async function GET(req: NextRequest) {\n' +
+        '4:     try {\n' +
+        '5:         const url = new URL(req.url);\n' +
+        "6:         const userId = url.searchParams.get('userId');\n" +
+        "7:         const action = url.searchParams.get('action');\n" +
+        '8: \n' +
+        '9:         let data: any = {};\n' +
+        '10: \n' +
+        "11:         if (action === 'fetchData') {\n" +
+        '12:             const res = await fetch(`https://jsonplaceholder.typicode.com/posts?userId=${userId}`);\n' +
+        '13:             data = await res.json();\n' +
+        "14:         } else if (action === 'deleteUser') {\n" +
+        "15:             data = { status: 'deleted', userId: userId };\n" +
+        '16:         } else {\n' +
+        "17:             data = { error: 'invalid action' };\n" +
+        '18:         }\n' +
+        '19: \n' +
+        '20:         return NextResponse.json(data);\n' +
+        '21:     } catch (e) {\n' +
+        "22:         return NextResponse.json({ error: 'something went wrong' }, { status: 500 });\n" +
+        '23:     }\n' +
+        '24: }\n' +
+        '25: \n' +
+        '26: export async function POST(req: NextRequest) {\n' +
+        '27:     const body = await req.json();\n' +
+        '28:     const { name, email, password } = body;\n' +
+        '29: \n' +
+        '30:     if (!name || !email || !password) {\n' +
+        "31:         return NextResponse.json({ error: 'missing fields' }, { status: 400 });\n" +
+        '32:     }\n' +
+        '33: \n' +
+        '34:     const newUser = {\n' +
+        '35:         id: Math.random().toString(36).substring(7),\n' +
+        '36:         name,\n' +
+        '37:         email,\n' +
+        '38:         password,\n' +
+        '39:         createdAt: new Date().toISOString()\n' +
+        '40:     };\n' +
+        '41: \n' +
+        '42:     return NextResponse.json(newUser, { status: 201 });\n' +
+        '43: }\n' +
+        '44: \n' +
+        '45: export async function PUT(req: NextRequest) {\n' +
+        '46:     const body = await req.json();\n' +
+        '47:     const { id, ...updates } = body;\n' +
+        '48: \n' +
+        "49:     let user: any = { id, name: 'Old Name', email: 'old@example.com' };\n" +
+        '50: \n' +
+        '51:     user = { ...user, ...updates };\n' +
+        '52: \n' +
+        '53:     return NextResponse.json(user);\n' +
+        '54: }\n' +
+        '55: \n' +
+        '\n' +
+        '... [74 lines compressed to save tokens] ...\n' +
+        '\n' +
+        '130:     return found;\n' +
+        '131: }\n' +
+        '132: \n' +
+        '133: function processData(data: any) {\n' +
+        "134:     if (typeof data === 'string') {\n" +
+        '135:         return data.toUpperCase();\n' +
+        "136:     } else if (typeof data === 'number') {\n" +
+        '137:         return data * 2;\n' +
+        '138:     } else if (Array.isArray(data)) {\n' +
+        '139:         return data.map(i => processData(i));\n' +
+        "140:     } else if (typeof data === 'object') {\n" +
+        '141:         const result: any = {};\n' +
+        '142:         for (const key in data) {\n' +
+        '143:             result[key] = processData(data[key]);\n' +
+        '144:         }\n' +
+        '145:         return result;\n' +
+        '146:     }\n' +
+        '147:     return data;\n' +
+        '148: }\n' +
+        '149: \n' +
+        '150: export async function CONNECT(req: NextRequest) {\n' +
+        '151:     const result = processData(users);\n' +
+        '152:     return NextResponse.json(result);\n' +
+        '153: }\n' +
+        '154: \n' +
+        '155: function deepMerge(target: any, source: any) {\n' +
+        '156:     for (const key in source) {\n' +
+        '157:         if (source[key] instanceof Object) {\n' +
+        '158:             Object.assign(source[key], deepMerge(target[key], source[key]));\n' +
+        '159:         }\n' +
+        '160:     }\n' +
+        '161:     Object.assign(target || {}, source);\n' +
+        '162:     return target;\n' +
+        '163: }\n' +
+        '164: \n' +
+        '165: function buggyMerge() {\n' +
+        '166:     const a = { x: 1, y: { z: 2 } };\n' +
+        '167:     const b = { y: { w: 3 } };\n' +
+        '168:     return deepMerge(a, b);\n' +
+        '169: }\n' +
+        '170: \n' +
+        '171: const heavyData = new Array(1000).fill(0).map((_, i) => ({\n' +
+        '172:     id: i,\n' +
+        '173:     value: Math.random(),\n' +
+        '174:     nested: {\n' +
+        '175:         a: 1,\n' +
+        '176:         b: 2,\n' +
+        '177:         c: 3,\n' +
+        '178:         d: 4,\n' +
+        '179:         e: 5\n' +
+        '180:     }\n' +
+        '181: }));\n' +
+        '182: \n' +
+        '183: function inefficientSearch(val: number) {\n' +
+        '184:     let found = null;\n' +
+        '18'... 6566 more characters,
+      name: undefined
+    }
+  ],
+  stream: false
 }
-[ISSUE COMMENT EVENT RECEIVED] {
-  action: 'edited',
-  repo: 'ShaikhWarsi/AscendPrep',
-  issueNumber: 1,
-  commenter: 'prix-ai-automation[bot]',
-  body: "❌ Failed to generate automated fixes: Cannot read properties of undefined (reading 'success')",
-  isPR: true,
-  timestamp: '2026-05-12T04:41:25.781Z'
-}
-[ISSUE COMMENT] Ignoring non-created action { action: 'edited' }
-[WEBHOOK RECEIVED] {
-  event: 'issue_comment',
-  action: 'edited',
-  repo: 'ShaikhWarsi/AscendPrep',
-  timestamp: '2026-05-12T04:41:25.786Z'
-}
-{"level":30,"time":1778560885787,"pid":26,"hostname":"r-rachit-tw-prininit-q3zqxkzy-3dbe2-zd69c","name":"probot","name":"server","name":"http","req":{"id":"JYdNEG, JYdNEG","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.91","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02af75-27bad3446139ea1e66cda34d","content-length":"12513","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"d5241c60-4dbc-11f1-9043-55d428b6ccd5","x-github-event":"issue_comment","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=3b8dea09a423ddbc9c608b93fe081c6a75bf4421","x-hub-signature-256":"sha256=a576e0465ead6cb4cf43151ce3da9130ff0d33b3db6b247701401e287865e54d","x-request-id":"JYdNEG, JYdNEG","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuOTEiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTYwOTQ1fQ.qnO1VWYX8MXu6Ge1yt4dSjjgLhEqZZpvgYVTYFAz-UU","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/zd69c"},"remoteAddress":"::ffff:10.16.14.160","remotePort":34598},"res":{"statusCode":200,"headers":{"x-powered-by":"Express"}},"responseTime":63,"msg":"POST / 200 - 63ms"}
+{"level":30,"time":1778569574002,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"server","name":"http","req":{"id":"pnh1b4, pnh1b4","method":"POST","url":"/","query":{},"params":{},"headers":{"x-forwarded-for":"140.82.115.36","x-forwarded-proto":"https","x-forwarded-port":"443","host":"rachit-tw-prininit.hf.space","x-amzn-trace-id":"Root=1-6a02d15c-3b89183578bafcdc2bd08d8c","content-length":"23323","user-agent":"GitHub-Hookshot/95806e3","accept":"*/*","content-type":"application/json","x-github-delivery":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","x-github-event":"pull_request","x-github-hook-id":"602229635","x-github-hook-installation-target-id":"3163975","x-github-hook-installation-target-type":"integration","x-hub-signature":"sha1=aa21784ea2a2725ef7967cacddb51ecc570b9c71","x-hub-signature-256":"sha256=2c8c3a69aa053da6febde1c800adc33cb38ce21e8bec0bb2c00901b853a5878a","x-request-id":"pnh1b4, pnh1b4","x-ip-token":"eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpcCI6IjE0MC44Mi4xMTUuMzYiLCJ1c2VyIjpudWxsLCJ1dWlkIjpudWxsLCJlcnJvciI6bnVsbCwiZXhwIjoxNzc4NTY5NjI0fQ.x1UxWdvd06uSImJ_YxmvWxAfR5XQlUTuBF7sWqS3g7s","x-direct-url":"https://rachit-tw-prininit.hf.space/--replicas/9hsz8"},"remoteAddress":"::ffff:10.16.1.102","remotePort":36309},"res":{"statusCode":202,"headers":{"x-powered-by":"Express"}},"responseTime":9002,"msg":"POST / 202 - 9002ms"}
 MEMORY_USAGE {
-  rss: '219 MB',
+  rss: '211 MB',
   heapUsed: '101 MB',
-  heapTotal: '110 MB',
-  external: '21 MB'
+  heapTotal: '105 MB',
+  external: '53 MB'
+}
+{
+  id: 'gen-1778569570-irQxy8b96xwtPYlSZcLl',
+  object: 'chat.completion',
+  created: 1778569570,
+  model: 'openai/gpt-oss-120b:free',
+  provider: 'OpenInference',
+  system_fingerprint: null,
+  choices: [
+    {
+      index: 0,
+      logprobs: null,
+      finish_reason: 'stop',
+      native_finish_reason: 'stop',
+      message: [Object]
+    }
+  ],
+  usage: {
+    prompt_tokens: 13737,
+    completion_tokens: 136,
+    total_tokens: 13873,
+    cost: 0,
+    is_byok: false,
+    prompt_tokens_details: {
+      cached_tokens: 112,
+      cache_write_tokens: 0,
+      audio_tokens: 0,
+      video_tokens: 0
+    },
+    cost_details: {
+      upstream_inference_cost: 0,
+      upstream_inference_prompt_cost: 0,
+      upstream_inference_completions_cost: 0
+    },
+    completion_tokens_details: { reasoning_tokens: 149, image_tokens: 0, audio_tokens: 0 }
+  }
+}
+AI response time: 32788 ms
+TOKEN_USAGE {
+  action: 'LLM_CHAT',
+  model: 'openai/gpt-oss-120b:free',
+  inputTokens: 13629,
+  outputTokens: 2,
+  totalTokens: 13631,
+  responseLength: 4,
+  timestamp: '2026-05-12T07:06:43.074Z'
+}
+TOKEN_USAGE {
+  action: 'PR_REVIEW',
+  model: 'openai/gpt-oss-120b:free',
+  batchFiles: 0,
+  batchChars: 48035,
+  timestamp: '2026-05-12T07:06:43.074Z'
+}
+{"level":30,"time":1778569603075,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"RAW AI RESPONSE:\nLGTM"}
+{"level":30,"time":1778569603075,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"Parser: No issues found (LGTM or empty)"}
+{"level":30,"time":1778569603075,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"📊 Parser metric: lgtm = 0.3 (total: 1)"}
+MEMORY_USAGE {
+  rss: '211 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
+  external: '53 MB'
+}
+MEMORY_USAGE {
+  rss: '179 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
+  external: '53 MB'
+}
+MEMORY_USAGE {
+  rss: '161 MB',
+  heapUsed: '101 MB',
+  heapTotal: '105 MB',
+  external: '53 MB'
+}
+Attempt 1 failed. 3 retries left.
+Attempt 2 failed. 2 retries left.
+Attempt 3 failed. 1 retries left.
+Attempt 4 failed. 0 retries left.
+AI response time: 127043 ms
+TOKEN_USAGE {
+  action: 'PR_REVIEW',
+  model: 'openai/gpt-oss-120b:free',
+  batchFiles: 0,
+  batchChars: 6535,
+  timestamp: '2026-05-12T07:08:17.460Z'
+}
+{"level":30,"time":1778569697460,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"review: nothing obtained from AI for batch 1"}
+Submitting empty review for PR #1
+{"level":30,"time":1778569698721,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","name":"event","id":"0a478940-4dd1-11f1-80cc-fd13ce18d4df","msg":"PRIX Audit completed for PR #1"}
+[ANALYTICS] {"timestamp":"2026-05-12T07:08:18.721Z","event":"PR_REVIEW_COMPLETED","prNumber":1,"repo":"ShaikhWarsi/AscendPrep"}
+{"level":30,"time":1778569700718,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Successfully logged audit completion for ShaikhWarsi/AscendPrep PR #1"}
+{"level":30,"time":1778569700834,"pid":26,"hostname":"r-rachit-tw-prininit-e8jghxdh-bda9c-9hsz8","name":"probot","name":"probot","msg":"Successfully processed audit for PR #1"}
+MEMORY_USAGE {
+  rss: '163 MB',
+  heapUsed: '102 MB',
+  heapTotal: '106 MB',
+  external: '53 MB'
 }
