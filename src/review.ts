@@ -49,7 +49,7 @@ import {
 import {isDuplicateIssue, registerIssue, clearDedupCache} from './dedup'
 import {Inputs} from './inputs'
 import {analyzeStatic, formatStaticAnalysisFindings} from './static-analyzer'
-import {type Options, AIOptions} from './options'
+import {Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Prompts} from './prompts'
 import {getTokenCount} from './tokenizer'
@@ -468,280 +468,19 @@ const processedDiffs = new Set<string>()
 // DYNAMIC CONTEXT WINDOW
 // =============================================================================
 
-/**
- * Get adaptive context window based on diff size
- * Small diffs need less context, large diffs need more
- */
-const getContextWindow = (diffSize: number): number => {
-  if (diffSize <= 3) return 8 // Tiny change: minimal context
-  if (diffSize <= 10) return 15 // Small change: moderate context
-  if (diffSize <= 30) return 20 // Medium change: standard context
-  return 25 // Large change: expanded context
-}
+// Context windowing removed — review uses diff-only prompts
 
 // =============================================================================
 // TRIVIAL DIFF DETECTION (Fast Path)
 // =============================================================================
 
-/**
- * Detect if a diff is trivial (no logic changes)
- * Patterns: comments, whitespace, string literals, logging only
- */
-const isTrivialDiff = (diff: string): boolean => {
-  const lines = diff.split('\n')
-  let codeLines = 0
-  let trivialLines = 0
-
-  const trivialPatterns = [
-    /^\s*\/\/.*$/, // Single-line comments
-    /^\s*\/\*.*$/, // Multi-line comment start
-    /^\s*\*\/.*$/, // Multi-line comment end
-    /^\s*\*.*$/, // JSDoc/comment continuation
-    /^\s*$/, // Empty lines
-    /^\s*console\.(log|warn|error|info|debug)\s*\(/, // Logging
-    /^\s*debugger\s*;?$/, // Debugger statements
-    /^\s*\/\/\s*(TODO|FIXME|NOTE|HACK|XXX)/i, // Marker comments
-    /^[\+\-]\s*['"`]/, // String literal changes only
-    /^\s*import\s+.*\s+from\s+['"]/, // Import statement changes
-    /^\s*export\s+(default\s+)?/, // Export statement changes
-    /^\s*\}\s*$/, // Closing braces (formatting)
-    /^\s*\{\s*$/ // Opening braces (formatting)
-  ]
-
-  const logicPatterns = [
-    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,
-    /[\+\-\*\/\=\!\&\|\>\<]=?/,
-    /\b(true|false|null|undefined)\b/
-  ]
-
-  for (const line of lines) {
-    if (!line.startsWith('+') && !line.startsWith('-')) continue
-
-    const content = line.slice(1).trim()
-    if (content === '') continue
-
-    codeLines++
-
-    // Check if line matches trivial patterns
-    const isTrivial = trivialPatterns.some(p => p.test(content))
-
-    // Check if line contains logic (override trivial status)
-    const hasLogic = logicPatterns.some(p => p.test(content))
-
-    if (isTrivial && !hasLogic) {
-      trivialLines++
-    }
-  }
-
-  // If >80% of changed lines are trivial, treat as trivial diff
-  return codeLines > 0 && trivialLines / codeLines >= 0.8
-}
+// Trivial diff detection removed — unused after context removal
 
 // =============================================================================
 // MINIMUM ISSUE DENSITY CHECKS
 // =============================================================================
 
-/**
- * Check if file is suspicious infrastructure that should rarely be LGTM
- */
-const isSuspiciousInfrastructureFile = (filename: string): boolean => {
-  const suspiciousPatterns = [
-    /engine\./,
-    /core\./,
-    /worker/,
-    /queue/,
-    /cache/,
-    /storage/,
-    /database/,
-    /auth/,
-    /middleware/,
-    /router/,
-    /server/,
-    /api/,
-    /service/,
-    /manager/,
-    /controller/,
-    /handler/,
-    /process/,
-    /batch/,
-    /job/,
-    /task/,
-    /scheduler/,
-    /pool/,
-    /connection/,
-    /client/
-  ]
-
-  return suspiciousPatterns.some(pattern =>
-    pattern.test(filename.toLowerCase())
-  )
-}
-
-/**
- * Check if code contains complex async patterns that should have issues
- */
-const isComplexAsyncCode = (
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): boolean => {
-  const allPatches = patches.map(([, , p]) => p).join('\n')
-
-  // Look for complex async patterns that often have issues
-  const complexPatterns = [
-    /await.*await/, // Nested awaits
-    /async.*async/, // Multiple async functions
-    /Promise\.all/, // Promise.all without error handling
-    /Promise\.race/, // Promise.race (risky)
-    /setInterval/, // Timers
-    /setTimeout/, // Timers
-    /process\.nextTick/, // Event loop manipulation
-    /setImmediate/, // Event loop manipulation
-    /EventEmitter/, // Event emitters
-    /Stream/, // Streams
-    /Buffer/, // Buffer operations
-    /child_process/, // Child processes
-    /cluster/, // Clustering
-    /worker_threads/, // Worker threads
-    /fs\.(promises\.)?/, // File system async
-    /net\./, // Network operations
-    /http\./, // HTTP operations
-    /https\./, // HTTPS operations
-    /websocket/, // WebSockets
-    /socket\./ // Sockets
-  ]
-
-  return complexPatterns.some(pattern => pattern.test(allPatches))
-}
-
-/**
- * Check if file is core engine that should have strict review
- */
-const isEngineCoreFile = (filename: string): boolean => {
-  const corePatterns = [
-    /engine/,
-    /kernel/,
-    /runtime/,
-    /vm/,
-    /interpreter/,
-    /compiler/,
-    /parser/,
-    /lexer/,
-    /ast/,
-    /bytecode/,
-    /opcode/,
-    /memory/,
-    /gc/,
-    /heap/,
-    /stack/,
-    /thread/,
-    /process/,
-    /scheduler/,
-    /executor/,
-    /dispatcher/,
-    /orchestrator/
-  ]
-
-  return corePatterns.some(pattern => pattern.test(filename.toLowerCase()))
-}
-
-/**
- * Risk-based escalation: Determine if file requires deep review mode
- */
-const requiresDeepReview = (
-  filename: string,
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): boolean => {
-  // Critical file patterns
-  const criticalPatterns = [
-    /route\.ts$/, // API routes
-    /auth/, // Authentication
-    /password/, // Password handling
-    /eval/, // eval() usage
-    /recursive/, // Recursive functions
-    /worker/, // Worker threads
-    /queue/, // Queue systems
-    /cache/, // Caching
-    /storage/, // Storage
-    /database/, // Database
-    /middleware/, // Middleware
-    /router/, // Router
-    /server/, // Server
-    /api/, // API
-    /service/, // Services
-    /manager/, // Managers
-    /controller/, // Controllers
-    /handler/, // Handlers
-    /batch/, // Batch processing
-    /job/, // Job processing
-    /task/, // Task processing
-    /scheduler/, // Schedulers
-    /pool/, // Connection pools
-    /connection/, // Connections
-    /client/ // Client code
-  ]
-
-  // Security-sensitive patterns in content
-  const securityPatterns = [
-    /password/i,
-    /secret/i,
-    /token/i,
-    /key/i,
-    /auth/i,
-    /login/i,
-    /session/i,
-    /cookie/i,
-    /jwt/i,
-    /bcrypt/i,
-    /crypto/i,
-    /hash/i,
-    /encrypt/i,
-    /decrypt/i,
-    /sql/i,
-    /query/i,
-    /exec/i,
-    /spawn/i,
-    /child_process/i,
-    /eval/i,
-    /function\s*\(/i,
-    /require\s*\(/i,
-    /import\s+.*\s+from/i
-  ]
-
-  const isCriticalFile = criticalPatterns.some(pattern =>
-    pattern.test(filename.toLowerCase())
-  )
-  const hasSecurityContent = securityPatterns.some(pattern =>
-    pattern.test(fileContent)
-  )
-  const isEngineCore = isEngineCoreFile(filename)
-  const isSuspicious = isSuspiciousInfrastructureFile(filename)
-  const hasComplexAsync = isComplexAsyncCode(fileContent, patches)
-
-  return (
-    isCriticalFile ||
-    hasSecurityContent ||
-    isEngineCore ||
-    isSuspicious ||
-    hasComplexAsync
-  )
-}
-
-/**
- * Get enhanced context window for critical files
- */
-const getEnhancedContextWindow = (
-  filename: string,
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): number => {
-  if (requiresDeepReview(filename, fileContent, patches)) {
-    return 50 // Double context for critical files
-  }
-  return getContextWindow(
-    patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0)
-  )
-}
+// Risk escalation removed — review uses diff-only prompts
 
 // =============================================================================
 // HEURISTIC SKIP PATTERNS
@@ -783,16 +522,8 @@ const shouldSkipDiff = (diff: string): boolean => {
 /**
  * Get cached review response if available and not expired
  */
-const getCachedResponse = (cacheKey: string): string | null => {
-  const cached = responseCache.get(cacheKey)
-  if (!cached) return null
-
-  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
-    responseCache.delete(cacheKey)
-    return null
-  }
-
-  return cached.response
+const getCachedResponse = (_cacheKey: string): string | null => {
+  return null
 }
 
 /**
@@ -898,136 +629,18 @@ const evictExpiredCache = (): void => {
   }
 }
 
-/**
- * OPTIMIZATION: Build minimal context with DYNAMIC window sizing
- * Uses adaptive context window based on total diff size
- */
-const buildMinimalContext = (
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): {context: string; windowSize: number; totalDiffLines: number} => {
-  if (!fileContent) return {context: '', windowSize: 0, totalDiffLines: 0}
-
-  // Calculate total diff size for adaptive window
-  const totalDiffLines = patches.reduce((sum, [, , patch]) => {
-    return sum + patch.split('\n').length
-  }, 0)
-
-  // Get adaptive context window based on diff size
-  const contextWindow = getContextWindow(totalDiffLines)
-
-  const lines = fileContent.split('\n')
-  const contextLineSet = new Set<number>()
-
-  // Add lines within dynamic context window of each change
-  for (const [startLine, endLine] of patches) {
-    const startIdx = Math.max(0, startLine - contextWindow - 1)
-    const endIdx = Math.min(lines.length - 1, endLine + contextWindow - 1)
-    for (let i = startIdx; i <= endIdx; i++) {
-      contextLineSet.add(i)
-    }
-  }
-
-  // Build condensed context with line numbers
-  const sortedLines = Array.from(contextLineSet).sort((a, b) => a - b)
-  let result = ''
-  let lastLine = -2
-
-  for (const lineIdx of sortedLines) {
-    if (lineIdx > lastLine + 1) {
-      result += `\n...\n`
-    }
-    result += `${lineIdx + 1}: ${lines[lineIdx]}\n`
-    lastLine = lineIdx
-  }
-
-  return {
-    context: result.trim(),
-    windowSize: contextWindow,
-    totalDiffLines
-  }
-}
-
-/**
- * OPTIMIZATION: Trim context to fit token budget
- * Bug Fix #3: Aggressive compression with accurate token counting
- */
-const trimContext = (context: string, maxTokens: number): string => {
-  if (!context) return ''
-
-  const tokens = getTokenCount(context)
-  if (tokens <= maxTokens) return context
-
-  // Bug Fix #3: More aggressive trimming - use actual token ratio
-  const lines = context.split('\n')
-  const currentTokensPerLine = tokens / lines.length
-  const keepLines = Math.floor(maxTokens / Math.max(currentTokensPerLine, 5))
-
-  if (keepLines >= lines.length) return context
-
-  // Keep beginning (imports/definitions) and end (changes), compress middle
-  const headLines = Math.floor(keepLines * 0.4) // 40% from start
-  const tailLines = Math.floor(keepLines * 0.6) // 60% from end (near changes)
-
-  const head = lines.slice(0, headLines)
-  const tail = lines.slice(-tailLines)
-  const removedCount = lines.length - headLines - tailLines
-
-  return `${head.join('\n')}\n\n... [${removedCount} lines compressed to save tokens] ...\n\n${tail.join('\n')}`
-}
-
-/**
- * Bug Fix #3: Detect and compress repetitive code blocks
- */
-const compressRepetitiveBlocks = (content: string): string => {
-  if (!content) return ''
-
-  const lines = content.split('\n')
-  const compressed: string[] = []
-  let repeatCount = 0
-  let lastLine = ''
-  let inRepetitiveBlock = false
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-
-    // Detect repetitive patterns (similar lines with only number/identifier changes)
-    const linePattern = line
-      .replace(/\d+/g, '#')
-      .replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
-    const lastPattern = lastLine
-      .replace(/\d+/g, '#')
-      .replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
-
-    if (linePattern === lastPattern && linePattern.includes('=')) {
-      repeatCount++
-      inRepetitiveBlock = true
-      if (repeatCount === 1) {
-        compressed.push(line)
-      } else if (repeatCount === 3) {
-        compressed.push('  // ... similar lines ...')
-      }
-    } else {
-      if (inRepetitiveBlock && repeatCount > 2) {
-        compressed.push(lines[i - 1]) // Add last repetitive line
-      }
-      repeatCount = 0
-      inRepetitiveBlock = false
-      compressed.push(line)
-    }
-    lastLine = line
-  }
-
-  return compressed.join('\n')
-}
+// Context building removed — review uses diff-only prompts
 
 export const codeReview = async (
   lightBot: Bot,
   heavyBot: Bot,
   options: Options,
-  prompts: Prompts
+  prompts: Prompts,
+  plan?: string,
+  forceOversizeReview?: boolean
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   const commenter: Commenter = new Commenter()
+  commenter.strictMode = options.strictMode
   const project = new Project()
 
   // CRITICAL: Reset filter metrics at start of new PR review
@@ -1206,6 +819,89 @@ export const codeReview = async (
     base: context.payload.pull_request.base.sha,
     head: context.payload.pull_request.head.sha
   })
+
+  // Calculate total lines changed
+  const totalLinesChanged = targetBranchDiff.data.files
+    ? targetBranchDiff.data.files.reduce(
+        (sum: number, f: any) => sum + (f.changes || 0),
+        0
+      )
+    : 0
+
+  // Plan-based line limit enforcement
+  if (!forceOversizeReview || plan !== 'pro') {
+    if (plan === 'free' && totalLinesChanged > 1000) {
+      info(
+        `Skipping PR #${prNumber}: free tier limit (1000 lines) exceeded: ${totalLinesChanged} lines`
+      )
+      await commenter.comment(
+        '❌ **PR Too Large for Free Tier**\n\nThis PR has **' +
+          totalLinesChanged +
+          ' lines** changed, which exceeds the free tier limit of **1,000 lines**.\n\n🚀 **Upgrade to Starter or Pro** → https://www.prixai.xyz/dashboard/settings/billing\n🎁 **Get PRIX Free Forever** through our Affiliate Program → https://www.prixai.xyz/affiliate',
+        'PR_TOO_LARGE',
+        'create'
+      )
+      return {verifiedSuggestions: []}
+    }
+
+    if (plan === 'starter' && totalLinesChanged > 30000) {
+      info(
+        `Skipping PR #${prNumber}: starter tier limit (30000 lines) exceeded: ${totalLinesChanged} lines`
+      )
+      await commenter.comment(
+        '❌ **PR Too Large for Starter Tier**\n\nThis PR has **' +
+          totalLinesChanged +
+          ' lines** changed, which exceeds the Starter tier limit of **30,000 lines**.\n\n🚀 **Upgrade to Pro** at just **$2.99/mo** → https://www.prixai.xyz/dashboard/settings/billing',
+        'PR_TOO_LARGE',
+        'create'
+      )
+      return {verifiedSuggestions: []}
+    }
+
+    if (
+      plan === 'pro' &&
+      totalLinesChanged > 50000 &&
+      totalLinesChanged <= 60000
+    ) {
+      info(
+        `PR #${prNumber}: pro tier 50k limit hit — ${totalLinesChanged} lines, instructing to use !prix review`
+      )
+      await commenter.comment(
+        '⚠️ **Large PR Detected**\n\nThis PR has **' +
+          totalLinesChanged +
+          ' lines** changed. Very large PRs are often vibe-coded and harder to review thoroughly. We recommend splitting into multiple smaller PRs.\n\nIf you still want to proceed, comment `!prix review` on this PR to force review.',
+        'PR_TOO_LARGE',
+        'create'
+      )
+      return {verifiedSuggestions: []}
+    }
+  }
+
+  // Universal hard cap at 60k (even force review cannot bypass)
+  if (totalLinesChanged > 60000) {
+    info(
+      `Skipping PR #${prNumber}: hard 60k cap exceeded: ${totalLinesChanged} lines`
+    )
+    await commenter.comment(
+      '❌ **PR Exceeds Maximum Size**\n\nThis PR has **' +
+        totalLinesChanged +
+        ' lines** changed, which exceeds our maximum review capacity of **60,000 lines**. This PR was likely vibe-coded — please split it into multiple smaller PRs for better review quality.\n\nIf you believe this is a mistake, contact us at support@prixai.xyz or visit https://www.prixai.xyz/feedback',
+      'PR_TOO_LARGE',
+      'create'
+    )
+    return {verifiedSuggestions: []}
+  }
+
+  // Paid tier: select review model based on total lines changed
+  const isPaid = plan && plan !== 'free' && plan !== 'none'
+  if (isPaid && targetBranchDiff.data.files) {
+    const selectedModel = Options.selectReviewModel(totalLinesChanged)
+    info(
+      `Paid tier review: ${totalLinesChanged} lines changed → using ${selectedModel}`
+    )
+    const paidAIOptions = new AIOptions(selectedModel)
+    heavyBot = new Bot(options, paidAIOptions, Options.PAID_REVIEW_FALLBACKS)
+  }
 
   const incrementalFiles = incrementalDiff.data.files
   const targetBranchFiles = targetBranchDiff.data.files
@@ -1416,11 +1112,20 @@ export const codeReview = async (
           if (patchLines == null) {
             continue
           }
-          const hunks = parsePatch(patch)
-          if (hunks == null) {
-            continue
-          }
-          const hunksStr = `
+          let hunksStr: string
+          if (isSmallNonLogicHunk(patch)) {
+            hunksStr = `
+---surgical_hunk---
+\`\`\`diff
+${patch}
+\`\`\`
+`
+          } else {
+            const hunks = parsePatch(patch)
+            if (hunks == null) {
+              continue
+            }
+            hunksStr = `
 ---new_hunk---
 \`\`\`
 ${hunks.newHunk}
@@ -1431,6 +1136,7 @@ ${hunks.newHunk}
 ${hunks.oldHunk}
 \`\`\`
 `
+          }
           patches.push([
             patchLines.newHunk.startLine,
             patchLines.newHunk.endLine,
@@ -1445,12 +1151,21 @@ ${hunks.oldHunk}
             Array<[number, number, string]>
           ]
         } else if (file.status === 'added' && fileContent.length > 0) {
-          // NEW FILE FALLBACK: Create a synthetic hunk from the full file content
+          // NEW FILE FALLBACK: Create a trimmed synthetic hunk — cap at 50 lines to stay within payload limits
           const totalLines = fileContent.split('\n').length
+          const maxPreviewLines = 50
+          const previewLines = fileContent
+            .split('\n')
+            .slice(0, maxPreviewLines)
+            .join('\n')
+          const truncatedNote =
+            totalLines > maxPreviewLines
+              ? `\n... [file truncated: ${totalLines - maxPreviewLines} lines omitted — ${totalLines} total]`
+              : ''
           const syntheticHunk = `
 ---new_hunk---
 \`\`\`
-${fileContent}
+${previewLines}${truncatedNote}
 \`\`\`
 
 ---old_hunk---
@@ -1458,9 +1173,13 @@ ${fileContent}
 (empty - new file)
 \`\`\`
 `
-          patches.push([1, totalLines, syntheticHunk])
+          patches.push([
+            1,
+            Math.min(totalLines, maxPreviewLines),
+            syntheticHunk
+          ])
           console.log(
-            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines)`
+            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines, preview: ${Math.min(totalLines, maxPreviewLines)} lines)`
           )
           return [file.filename, fileContent, fileDiff, patches] as [
             string,
@@ -1593,6 +1312,46 @@ ${fileContent}
         staticAnalysisResult.findings
       )
 
+      // Static analysis bypass: if ALL findings are syntax-only (no logic/security),
+      // emit them directly as review comments and skip the LLM call entirely
+      const syntaxOnlyRules = ['syntax-balance', 'ts-syntax', 'style-semicolon']
+      const allSyntaxOnly =
+        staticAnalysisResult.findings.length > 0 &&
+        staticAnalysisResult.findings.every(f =>
+          syntaxOnlyRules.includes(f.rule || '')
+        )
+
+      if (allSyntaxOnly) {
+        info(
+          `Static bypass for ${filename}: ${staticAnalysisResult.findings.length} syntax-only issues, skipping LLM`
+        )
+        for (const finding of staticAnalysisResult.findings) {
+          const issueSeverity =
+            finding.severity === 'error' ? 'critical' : 'minor'
+          const lineNum = finding.line || 1
+          await commenter.bufferReviewComment(
+            filename,
+            lineNum,
+            lineNum + 1,
+            `**${finding.severity.toUpperCase()}**: ${finding.message}`,
+            true,
+            undefined,
+            'strong',
+            undefined,
+            'Syntax error that may cause runtime failures',
+            {
+              severity: issueSeverity,
+              type: 'syntax',
+              title: `Syntax error: ${finding.message}`,
+              description: finding.message
+            }
+          )
+          reviewCount++
+          issueCount++
+        }
+        return
+      }
+
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
         ins.description += `\n\n### Architectural Rules\n${archRules}`
@@ -1610,57 +1369,7 @@ ${fileContent}
         info(`Using light model for ${filename}: ${routingReason}`)
       }
 
-      // =============================================================================
-      // OPTIMIZATION 5: FAST PATH FOR TRIVIAL DIFFS
-      // =============================================================================
-      const isTrivial = isTrivialDiff(allPatchesStr)
-
-      // --- RISK-BASED DYNAMIC CONTEXT WINDOW ---
-      const totalDiffLines = patches.reduce(
-        (sum, [, , patch]) => sum + patch.split('\n').length,
-        0
-      )
-      const contextWindow = getEnhancedContextWindow(
-        filename,
-        fileContent,
-        patches
-      )
-
-      // Log escalation for critical files
-      if (requiresDeepReview(filename, fileContent, patches)) {
-        info(
-          `🔥 DEEP REVIEW MODE: ${filename} (context: ${contextWindow} lines)`
-        )
-      }
-
-      // Bug Fix #3: Apply aggressive context compression
-      const {context: rawMinimalContext} = buildMinimalContext(
-        fileContent,
-        patches
-      )
-
-      // First pass: compress repetitive blocks
-      const compressedContext = compressRepetitiveBlocks(rawMinimalContext)
-
-      if (isTrivial) {
-        // Fast path: minimal context for trivial diffs
-        info(`Fast path for ${filename}: trivial diff, minimal context`)
-        ins.fileContent = trimContext(compressedContext, 500) // Reduced from 1000
-      } else {
-        // Standard path: adaptive context sizing
-        const isCritical = requiresDeepReview(filename, fileContent, patches)
-        // Bug Fix #3: Cap at MAX_TOTAL_PROMPT_TOKENS / 3 to leave room for patches
-        const tokenBudget = isCritical
-          ? Math.min(MAX_PROMPT_TOKENS * 1.5, 1500) // Reduced from 2x
-          : MAX_PROMPT_TOKENS
-        ins.fileContent = trimContext(compressedContext, tokenBudget)
-
-        // Log token usage for monitoring
-        const contentTokens = getTokenCount(ins.fileContent)
-        info(
-          `Context token usage for ${filename}: ${contentTokens} tokens (budget: ${tokenBudget})`
-        )
-      }
+      // Review uses diff-only prompts — no file context needed
 
       const batches: Array<Array<[number, number, string]>> = []
       let currentBatch: Array<[number, number, string]> = []
@@ -1698,11 +1407,6 @@ ${fileContent}
 
         const batchIns = ins.clone()
         batchIns.patches = ''
-        // Bug Fix #3: Ensure batchIns inherits fileContent and staticAnalysis
-        // These are critical for review quality
-        if (!batchIns.fileContent && ins.fileContent) {
-          batchIns.fileContent = ins.fileContent
-        }
         if (!batchIns.staticAnalysis && ins.staticAnalysis) {
           batchIns.staticAnalysis = ins.staticAnalysis
         }
@@ -1736,34 +1440,19 @@ ${fileContent}
 
         // perform review for this batch
         try {
-          // CRITICAL DEBUG: Log actual prompt being sent to verify template interpolation
-          const actualPrompt = prompts.renderReviewFileDiff(batchIns)
-          info(`=== PROMPT DEBUG FOR ${filename} ===`)
-          info(`batchIns.fileContent exists: ${!!batchIns.fileContent}`)
-          info(
-            `batchIns.fileContent length: ${batchIns.fileContent?.length || 0}`
-          )
-          info(
-            `batchIns.fileContent preview: ${batchIns.fileContent?.substring(0, 100) || 'EMPTY'}...`
-          )
-          info(`batchIns.staticAnalysis exists: ${!!batchIns.staticAnalysis}`)
-          info(
-            `batchIns.staticAnalysis length: ${batchIns.staticAnalysis?.length || 0}`
-          )
-          info(
-            `batchIns.staticAnalysis preview: ${batchIns.staticAnalysis?.substring(0, 100) || 'EMPTY'}...`
-          )
-          info(`batchIns.patches length: ${batchIns.patches?.length || 0}`)
-          info(
-            `Contains literal $file_content: ${actualPrompt.includes('$file_content')}`
-          )
-          info(
-            `Contains literal $static_analysis: ${actualPrompt.includes('$static_analysis')}`
-          )
-          info(`Actual prompt preview: ${actualPrompt.substring(0, 500)}...`)
-          info(`=== END PROMPT DEBUG ===`)
+          let actualPrompt = prompts.renderReviewFileDiff(batchIns)
 
-          // OPTIMIZATION: Use selectedBot from model routing
+          // Size guard: truncate prompt if it exceeds payload limit
+          const MAX_PROMPT_CHARS = 100000
+          if (actualPrompt.length > MAX_PROMPT_CHARS) {
+            console.error(
+              `PROMPT_TOO_LARGE: ${filename} batch ${batchIndex + 1} — ${actualPrompt.length} chars, truncating`
+            )
+            actualPrompt =
+              actualPrompt.substring(0, MAX_PROMPT_CHARS) +
+              `\n\n[Prompt truncated: ${actualPrompt.length - MAX_PROMPT_CHARS} chars removed]`
+          }
+
           const [response, newIds] = await selectedBot.chat(
             actualPrompt,
             lastIds
@@ -2061,11 +1750,20 @@ ${fileContent}
             ) {
               lgtmCount += 1
 
-              // MINIMUM ISSUE DENSITY CHECK: Flag suspicious files that should have issues
-              const isSuspiciousFile =
-                isSuspiciousInfrastructureFile(filename) ||
-                isComplexAsyncCode(fileContent, patches) ||
-                isEngineCoreFile(filename)
+              // Check if file looks like core infrastructure (likely should have issues)
+              const suspiciousPatterns = [
+                /auth/i,
+                /security/i,
+                /database/i,
+                /engine/,
+                /worker/,
+                /queue/,
+                /cache/,
+                /middleware/
+              ]
+              const isSuspiciousFile = suspiciousPatterns.some(p =>
+                p.test(filename)
+              )
 
               if (isSuspiciousFile) {
                 info(
@@ -2359,8 +2057,10 @@ ${reviewedFiles}${skippedGenerated}
 
 ---
 
-💡 If this persists, try re-running the review.
-🚀 https://prixai.xyz`
+> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
+
+💡 Fixed or reviewed by **PRIX AI**  
+🚀 [prixai.xyz](https://prixai.xyz)`
 
         await commenter.submitReview(
           prNumber,
@@ -2379,8 +2079,10 @@ The current changes appear safe and production-ready based on static analysis.
 
 ---
 
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz`
+> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
+
+💡 Fixed or reviewed by **PRIX AI**  
+🚀 [prixai.xyz](https://prixai.xyz)`
 
         await commenter.submitReview(
           prNumber,
@@ -2539,6 +2241,23 @@ const parsePatch = (
     oldHunk: oldHunkLines.join('\n'),
     newHunk: newHunkLines.join('\n')
   }
+}
+
+/**
+ * Check if a raw hunk is small (≤5 changed lines) with no logic patterns.
+ * For these hunks, use surgical format (raw unified diff) instead of old+new split.
+ */
+const isSmallNonLogicHunk = (hunk: string): boolean => {
+  const lines = hunk
+    .split('\n')
+    .filter(l => l.startsWith('+') || l.startsWith('-'))
+  if (lines.length > 5) return false
+  const logicPatterns = [
+    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,
+    /[\+\-\*\/\=\!\&\|\>\<]=?/,
+    /\b(true|false|null|undefined)\b/
+  ]
+  return !lines.some(l => logicPatterns.some(p => p.test(l.slice(1))))
 }
 
 type Confidence = 'high' | 'medium' | 'low'
@@ -4057,45 +3776,49 @@ export const createRemedyPR = async ({
         continue
       }
 
-      // STRATEGY 1: Full File Replacement (Most stable)
-      // Pick the LAST suggestion with fullPatchedContent as it contains cumulative fixes
+      // Apply fixes cumulatively:
+      // 1. Start with full file patch (if any suggestion provides one)
+      // 2. Overlay remaining individual fixes via line splicing
       const suggestions = suggestionsByFile[filename]
-      const lastFullPatch = [...suggestions]
-        .reverse()
-        .find(s => s.fullPatchedContent)?.fullPatchedContent
 
-      if (lastFullPatch) {
-        info(
-          `📄 GIT_OPERATION: Applying full file patch for ${filename} (cumulative fixes)`
-        )
-        fs.writeFileSync(absFilename, lastFullPatch)
+      // Find the first full file patch (contains all fixes applied by autofix pipeline)
+      const fullPatch = suggestions.find(
+        s => s.fullPatchedContent
+      )?.fullPatchedContent
+
+      let content: string
+      if (fullPatch) {
+        info(`📄 GIT_OPERATION: Starting from full file patch for ${filename}`)
+        content = fullPatch
       } else {
-        // STRATEGY 2: Line Splicing (Fallback for suggestions without full context)
-        const content = fs.readFileSync(absFilename, 'utf8')
-        const lines = content.split('\n')
+        content = fs.readFileSync(absFilename, 'utf8')
+      }
 
-        // Sort by startLine descending to avoid line number shifts
-        const fileSuggestions = suggestions.sort(
-          (a, b) => b.startLine - a.startLine
-        )
+      const lines = content.split('\n')
 
-        for (const s of fileSuggestions) {
-          // Skip suggestions that have no remedy content to avoid deleting lines
-          const fixContent = s.suggestion || s.remedy || ''
-          if (!fixContent.trim()) {
-            warning(
-              `Skipping suggestion with empty remedy content at line ${s.startLine}`
-            )
-            continue
-          }
+      // Sort by startLine descending to avoid line number shifts
+      const sortedSuggestions = [...suggestions].sort(
+        (a, b) => b.startLine - a.startLine
+      )
 
-          const startIndex = s.startLine - 1
-          const numLinesToRemove = s.endLine - s.startLine + 1
-          lines.splice(startIndex, numLinesToRemove, fixContent)
+      for (const s of sortedSuggestions) {
+        // Skip suggestions whose fixes are already included in the full patch
+        if (fullPatch && s.fullPatchedContent) continue
+
+        const fixContent = s.suggestion || s.remedy || ''
+        if (!fixContent.trim()) {
+          warning(
+            `Skipping suggestion with empty remedy content at line ${s.startLine}`
+          )
+          continue
         }
 
-        fs.writeFileSync(absFilename, lines.join('\n'))
+        const startIndex = s.startLine - 1
+        const numLinesToRemove = s.endLine - s.startLine + 1
+        lines.splice(startIndex, numLinesToRemove, fixContent)
       }
+
+      fs.writeFileSync(absFilename, lines.join('\n'))
 
       modifiedFiles.push(filename)
       info(`✅ Applied ${suggestions.length} fix(es) to ${filename}`)
@@ -4208,18 +3931,28 @@ export const createRemedyPR = async ({
     const totalFiles = new Set(validSuggestions.map(s => s.filename)).size
 
     // Build fix previews grouped by severity if available
-    const buildFixPreview = (fixes: VerifiedSuggestion[]) =>
-      fixes
-        .map(s => {
-          const content =
-            s.suggestion || s.description || s.remedy || 'No preview available'
-          const preview = content.split('\n')[0].substring(0, 50)
-          const severity = s.severity ? `[${s.severity.toUpperCase()}] ` : ''
-          return `- ${severity}**${s.filename}:${s.startLine}** - ${preview}${
-            preview.length >= 50 ? '...' : ''
-          }`
-        })
-        .join('\n')
+    const buildFixPreview = (fixes: VerifiedSuggestion[]) => {
+      // Group fixes by file
+      const byFile: Record<string, string[]> = {}
+      for (const s of fixes) {
+        const key = s.filename || 'unknown'
+        if (!byFile[key]) byFile[key] = []
+        const preview = (s.suggestion || s.description || s.remedy || '')
+          .split('\n')[0]
+          .substring(0, 60)
+        const trimmed = preview.length >= 60 ? preview + '...' : preview
+        const emoji =
+          s.severity === 'critical'
+            ? '🔴'
+            : s.severity === 'major'
+              ? '🟠'
+              : '🟡'
+        byFile[key].push(`  - ${emoji} \`line ${s.startLine}\` — ${trimmed}`)
+      }
+      return Object.entries(byFile)
+        .map(([file, lines]) => `**${file}**\n${lines.join('\n')}`)
+        .join('\n\n')
+    }
 
     // Determine confidence tier for the entire PR
     type ConfidenceTier = 'high' | 'medium' | 'low'
@@ -4246,50 +3979,39 @@ export const createRemedyPR = async ({
       ? `[Draft] AI-generated fixes for PR #${prNumber}`
       : `AI-generated fixes for PR #${prNumber}`
 
-    // ACTION-FIRST: Lead with what was accomplished
     const prBody = `## 🤖 PRIX Auto-Fix for PR #${prNumber}
 
-**${confidenceEmoji} ${confidenceLabel}** | ${totalFixes} automated fix${totalFixes === 1 ? '' : 'es'} applied across ${totalFiles} file${totalFiles === 1 ? '' : 's'}
+${confidenceEmoji} ${confidenceLabel} — ${totalFixes} fix${totalFixes === 1 ? '' : 'es'} across ${totalFiles} file${totalFiles === 1 ? '' : 's'}
 
----
+### 🔧 Fixes Applied
 
-## 🔧 Applied Fixes
-
-Successfully modified **${totalFiles}** file${totalFiles === 1 ? '' : 's'} with **${totalFixes}** automated fix${totalFixes === 1 ? '' : 'es'}.
-
-### Fix Details
 ${buildFixPreview(validSuggestions)}
 
----
+### ✅ Validation
 
-## 📊 Validation Status
-
-| Category | Count | Description |
-|----------|-------|-------------|
-| ✅ Fully Verified | ${strongFixes.length} | AST + syntax validation passed |
-| ⚠️ Partially Verified | ${partialFixes.length} | Basic validation, may need review |
-| 🔍 Total Applied | ${totalFixes} | All fixes applied to files |
+| Status | Count |
+|--------|-------|
+| ✅ Fully Verified | ${strongFixes.length} |
+| ⚠️ Partially Verified | ${partialFixes.length} |
+| **Total Applied** | **${totalFixes}** |
 
 ${
   confidenceTier === 'high'
-    ? 'All fixes passed automated validation. Ready for merge after your review.'
+    ? 'All fixes passed validation. Review and merge when ready.'
     : confidenceTier === 'medium'
-      ? 'Most fixes passed validation. Please review changes and run tests before merging.'
-      : 'Fixes were applied but validation is incomplete. **Please run tests and verify compilation before merging.**'
+      ? 'Most fixes passed validation. Please review and run tests before merging.'
+      : 'Validation incomplete — review changes and run tests before merging.'
 }
 
----
-
-## 📝 Next Steps
-
-1. **Review** the changes in each file
-2. **Run tests** to verify behavior (${confidenceTier !== 'high' ? '*strongly recommended*' : 'recommended'})
-3. **Check compilation** - ensure the code builds successfully
-4. **Merge** when confident
+### 📋 Next Steps
+1. Review changes in each file
+2. Run tests to verify behavior
+3. Check compilation
+4. Merge when confident
 
 ---
 
-*Generated by PRIX AI - Autonomous Code Review*`
+*Generated by PRIX AI — Autonomous Code Review*`
 
     if (existingPR) {
       if (existingPR.state === 'open') {
@@ -4440,7 +4162,9 @@ export {recordPROutcome}
 export const run = async (
   probotContext: any,
   options: Options,
-  prompts: Prompts
+  prompts: Prompts,
+  plan?: string,
+  forceOversizeReview?: boolean
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
@@ -4478,7 +4202,14 @@ export const run = async (
   probotContext.log.info(`PRIX Audit starting for PR #${prNumber}`)
 
   try {
-    const result = await codeReview(lightBot, heavyBot, options, prompts)
+    const result = await codeReview(
+      lightBot,
+      heavyBot,
+      options,
+      prompts,
+      plan,
+      forceOversizeReview
+    )
     probotContext.log.info(`PRIX Audit completed for PR #${prNumber}`)
     return result
   } catch (err: any) {

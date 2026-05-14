@@ -76,6 +76,13 @@ class TokenThrottler {
   }
 }
 
+export class AllModelsFailedError extends Error {
+  constructor() {
+    super('All AI models failed after exhausting fallback chain')
+    this.name = 'AllModelsFailedError'
+  }
+}
+
 export class Bot {
   private api: AIClient | null = null
   private readonly options: Options
@@ -83,22 +90,31 @@ export class Bot {
   private currentModel: string
   private fallbackModels: string[]
 
-  constructor(options: Options, aiOptions: AIOptions) {
+  constructor(
+    options: Options,
+    aiOptions: AIOptions,
+    fallbackModels?: string[]
+  ) {
     this.options = options
     this.aiOptions = aiOptions
     this.currentModel = aiOptions.model
 
     // Setup fallback chain based on tier
-    if (Options.HEAVY_MODELS.includes(this.currentModel)) {
-      this.fallbackModels = [...Options.HEAVY_MODELS]
+    if (fallbackModels) {
+      this.fallbackModels = fallbackModels.filter(m => m !== this.currentModel)
+    } else if (Options.FREE_TIER_MODELS.includes(this.currentModel)) {
+      this.fallbackModels = Options.FREE_TIER_MODELS.filter(
+        m => m !== this.currentModel
+      )
+    } else if (Options.HEAVY_MODELS.includes(this.currentModel)) {
+      this.fallbackModels = Options.HEAVY_MODELS.filter(
+        m => m !== this.currentModel
+      )
     } else {
-      this.fallbackModels = [...Options.LIGHT_MODELS]
+      this.fallbackModels = Options.LIGHT_MODELS.filter(
+        m => m !== this.currentModel
+      )
     }
-
-    // Remove current model from fallbacks to avoid immediate repeat
-    this.fallbackModels = this.fallbackModels.filter(
-      m => m !== this.currentModel
-    )
 
     this.initClient()
   }
@@ -113,10 +129,19 @@ export class Bot {
       const currentDate = new Date().toISOString().split('T')[0]
       const limits = new TokenLimits(this.currentModel)
       const systemMessage = `${this.options.systemMessage}
-Knowledge cutoff: ${limits.knowledgeCutOff}
-Current date: ${currentDate}
-IMPORTANT: Entire response must be in ISO code: ${this.options.language}
-`
+Cutoff: ${limits.knowledgeCutOff}
+Date: ${currentDate}
+Language: ${this.options.language}`
+
+      const completionParams: Record<string, any> = {
+        temperature: this.options.modelTemperature,
+        model: this.currentModel
+      }
+
+      // Route paid OSS 120b through cheaper OpenRouter providers
+      if (this.currentModel === 'openai/gpt-oss-120b') {
+        completionParams.provider = {order: ['deallm', 'deepinfra']}
+      }
 
       this.api = new AIClient({
         apiBaseUrl: this.options.apiBaseUrl,
@@ -125,11 +150,8 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
         apiOrg: process.env.AI_API_ORG || undefined,
         debug: this.options.debug,
         maxModelTokens: limits.maxTokens,
-        maxResponseTokens: Math.min(1800, limits.responseTokens), // OPTIMIZATION: Cap at 1800 tokens
-        completionParams: {
-          temperature: this.options.modelTemperature,
-          model: this.currentModel
-        }
+        maxResponseTokens: Math.min(1800, limits.responseTokens),
+        completionParams
       })
       info(`Initialized AI client with model: ${this.currentModel}`)
     } else {
@@ -145,6 +167,9 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
     } catch (e: unknown) {
       if (e instanceof AIError) {
         warning(`AI communication error: ${e.message}`)
+      }
+      if (e instanceof AllModelsFailedError) {
+        throw e
       }
       return res
     }
@@ -209,6 +234,9 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
         // HARD PAYLOAD LIMIT - fail early before sending giant requests
         const MAX_PAYLOAD_CHARS = 120000
         if (messageSize > MAX_PAYLOAD_CHARS) {
+          error(
+            `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
+          )
           throw new Error(
             `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
           )
@@ -248,18 +276,17 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
                   throw e // Re-throw to fail immediately without retry
                 }
 
-                // 429 Rate Limit - can retry with model fallback
-                if (e?.status === 429 && this.fallbackModels.length > 0) {
+                // Any error: try fallback model if available (cycles through chain)
+                if (this.fallbackModels.length > 0) {
                   const nextModel = this.fallbackModels.shift()
                   if (nextModel) {
                     warning(
-                      `Rate limit hit for ${this.currentModel}. Switching to fallback: ${nextModel}`
+                      `Model ${this.currentModel} failed (${e?.status || e?.message}). Switching to fallback: ${nextModel}`
                     )
                     this.currentModel = nextModel
-                    this.initClient() // Re-initialize with new model
-                    // A5 Fix: clear conversation chain — new client has no message history
+                    this.initClient()
                     delete opts.parentMessageId
-                    throw e
+                    throw new AllModelsFailedError()
                   }
                 }
                 throw e
@@ -280,6 +307,10 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
       } catch (e: unknown) {
         if (e instanceof AIError) {
           info(`AI Error: ${e.message} (Last model used: ${this.currentModel})`)
+        } else if (e instanceof Error) {
+          error(
+            `Non-AI error in chat: ${e.message} (Last model used: ${this.currentModel})`
+          )
         }
       }
 

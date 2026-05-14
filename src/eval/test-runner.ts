@@ -174,7 +174,8 @@ export class TestRunner {
           'https://openrouter.ai/api/v1', // apiBaseUrl
           'en-US', // language
           false, // createRemedyPR
-          !this.options.skipAutoPR // enableAutoPR
+          !this.options.skipAutoPR, // enableAutoPR
+          false // strictMode
         )
 
         const prompts = new Prompts()

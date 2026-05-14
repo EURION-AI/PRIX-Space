@@ -233,18 +233,20 @@ export function parseStructuredResponse(raw: string): {
     console.log('PARSER: Extracted from markdown block')
   }
 
-  // 2. Try array boundaries first (model may return NDJSON array: [{...}, {...}])
-  if (!jsonMatch && raw.trimStart().startsWith('[')) {
-    const arrayStart = raw.indexOf('[')
-    const arrayEnd = raw.lastIndexOf(']')
-    if (arrayStart !== -1 && arrayEnd !== -1 && arrayEnd > arrayStart) {
-      jsonStr = raw.substring(arrayStart, arrayEnd + 1)
-      console.log('PARSER: Extracted using array boundaries')
+  // 1b. Try NDJSON FIRST (one JSON object per line) — most resilient format
+  // A single malformed line won't nuke the entire response
+  if (jsonStr.includes('\n')) {
+    const ndjsonResult = tryParseNDJSON(jsonStr)
+    if (ndjsonResult.issues.length > 0) {
+      console.log(
+        `PARSER: ✅ NDJSON parsing recovered ${ndjsonResult.issues.length} issues (per-line resilience)`
+      )
+      return {success: true, data: ndjsonResult}
     }
   }
 
-  // 3. Try to find JSON object boundaries if no markdown or array
-  if (!jsonMatch && jsonStr === raw) {
+  // 2. Try array boundaries (model may return NDJSON array: [{...}, {...}])
+  if (!jsonMatch && raw.trimStart().startsWith('[')) {
     const braceStart = raw.indexOf('{')
     const braceEnd = raw.lastIndexOf('}')
     if (braceStart !== -1 && braceEnd !== -1 && braceEnd > braceStart) {

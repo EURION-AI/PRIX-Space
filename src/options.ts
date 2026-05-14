@@ -47,22 +47,49 @@ export class Options {
 
   enableAutoPR: boolean // SECURITY: require explicit opt-in for auto PR creation
 
+  strictMode: boolean // When true, posts style/naming issues. When false, skips them to avoid "eslint bot syndrome"
+
+  static readonly FREE_TIER_MODELS = [
+    'openai/gpt-oss-120b:free',
+    'openai/gpt-oss-20b',
+    'qwen/qwen3-235b-a22b-2507'
+  ]
+
+  static readonly PAID_AUTOFIX_MODEL = 'openai/gpt-oss-120b'
+  static readonly PAID_PLAN_MODEL = 'qwen/qwen3-235b-a22b-2507'
+
+  static readonly PAID_REVIEW_FALLBACKS = [
+    'openai/gpt-oss-120b',
+    'qwen/qwen3-235b-a22b-2507'
+  ]
+
+  static readonly PAID_AUTOFIX_FALLBACKS = [
+    'openai/gpt-oss-120b',
+    'qwen/qwen3-235b-a22b-2507',
+    'openai/gpt-oss-20b'
+  ]
+
+  static readonly PAID_PLAN_FALLBACKS = [
+    'qwen/qwen3-235b-a22b-2507',
+    'openai/gpt-oss-120b',
+    'openai/gpt-oss-20b'
+  ]
+
+  static selectReviewModel(totalLinesChanged: number): string {
+    if (totalLinesChanged < 400) return 'openai/gpt-oss-120b:free'
+    if (totalLinesChanged < 3000) return 'qwen/qwen3-235b-a22b-2507'
+    return 'openai/gpt-oss-120b'
+  }
+
   static readonly HEAVY_MODELS = [
     'openai/gpt-oss-120b',
 
     'openai/gpt-oss-120b:free',
 
-    'moonshotai/kimi-k2-instruct-0905',
-
-    'qwen/qwen3-32b',
-
-    'deepseek-r1-distill-llama-70b',
-
-    'llama-3.3-70b-versatile',
+    'qwen/qwen3-235b-a22b-2507',
 
     'openai/gpt-oss-20b',
 
-    'meta-llama/llama-4-scout-17b-16e-instruct'
   ]
 
   static readonly LIGHT_MODELS = [
@@ -122,7 +149,9 @@ export class Options {
 
     createRemedyPR = false,
 
-    enableAutoPR = false
+    enableAutoPR = false,
+
+    strictMode = false
   ) {
     this.debug = debug
 
@@ -161,6 +190,8 @@ export class Options {
     this.createRemedyPR = createRemedyPR
 
     this.enableAutoPR = enableAutoPR
+
+    this.strictMode = strictMode
 
     this.lightTokenLimits = new TokenLimits(this.lightModel)
 
@@ -211,6 +242,8 @@ export class Options {
     info(`create_remedy_pr: ${this.createRemedyPR}`)
 
     info(`enable_auto_pr: ${this.enableAutoPR}`)
+
+    info(`strict_mode: ${this.strictMode}`)
   }
 
   checkPath(path: string): boolean {

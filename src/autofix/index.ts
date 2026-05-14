@@ -372,11 +372,29 @@ export function classifyIssue(
 
   // Syntax patterns
   if (
-    /\b(syntax|semicolon|type error|missing|typo|undefined variable)\b/.test(
+    /\b(syntax|semicolon|type error|missing|typo|undefined variable|unclosed|unmatched)\b/.test(
       text
     )
   ) {
     return 'syntax'
+  }
+
+  // Logic patterns (bugs that produce wrong results without crashing)
+  if (
+    /\b(logic|incorrect|wrong|inverted|off.by.one|flipped|swapped|reversed|should be|broken|filter|variance|denominator|clamp|check.*missing|no longer|forgot)\b/.test(
+      text
+    )
+  ) {
+    return 'logic'
+  }
+
+  // API/interface change patterns
+  if (
+    /\b(api|interface|contract|format changed|default.*changed|signature|parameter|return.*type|breaking)\b/.test(
+      text
+    )
+  ) {
+    return 'api'
   }
 
   return 'maintainability' // Default to review-only

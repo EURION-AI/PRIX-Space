@@ -8,6 +8,35 @@
 import {ApiCheckout} from '../api-checkout'
 import {Project, DiagnosticCategory} from 'ts-morph'
 
+function getIndentation(line: string): string {
+  const match = line.match(/^(\s*)/)
+  return match ? match[1] : ''
+}
+
+function normalizeIndentation(newCode: string, referenceLine: string): string {
+  const baseIndent = getIndentation(referenceLine)
+  const lines = newCode.split('\n')
+
+  let minIndent = Infinity
+  for (const line of lines) {
+    if (line.trim()) {
+      const indent = getIndentation(line).length
+      minIndent = Math.min(minIndent, indent)
+    }
+  }
+
+  if (minIndent === Infinity) return newCode
+
+  const normalized = lines.map(line => {
+    if (!line.trim()) return ''
+    const currentIndent = getIndentation(line).length
+    const relativeIndent = currentIndent - minIndent
+    return baseIndent + ' '.repeat(relativeIndent) + line.trimStart()
+  })
+
+  return normalized.join('\n')
+}
+
 export interface PatchRequest {
   filename: string
   functionName?: string
@@ -55,12 +84,15 @@ export const applyPatchAPI = async (
       const startIdx = Math.max(0, request.functionStartLine - 1)
       const endIdx = Math.min(originalLines.length, request.functionEndLine)
 
+      const referenceLine = originalLines[startIdx]
+      const normalizedCode = normalizeIndentation(request.newCode, referenceLine)
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
 
       modifiedContent = [
         ...before,
-        ...request.newCode.split('\n'),
+        ...normalizedCode.split('\n'),
         ...after
       ].join('\n')
     } else if (request.lineStart && request.lineEnd) {
@@ -68,12 +100,33 @@ export const applyPatchAPI = async (
       const startIdx = Math.max(0, request.lineStart - 1)
       const endIdx = Math.min(originalLines.length, request.lineEnd)
 
+      // SAFETY GUARD: Detect when LLM returns full file instead of just the fix
+      const originalRangeLen = endIdx - startIdx
+      const newCodeLines = request.newCode.split('\n')
+      let patchedNewCode = request.newCode
+      if (originalRangeLen > 0 && newCodeLines.length > originalRangeLen * 3) {
+        console.warn(
+          `[PATCH] LLM response (${newCodeLines.length} lines) is ${Math.round(newCodeLines.length / originalRangeLen)}x larger than target range (${originalRangeLen} lines). Attempting to extract only changed lines...`
+        )
+        const originalRange = originalLines.slice(startIdx, endIdx)
+        const extracted = extractChangedLines(originalRange, newCodeLines)
+        if (extracted && extracted.length > 0 && extracted.length <= originalRangeLen * 2) {
+          console.log(`[PATCH] Extracted ${extracted.length} changed lines from LLM response`)
+          patchedNewCode = extracted.join('\n')
+        } else {
+          console.warn(`[PATCH] Could not extract changed lines. Proceeding with full LLM response (risks duplication).`)
+        }
+      }
+
+      const referenceLine = originalLines[startIdx]
+      const normalizedCode = normalizeIndentation(patchedNewCode, referenceLine)
+
       const before = originalLines.slice(0, startIdx)
       const after = originalLines.slice(endIdx)
 
       modifiedContent = [
         ...before,
-        ...request.newCode.split('\n'),
+        ...normalizedCode.split('\n'),
         ...after
       ].join('\n')
     } else {
@@ -86,6 +139,20 @@ export const applyPatchAPI = async (
     const project = new Project({useInMemoryFileSystem: true})
     const ext = request.filename.endsWith('.tsx') ? '.tsx' : '.ts'
     const sourceFile = project.createSourceFile(`temp${ext}`, modifiedContent)
+
+    // PYTHON INDENTATION VALIDATION: Prevent LLM from breaking Python indentation
+    if (request.language === 'python') {
+      const indentationErrors = validatePythonIndentation(modifiedContent)
+      if (indentationErrors.length > 0) {
+        console.warn(
+          `[PATCH] ⚠️ Python indentation errors detected (${indentationErrors.length}):`
+        )
+        for (const err of indentationErrors.slice(0, 5)) {
+          console.warn(`  - line ${err.line}: ${err.message}`)
+        }
+        // Don't reject the patch - just warn. The git commit + PR review will catch real issues.
+      }
+    }
 
     // QUICK WORKAROUND: Skip validation entirely for autofix pipeline
     // The git commit + PR review process will catch real issues anyway
@@ -200,4 +267,111 @@ export async function rollbackPatchAPI(
       error: `Rollback failed: ${error}`
     }
   }
+}
+
+/**
+ * Extract changed lines from LLM response when it returns full file content instead of just the fix.
+ * Works by finding the first differing line between the original range and the LLM response.
+ */
+function extractChangedLines(originalRange: string[], llmOutput: string[]): string[] | null {
+  // Try to find where the original range starts within the LLM output
+  const originalStr = originalRange.join('\n').trim()
+
+  // If the original range appears exactly in the LLM output, find the changed portion
+  const fullOutput = llmOutput.join('\n')
+
+  // Strategy 1: Find the first meaningful difference
+  // Walk line by line and find where they diverge
+  let diffStart = -1
+  for (let i = 0; i < Math.min(originalRange.length, llmOutput.length); i++) {
+    if (originalRange[i].trim() !== llmOutput[i].trim()) {
+      diffStart = i
+      break
+    }
+  }
+
+  if (diffStart === -1) {
+    // No diff found - LLM returned identical content
+    return null
+  }
+
+  // Find the end of the changed section
+  let diffEnd = diffStart + 1
+  for (let i = diffStart + 1; i < llmOutput.length; i++) {
+    const origIdx = i - diffStart + diffStart
+    if (origIdx < originalRange.length && llmOutput[i].trim() === originalRange[origIdx].trim()) {
+      // Lines match again - the change is complete
+      break
+    }
+    diffEnd = i + 1
+  }
+
+  const changedLines = llmOutput.slice(diffStart, diffEnd)
+
+  // Basic sanity: don't extract absurdly long content
+  if (changedLines.length > originalRange.length * 3) {
+    return null
+  }
+
+  return changedLines
+}
+
+interface IndentationError {
+  line: number
+  message: string
+}
+
+/**
+ * Validate Python indentation to catch LLM-generated indentation bugs.
+ * Checks that:
+ * 1. Lines inside blocks (after `:`) have deeper indentation than the block starter
+ * 2. No code lines at column 0 unexpectedly (e.g., inside a function body)
+ * 3. Indentation doesn't jump by unreasonable amounts
+ */
+function validatePythonIndentation(code: string): IndentationError[] {
+  const errors: IndentationError[] = []
+  const lines = code.split('\n')
+  let inDedentedBlock = false
+  let blockIndent = 0
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const trimmed = line.trim()
+
+    // Skip empty lines, comments, and strings
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
+      continue
+    }
+
+    const indent = line.length - line.trimStart().length
+
+    // Detect block starters (lines ending with ':')
+    if (trimmed.endsWith(':') && !trimmed.startsWith('#')) {
+      blockIndent = indent
+      inDedentedBlock = true
+      continue
+    }
+
+    // If we're inside a block, the next non-empty line should be indented more
+    if (inDedentedBlock && trimmed) {
+      if (indent <= blockIndent && !trimmed.startsWith('#') && !trimmed.startsWith('"""') && !trimmed.startsWith("'''")) {
+        errors.push({
+          line: i + 1,
+          message: `Expected indented block body after line ending with ':', found indentation ${indent} (expected > ${blockIndent})`
+        })
+      }
+      inDedentedBlock = false
+    }
+
+    // Check for unreasonable indentation jumps (more than 8 spaces per level)
+    if (indent > 0 && indent % 4 !== 0 && indent % 2 !== 0) {
+      // Odd indentation - possible tab/space mix
+      errors.push({
+        line: i + 1,
+        message: `Suspicious indentation: ${indent} spaces (not a multiple of 2 or 4)`
+      })
+    }
+  }
+
+  return errors
 }

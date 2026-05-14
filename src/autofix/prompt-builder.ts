@@ -17,6 +17,8 @@ export interface IssueDetails {
     | 'reliability'
     | 'maintainability'
     | 'syntax'
+    | 'logic'
+    | 'api'
   lineStart: number
   lineEnd: number
 }
@@ -34,7 +36,9 @@ export const AUTOFIXABLE_CATEGORIES = [
   'performance', // O(n²)→O(n), memory leaks, etc
   'security', // SQL injection, XSS, unsafe eval
   'reliability', // Null checks, error handling, race conditions
-  'syntax' // Missing semicolons, type errors
+  'syntax', // Missing semicolons, type errors
+  'logic', // Wrong comparisons, off-by-one, inverted logic
+  'api' // Changed defaults, breaking signature changes
 ] as const
 
 export const REVIEW_ONLY_CATEGORIES = [
@@ -58,34 +62,16 @@ export function buildAutofixPrompt(
   context: ExtractedContext,
   issue: IssueDetails
 ): AutofixPrompt {
-  const systemPrompt = `You are a precise code fix generator.
+  const systemPrompt = `Fix the issue. Return ONLY fixed code. No explanations, no markdown.
 
-TASK: Fix the specific issue in the provided code.
-
-RULES:
-1. Return ONLY the fixed code - no explanations, no markdown blocks, no "Here's the fix"
-2. Preserve all existing behavior unless the issue requires changing it
-3. Keep the same function/class structure and exports
-4. Maintain TypeScript types exactly as they are
-5. Do not add comments explaining the fix unless the original had comments
-6. Match the original code style (indentation, naming, etc)
-
-OUTPUT FORMAT:
-Return ONLY the complete, fixed function/class/code block ready to be copy-pasted into the file.
-
-CRITICAL RULES:
-1. MATCH FORMAT EXACTLY: If the code provided is an anonymous arrow function \`(args) => { ... }\`, return an anonymous arrow function. DO NOT add a name or change it to \`function name() { ... }\`.
-2. NO MARKDOWN: Do not use \` \`\`\`typescript \` blocks. Return raw text only.
-3. NO EXPLANATIONS: Do not include any text like "Here is the fix" or "The issue was...".
-4. COMPLETE CODE: Return the entire block, including all closing braces. Do not truncate.
-5. NO IMPORTS: Do not add new \`import\` statements into the function block.
-
-DO NOT:
-- Add markdown code blocks (\`\`\`)
-- Explain what you changed
-- Include issue description in output
-- Return partial snippets that break compilation
-- Rename anonymous functions`
+Rules:
+- Preserve exact indentation (drop-in replacement)
+- Preserve existing behavior, types, and signatures
+- Match original code style (indentation, naming)
+- Keep same function/class structure and exports
+- No new imports inside function block
+- Return complete code with all closing braces
+- No markdown fences, no explanations, no issue description in output`
 
   const userPrompt = buildUserPrompt(context, issue)
 
@@ -158,8 +144,22 @@ function buildUserPrompt(
   parts.push(`- Fix the ${issue.category} issue: ${issue.title}`)
   parts.push(`- Preserve all existing behavior`)
   parts.push(`- Do not remove any functionality`)
-  parts.push(`- Keep the same TypeScript types`)
-  parts.push(`- Return the complete fixed function/class`)
+  if (context.containingFunction) {
+    parts.push(`- Keep the same types and function signature`)
+    parts.push(`- Return the complete fixed function`)
+  } else {
+    parts.push(
+      `- Return ONLY the replacement for the target lines, NOT the entire file`
+    )
+    parts.push(
+      `- Do NOT include imports, surrounding context, or any code outside the target range`
+    )
+  }
+  if (context.language === 'python') {
+    parts.push(
+      `- PRESERVE EXACT INDENTATION: Match the original indentation level exactly. Do not add or remove leading spaces. Python uses whitespace as syntax - wrong indentation WILL break the code.`
+    )
+  }
   parts.push(`- NO explanations, ONLY code`)
   parts.push('')
 
@@ -169,112 +169,4 @@ function buildUserPrompt(
   return parts.join('\n')
 }
 
-/**
- * Example prompts for different issue types
- */
-export const EXAMPLE_PROMPTS = {
-  performance: `Issue Type: PERFORMANCE
-Severity: MAJOR
-File: lib/utils/search.ts
-Function: inefficientSearch
-
-ISSUE:
-Quadratic search algorithm
-
-The function uses an O(n²) nested loop search unnecessarily.
-
-CURRENT FUNCTION CODE (lines 1-9):
-\`\`\`typescript
-function inefficientSearch(data, target) {
-  for (let i = 0; i < data.length; i++) {
-    for (let j = 0; j < data.length; j++) {
-      if (data[j] === target) {
-        return data[j]
-      }
-    }
-  }
-}
-\`\`\`
-
-NOTE: The issue is located at lines 2-7 within the function above.
-
-REQUIREMENTS:
-- Fix the performance issue: Quadratic search algorithm
-- Optimize to O(n) complexity
-- Preserve all existing behavior
-- Do not remove any functionality
-- Keep the same TypeScript types
-- Return the complete fixed function
-- NO explanations, ONLY code
-
-RETURN THE FIXED CODE NOW:`,
-
-  security: `Issue Type: SECURITY
-Severity: MAJOR
-File: api/handlers.ts
-Function: processUserInput
-
-ISSUE:
-Unsafe eval execution
-
-Code uses eval() on user input which enables arbitrary code execution.
-
-CURRENT FUNCTION CODE (lines 1-4):
-\`\`\`typescript
-function processUserInput(input: string) {
-  const result = eval(input);
-  return result;
-}
-\`\`\`
-
-NOTE: The issue is located at line 2 within the function above.
-
-REQUIREMENTS:
-- Fix the security issue: Unsafe eval execution
-- Use JSON.parse for JSON data, or structured parsing
-- Preserve the function signature and return type
-- Do not remove any functionality
-- Keep the same TypeScript types
-- Return the complete fixed function
-- NO explanations, ONLY code
-
-RETURN THE FIXED CODE NOW:`,
-
-  nullsafety: `Issue Type: RELIABILITY
-Severity: MAJOR
-File: utils/merge.ts
-Function: deepMerge
-
-ISSUE:
-Potential null reference
-
-Object property access without null check can crash on null/undefined.
-
-CURRENT FUNCTION CODE (lines 1-9):
-\`\`\`typescript
-function deepMerge(target: any, source: any) {
-  for (const key in source) {
-    if (typeof source[key] === 'object') {
-      target[key] = deepMerge(target[key], source[key]);
-    } else {
-      target[key] = source[key];
-    }
-  }
-  return target;
-}
-\`\`\`
-
-NOTE: The issue is located at lines 2-7 within the function above.
-
-REQUIREMENTS:
-- Fix the reliability issue: Potential null reference
-- Add proper null/undefined checks
-- Handle edge cases (null target, null source)
-- Preserve all existing behavior for valid inputs
-- Do not remove any functionality
-- Keep the same TypeScript types
-- Return the complete fixed function
-- NO explanations, ONLY code
-
-RETURN THE FIXED CODE NOW:`
-}
+// EXAMPLE_PROMPTS removed — unused
