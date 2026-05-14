@@ -55,7 +55,7 @@ export class Options {
     'qwen/qwen3-235b-a22b-2507'
   ]
 
-  static readonly PAID_AUTOFIX_MODEL = 'openai/gpt-oss-120b:free'
+  static readonly PAID_AUTOFIX_MODEL = 'openai/gpt-oss-120b'
   static readonly PAID_PLAN_MODEL = 'qwen/qwen3-235b-a22b-2507'
 
   static readonly PAID_REVIEW_FALLBACKS = [

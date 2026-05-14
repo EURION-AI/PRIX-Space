@@ -70,8 +70,10 @@ export const getReviewDuration = (): string => {
 
 export const PRIX_FOOTER = `---
 
+> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
+
 💡 Fixed or reviewed by **PRIX AI**  
-🚀 https://prixai.xyz`
+🚀 [prixai.xyz](https://prixai.xyz)`
 
 export const COMMENT_REPLY_TAG =
   '<!-- This is an auto-generated reply by PRIX AI -->'

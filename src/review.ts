@@ -2376,8 +2376,10 @@ ${reviewedFiles}${skippedGenerated}
 
 ---
 
-💡 If this persists, try re-running the review.
-🚀 https://prixai.xyz`
+> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
+
+💡 Fixed or reviewed by **PRIX AI**  
+🚀 [prixai.xyz](https://prixai.xyz)`
 
         await commenter.submitReview(
           prNumber,
@@ -2396,8 +2398,10 @@ The current changes appear safe and production-ready based on static analysis.
 
 ---
 
-💡 Fixed or reviewed by PRIX AI
-🚀 https://prixai.xyz`
+> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
+
+💡 Fixed or reviewed by **PRIX AI**  
+🚀 [prixai.xyz](https://prixai.xyz)`
 
         await commenter.submitReview(
           prNumber,

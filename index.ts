@@ -419,7 +419,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     // CORS configuration
     router.use((req: any, res: any, next: any) => {
       const origin = req.headers.origin
-      const allowedOrigins = ['https://www.prixai.xyz', 'http://localhost:3000']
+      const allowedOrigins = ['https://www.prixai.xyz', 'https://prixai.xyz', 'http://localhost:3000']
 
       if (origin && allowedOrigins.includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin)
@@ -547,9 +547,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             const eligibility = await verifyEligibility(
               githubId,
               repoFullName,
-              isPrivate
+              isPrivate,
+              'review'
             )
             userPlan = eligibility.plan
+            const usageWarning = eligibility.warning
 
             if (!eligibility.eligible) {
               app.log.info(
@@ -635,6 +637,20 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     app.log.error(
                       `Failed to log audit completion: ${logErr.message}`
                     )
+                  }
+
+                  if (usageWarning) {
+                    try {
+                      await context.octokit.issues.createComment({
+                        owner: repo.owner,
+                        repo: repo.repo,
+                        issue_number: prNumber,
+                        body: usageWarning
+                      })
+                      app.log.info(`Posted usage warning on PR #${prNumber}`)
+                    } catch (warnErr: any) {
+                      app.log.error(`Failed to post usage warning: ${warnErr.message}`)
+                    }
                   }
                 } catch (auditErr: any) {
                   Sentry?.captureException?.(auditErr, {
@@ -1048,7 +1064,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     const eligibility = await verifyEligibility(
       context.payload.repository.owner.id,
       repoFullName,
-      context.payload.repository.private
+      context.payload.repository.private,
+      'plan'
     )
 
     if (!eligibility.eligible) {
@@ -1058,7 +1075,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         issue_number: issueNumber,
         body: `❌ **Planning Ineligible**: ${eligibility.reason}${
           eligibility.usageUsed !== undefined
-            ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used across all PRIX services.`
+            ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used.`
             : ''
         }`
       })
@@ -1068,6 +1085,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       })
       return
     }
+
+    const usgWarning = eligibility.warning
 
     const lockKey = `${repoFullName}:${issueNumber}`
     repoLocks.add(lockKey)
@@ -1114,6 +1133,14 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           getOptionsFn,
           eligibility.plan
         )
+        if (usgWarning) {
+          await context.octokit.issues.createComment({
+            owner: repo.owner,
+            repo: repo.repo,
+            issue_number: issueNumber,
+            body: usgWarning
+          })
+        }
       } catch (err: any) {
         console.error('[ISSUE COMMAND] Async plan generation failed', {
           repo: repoFullName,
@@ -1486,7 +1513,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       const eligibility = await verifyEligibility(
         context.payload.repository.owner.id,
         repoFullName,
-        context.payload.repository.private
+        context.payload.repository.private,
+        'fix'
       )
 
       if (!eligibility.eligible) {
@@ -1496,7 +1524,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           issue_number: issueNumber,
           body: `❌ **Fix Ineligible**: ${eligibility.reason}${
             eligibility.usageUsed !== undefined
-              ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used across all PRIX services.`
+              ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used.`
               : ''
           }`
         })
@@ -1506,6 +1534,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         })
         return
       }
+
+      const fixWarning = eligibility.warning
 
       // Create a safe, isolated execution context
       await als.run(
@@ -1955,6 +1985,15 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               comment_id: loadingComment.data.id,
               body: finalMessage
             })
+
+            if (fixWarning) {
+              await context.octokit.issues.createComment({
+                owner: repo.owner,
+                repo: repo.repo,
+                issue_number: issueNumber,
+                body: fixWarning
+              })
+            }
 
             trackEvent('AUTO_FIX_COMPLETED', {
               repo: repoFullName,
