@@ -540,9 +540,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           // --- ELIGIBILITY GATE ---
           let userPlan = 'free'
           let usageWarning: string | undefined
+          let skipReason: string | undefined
+          const githubId = payload.repository.owner.id
+          const repoFullName = payload.repository.full_name
           try {
-            const githubId = payload.repository.owner.id
-            const repoFullName = payload.repository.full_name
             const isPrivate = payload.repository.private
 
             const eligibility = await verifyEligibility(
@@ -555,6 +556,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             usageWarning = eligibility.warning
 
             if (!eligibility.eligible) {
+              skipReason = eligibility.reason
               app.log.info(
                 `Skipping audit for ${repoFullName}: ${eligibility.reason}`
               )
@@ -564,7 +566,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 plan: eligibility.plan,
                 prsUsed: eligibility.prsUsed
               })
-              return // Silent skip
             }
 
             app.log.info(
@@ -577,6 +578,22 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             return
           }
           // --- END ELIGIBILITY GATE ---
+
+          // Post visible comment if the review was skipped due to limits
+          if (skipReason) {
+            try {
+              await context.octokit.issues.createComment({
+                owner: repo.owner,
+                repo: repo.repo,
+                issue_number: prNumber,
+                body: `❌ **Review Skipped**: ${skipReason}`
+              })
+              app.log.info(`Posted skip reason on PR #${prNumber}`)
+            } catch (commentErr: any) {
+              app.log.error(`Failed to post skip reason: ${commentErr.message}`)
+            }
+            return
+          }
 
           // Skip review on reopen if no new commits since last review
           if (payload.action === 'reopened') {
