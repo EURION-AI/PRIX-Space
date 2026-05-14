@@ -60,8 +60,7 @@ export class Options {
 
   static readonly PAID_REVIEW_FALLBACKS = [
     'openai/gpt-oss-120b',
-    'qwen/qwen3-235b-a22b-2507',
-    'openai/gpt-oss-20b'
+    'qwen/qwen3-235b-a22b-2507'
   ]
 
   static readonly PAID_AUTOFIX_FALLBACKS = [

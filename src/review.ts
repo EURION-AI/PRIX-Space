@@ -783,16 +783,8 @@ const shouldSkipDiff = (diff: string): boolean => {
 /**
  * Get cached review response if available and not expired
  */
-const getCachedResponse = (cacheKey: string): string | null => {
-  const cached = responseCache.get(cacheKey)
-  if (!cached) return null
-
-  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
-    responseCache.delete(cacheKey)
-    return null
-  }
-
-  return cached.response
+const getCachedResponse = (_cacheKey: string): string | null => {
+  return null
 }
 
 /**
