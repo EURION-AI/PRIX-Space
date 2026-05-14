@@ -20,7 +20,7 @@ import {
   logAuditCompletion,
   incrementConsumption
 } from './src/eligibility'
-import {handleMount} from './src/mount'
+import {handleMount, createInstallationOctokit} from './src/mount'
 import {
   generatePlan,
   formatPlanAsComment,
@@ -446,6 +446,35 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       } catch (err: any) {
         app.log.error(`API Error: ${err.message}`)
         res.status(500).json({success: false, error: 'Internal Server Error'})
+      }
+    })
+
+    // Toggle Install Endpoint — add/remove a specific repo from the installation
+    router.post('/github/toggle-install', async (req: any, res: any) => {
+      try {
+        const {installationId, repositoryId, action} = req.body
+        if (!installationId || !repositoryId || !['add', 'remove'].includes(action)) {
+          return res.status(400).json({success: false, error: 'Missing or invalid fields: installationId, repositoryId, action'})
+        }
+
+        const {octokit} = await createInstallationOctokit(installationId)
+
+        if (action === 'add') {
+          await octokit.request('PUT /user/installations/{installation_id}/repositories/{repository_id}', {
+            installation_id: installationId,
+            repository_id: repositoryId
+          })
+        } else {
+          await octokit.request('DELETE /user/installations/{installation_id}/repositories/{repository_id}', {
+            installation_id: installationId,
+            repository_id: repositoryId
+          })
+        }
+
+        res.json({success: true})
+      } catch (err: any) {
+        app.log.error(`Toggle Install Error: ${err.message}`)
+        res.status(500).json({success: false, error: err.message})
       }
     })
   }

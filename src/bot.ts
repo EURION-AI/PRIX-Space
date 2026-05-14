@@ -134,6 +134,16 @@ Current date: ${currentDate}
 IMPORTANT: Entire response must be in ISO code: ${this.options.language}
 `
 
+      const completionParams: Record<string, any> = {
+        temperature: this.options.modelTemperature,
+        model: this.currentModel
+      }
+
+      // Route paid OSS 120b through cheaper OpenRouter providers
+      if (this.currentModel === 'openai/gpt-oss-120b') {
+        completionParams.provider = { order: ['deallm', 'deepinfra'] }
+      }
+
       this.api = new AIClient({
         apiBaseUrl: this.options.apiBaseUrl,
         systemMessage,
@@ -141,11 +151,8 @@ IMPORTANT: Entire response must be in ISO code: ${this.options.language}
         apiOrg: process.env.AI_API_ORG || undefined,
         debug: this.options.debug,
         maxModelTokens: limits.maxTokens,
-        maxResponseTokens: Math.min(1800, limits.responseTokens), // OPTIMIZATION: Cap at 1800 tokens
-        completionParams: {
-          temperature: this.options.modelTemperature,
-          model: this.currentModel
-        }
+        maxResponseTokens: Math.min(1800, limits.responseTokens),
+        completionParams
       })
       info(`Initialized AI client with model: ${this.currentModel}`)
     } else {

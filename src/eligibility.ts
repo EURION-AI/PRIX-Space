@@ -14,6 +14,11 @@ export interface EligibilityResult {
   warning?: string
 }
 
+const UPGRADE_LINK = 'https://www.prixai.xyz/dashboard/settings/billing'
+const AFFILIATE_LINK = 'https://www.prixai.xyz/affiliate'
+const FEEDBACK_LINK = 'https://www.prixai.xyz/feedback'
+const SUPPORT_EMAIL = 'support@prixai.xyz'
+
 export async function verifyEligibility(
   githubId: number,
   repoFullName: string,
@@ -69,7 +74,7 @@ export async function verifyEligibility(
     prs_reviewed_daily = 0
   }
 
-  // 2b. Daily reset check (only for free tier)
+  // Daily reset check (only for free tier)
   const lastDailyReset = d.last_daily_reset ? new Date(d.last_daily_reset) : new Date(0)
   if (plan === 'free' && now.toDateString() !== lastDailyReset.toDateString()) {
     await db.query(
@@ -79,41 +84,78 @@ export async function verifyEligibility(
     prs_reviewed_daily = 0
   }
 
-  // 3. Repository Selection Check
+  // Repository Selection Check
   if (!Array.isArray(selected_repos) || !selected_repos.includes(repoFullName)) {
     return {eligible: false, reason: `Repository '${repoFullName}' is not selected for auditing.`, plan}
   }
 
-  // 4. Free tier — Combined daily + monthly limit
-  if (plan === 'free') {
-    const dailyLimit = 5
-    if (prs_reviewed_daily >= dailyLimit) {
-      return {eligible: false, reason: `Daily review limit (${dailyLimit}) reached for free plan. Please try again tomorrow.`, plan, dailyUsed: prs_reviewed_daily, dailyLimit}
-    }
-    if (monthly_grand_total >= 15) {
-      return {eligible: false, reason: `Monthly usage limit (15 units) reached for free plan. Upgrade to unlock more.`, plan, usageUsed: monthly_grand_total, usageLimit: 15}
-    }
-    if (isPrivate) {
-      return {eligible: false, reason: 'Private repositories require a Pro or Starter plan.', plan}
-    }
-    return {eligible: true, plan, usageUsed: monthly_grand_total, usageLimit: 15, dailyUsed: prs_reviewed_daily, dailyLimit}
+  // Private Repo Check
+  if (isPrivate && plan === 'free') {
+    return {eligible: false, reason: 'Private repositories require a Starter or Pro plan.', plan}
   }
 
-  // 5. Starter tier — Per-feature caps
+  // ─── FREE TIER ───────────────────────────────────────────────
+  if (plan === 'free') {
+    if (operationType === 'plan') {
+      if (issues_planned_monthly >= 3) {
+        return {
+          eligible: false, plan,
+          reason: `❌ **Issue Planning Limit Reached**\n\nYou've used all ${issues_planned_monthly}/3 issue plans this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+          usageUsed: issues_planned_monthly, usageLimit: 3
+        }
+      }
+      return {eligible: true, plan, usageUsed: issues_planned_monthly, usageLimit: 3}
+    }
+
+    if (operationType === 'fix') {
+      if (auto_prs_monthly >= 3) {
+        return {
+          eligible: false, plan,
+          reason: `❌ **Auto Fix Limit Reached**\n\nYou've used all ${auto_prs_monthly}/3 auto fixes this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+          usageUsed: auto_prs_monthly, usageLimit: 3
+        }
+      }
+      return {eligible: true, plan, usageUsed: auto_prs_monthly, usageLimit: 3}
+    }
+
+    // review
+    if (prs_reviewed_daily >= 5) {
+      return {
+        eligible: false, plan,
+        reason: `❌ **Daily Review Limit Reached**\n\nYou've hit your daily limit of 5 PR reviews. Come back tomorrow!\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+        dailyUsed: prs_reviewed_daily, dailyLimit: 5
+      }
+    }
+    if (monthly_grand_total >= 15) {
+      return {
+        eligible: false, plan,
+        reason: `❌ **Monthly Review Limit Reached**\n\nYou've used ${monthly_grand_total}/15 reviews this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+        usageUsed: monthly_grand_total, usageLimit: 15
+      }
+    }
+    return {eligible: true, plan, usageUsed: monthly_grand_total, usageLimit: 15, dailyUsed: prs_reviewed_daily, dailyLimit: 5}
+  }
+
+  // ─── STARTER TIER ────────────────────────────────────────────
   if (plan === 'starter') {
     if (operationType === 'plan') {
       if (issues_planned_monthly >= 50) {
-        return {eligible: false, reason: 'You ran out of issue planning for the month. Upgrade to Pro at just $2.99 for unlimited usage.', plan, usageUsed: issues_planned_monthly, usageLimit: 50}
-      }
-      if (isPrivate) {
-        return {eligible: false, reason: 'Private repositories require a Pro plan.', plan}
+        return {
+          eligible: false, plan,
+          reason: `❌ **Issue Planning Limit Reached**\n\nYou've used ${issues_planned_monthly}/50 issue plans this month.\n\n🚀 **Upgrade to Pro** at just **\$2.99/mo** for unlimited usage → [${UPGRADE_LINK}](${UPGRADE_LINK})`,
+          usageUsed: issues_planned_monthly, usageLimit: 50
+        }
       }
       return {eligible: true, plan, usageUsed: issues_planned_monthly, usageLimit: 50}
     }
     // review or fix
     const combined = prs_reviewed_monthly + auto_prs_monthly
     if (combined >= 400) {
-      return {eligible: false, reason: 'You ran out of PR review/auto fix for the month. Upgrade at just $2.99 for unlimited usage.', plan, usageUsed: combined, usageLimit: 400}
+      return {
+        eligible: false, plan,
+        reason: `❌ **PR Review / Auto Fix Limit Reached**\n\nYou've used ${combined}/400 combined reviews and fixes this month.\n\n🚀 **Upgrade to Pro** at just **\$2.99/mo** for unlimited usage → [${UPGRADE_LINK}](${UPGRADE_LINK})`,
+        usageUsed: combined, usageLimit: 400
+      }
     }
     if (isPrivate) {
       return {eligible: false, reason: 'Private repositories require a Pro plan.', plan}
@@ -121,14 +163,18 @@ export async function verifyEligibility(
     return {eligible: true, plan, usageUsed: combined, usageLimit: 400}
   }
 
-  // 6. Pro tier — Combined total with warning zone + hard cap
+  // ─── PRO TIER ────────────────────────────────────────────────
   if (plan === 'pro') {
     if (monthly_grand_total >= 1000) {
-      return {eligible: false, reason: 'You are rate limited for abuse or spam. If you think this is a mistake, please contact us at support@prixai.xyz or visit https://prixai.xyz/feedback', plan, usageUsed: monthly_grand_total, usageLimit: 1000}
+      return {
+        eligible: false, plan,
+        reason: `❌ **Rate Limited**\n\nYou are rate limited for abuse or spam. If you think this is a mistake, please contact us at [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) or visit [${FEEDBACK_LINK}](${FEEDBACK_LINK})`,
+        usageUsed: monthly_grand_total, usageLimit: 1000
+      }
     }
     let warning: string | undefined
     if (monthly_grand_total >= 800) {
-      warning = '⚠️ We are detecting very high usage from your account. Please prevent abuse to avoid getting rate limited.'
+      warning = `⚠️ We are detecting very high usage from your account. Please prevent abuse to avoid getting rate limited.`
     }
     return {eligible: true, plan, usageUsed: monthly_grand_total, usageLimit: 1000, warning}
   }
