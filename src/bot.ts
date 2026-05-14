@@ -140,7 +140,7 @@ Language: ${this.options.language}`
 
       // Route paid OSS 120b through cheaper OpenRouter providers
       if (this.currentModel === 'openai/gpt-oss-120b') {
-        completionParams.provider = { order: ['deallm', 'deepinfra'] }
+        completionParams.provider = {order: ['deallm', 'deepinfra']}
       }
 
       this.api = new AIClient({
@@ -234,6 +234,9 @@ Language: ${this.options.language}`
         // HARD PAYLOAD LIMIT - fail early before sending giant requests
         const MAX_PAYLOAD_CHARS = 120000
         if (messageSize > MAX_PAYLOAD_CHARS) {
+          error(
+            `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
+          )
           throw new Error(
             `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
           )
@@ -304,6 +307,10 @@ Language: ${this.options.language}`
       } catch (e: unknown) {
         if (e instanceof AIError) {
           info(`AI Error: ${e.message} (Last model used: ${this.currentModel})`)
+        } else if (e instanceof Error) {
+          error(
+            `Non-AI error in chat: ${e.message} (Last model used: ${this.currentModel})`
+          )
         }
       }
 

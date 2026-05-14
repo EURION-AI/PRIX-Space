@@ -1082,12 +1082,21 @@ ${hunks.oldHunk}
             Array<[number, number, string]>
           ]
         } else if (file.status === 'added' && fileContent.length > 0) {
-          // NEW FILE FALLBACK: Create a synthetic hunk from the full file content
+          // NEW FILE FALLBACK: Create a trimmed synthetic hunk — cap at 50 lines to stay within payload limits
           const totalLines = fileContent.split('\n').length
+          const maxPreviewLines = 50
+          const previewLines = fileContent
+            .split('\n')
+            .slice(0, maxPreviewLines)
+            .join('\n')
+          const truncatedNote =
+            totalLines > maxPreviewLines
+              ? `\n... [file truncated: ${totalLines - maxPreviewLines} lines omitted — ${totalLines} total]`
+              : ''
           const syntheticHunk = `
 ---new_hunk---
 \`\`\`
-${fileContent}
+${previewLines}${truncatedNote}
 \`\`\`
 
 ---old_hunk---
@@ -1095,9 +1104,13 @@ ${fileContent}
 (empty - new file)
 \`\`\`
 `
-          patches.push([1, totalLines, syntheticHunk])
+          patches.push([
+            1,
+            Math.min(totalLines, maxPreviewLines),
+            syntheticHunk
+          ])
           console.log(
-            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines)`
+            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines, preview: ${Math.min(totalLines, maxPreviewLines)} lines)`
           )
           return [file.filename, fileContent, fileDiff, patches] as [
             string,
@@ -1358,9 +1371,19 @@ ${fileContent}
 
         // perform review for this batch
         try {
-          const actualPrompt = prompts.renderReviewFileDiff(batchIns)
+          let actualPrompt = prompts.renderReviewFileDiff(batchIns)
 
-          // OPTIMIZATION: Use selectedBot from model routing
+          // Size guard: truncate prompt if it exceeds payload limit
+          const MAX_PROMPT_CHARS = 100000
+          if (actualPrompt.length > MAX_PROMPT_CHARS) {
+            console.error(
+              `PROMPT_TOO_LARGE: ${filename} batch ${batchIndex + 1} — ${actualPrompt.length} chars, truncating`
+            )
+            actualPrompt =
+              actualPrompt.substring(0, MAX_PROMPT_CHARS) +
+              `\n\n[Prompt truncated: ${actualPrompt.length - MAX_PROMPT_CHARS} chars removed]`
+          }
+
           const [response, newIds] = await selectedBot.chat(
             actualPrompt,
             lastIds
