@@ -539,6 +539,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
           // --- ELIGIBILITY GATE ---
           let userPlan = 'free'
+          let usageWarning: string | undefined
           try {
             const githubId = payload.repository.owner.id
             const repoFullName = payload.repository.full_name
@@ -551,7 +552,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               'review'
             )
             userPlan = eligibility.plan
-            const usageWarning = eligibility.warning
+            usageWarning = eligibility.warning
 
             if (!eligibility.eligible) {
               app.log.info(
