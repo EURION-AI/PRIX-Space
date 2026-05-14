@@ -20,7 +20,7 @@ import {
   logAuditCompletion,
   incrementConsumption
 } from './src/eligibility'
-import {handleMount, createInstallationOctokit} from './src/mount'
+import {handleMount} from './src/mount'
 import {
   generatePlan,
   formatPlanAsComment,
@@ -419,7 +419,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     // CORS configuration
     router.use((req: any, res: any, next: any) => {
       const origin = req.headers.origin
-      const allowedOrigins = ['https://www.prixai.xyz', 'https://prixai.xyz', 'http://localhost:3000']
+      const allowedOrigins = ['https://www.prixai.xyz', 'http://localhost:3000']
 
       if (origin && allowedOrigins.includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin)
@@ -446,35 +446,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       } catch (err: any) {
         app.log.error(`API Error: ${err.message}`)
         res.status(500).json({success: false, error: 'Internal Server Error'})
-      }
-    })
-
-    // Toggle Install Endpoint — add/remove a specific repo from the installation
-    router.post('/github/toggle-install', async (req: any, res: any) => {
-      try {
-        const {installationId, repositoryId, action} = req.body
-        if (!installationId || !repositoryId || !['add', 'remove'].includes(action)) {
-          return res.status(400).json({success: false, error: 'Missing or invalid fields: installationId, repositoryId, action'})
-        }
-
-        const {octokit} = await createInstallationOctokit(installationId)
-
-        if (action === 'add') {
-          await octokit.request('PUT /user/installations/{installation_id}/repositories/{repository_id}', {
-            installation_id: installationId,
-            repository_id: repositoryId
-          })
-        } else {
-          await octokit.request('DELETE /user/installations/{installation_id}/repositories/{repository_id}', {
-            installation_id: installationId,
-            repository_id: repositoryId
-          })
-        }
-
-        res.json({success: true})
-      } catch (err: any) {
-        app.log.error(`Toggle Install Error: ${err.message}`)
-        res.status(500).json({success: false, error: err.message})
       }
     })
   }
@@ -568,24 +539,19 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
           // --- ELIGIBILITY GATE ---
           let userPlan = 'free'
-          let usageWarning: string | undefined
-          let skipReason: string | undefined
-          const githubId = payload.repository.owner.id
-          const repoFullName = payload.repository.full_name
           try {
+            const githubId = payload.repository.owner.id
+            const repoFullName = payload.repository.full_name
             const isPrivate = payload.repository.private
 
             const eligibility = await verifyEligibility(
               githubId,
               repoFullName,
-              isPrivate,
-              'review'
+              isPrivate
             )
             userPlan = eligibility.plan
-            usageWarning = eligibility.warning
 
             if (!eligibility.eligible) {
-              skipReason = eligibility.reason
               app.log.info(
                 `Skipping audit for ${repoFullName}: ${eligibility.reason}`
               )
@@ -595,6 +561,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 plan: eligibility.plan,
                 prsUsed: eligibility.prsUsed
               })
+              return // Silent skip
             }
 
             app.log.info(
@@ -607,22 +574,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             return
           }
           // --- END ELIGIBILITY GATE ---
-
-          // Post visible comment if the review was skipped due to limits
-          if (skipReason) {
-            try {
-              await context.octokit.issues.createComment({
-                owner: repo.owner,
-                repo: repo.repo,
-                issue_number: prNumber,
-                body: `❌ **Review Skipped**: ${skipReason}`
-              })
-              app.log.info(`Posted skip reason on PR #${prNumber}`)
-            } catch (commentErr: any) {
-              app.log.error(`Failed to post skip reason: ${commentErr.message}`)
-            }
-            return
-          }
 
           // Skip review on reopen if no new commits since last review
           if (payload.action === 'reopened') {
@@ -684,20 +635,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     app.log.error(
                       `Failed to log audit completion: ${logErr.message}`
                     )
-                  }
-
-                  if (usageWarning) {
-                    try {
-                      await context.octokit.issues.createComment({
-                        owner: repo.owner,
-                        repo: repo.repo,
-                        issue_number: prNumber,
-                        body: usageWarning
-                      })
-                      app.log.info(`Posted usage warning on PR #${prNumber}`)
-                    } catch (warnErr: any) {
-                      app.log.error(`Failed to post usage warning: ${warnErr.message}`)
-                    }
                   }
                 } catch (auditErr: any) {
                   Sentry?.captureException?.(auditErr, {
@@ -1111,8 +1048,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     const eligibility = await verifyEligibility(
       context.payload.repository.owner.id,
       repoFullName,
-      context.payload.repository.private,
-      'plan'
+      context.payload.repository.private
     )
 
     if (!eligibility.eligible) {
@@ -1122,7 +1058,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         issue_number: issueNumber,
         body: `❌ **Planning Ineligible**: ${eligibility.reason}${
           eligibility.usageUsed !== undefined
-            ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used.`
+            ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used across all PRIX services.`
             : ''
         }`
       })
@@ -1132,8 +1068,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       })
       return
     }
-
-    const usgWarning = eligibility.warning
 
     const lockKey = `${repoFullName}:${issueNumber}`
     repoLocks.add(lockKey)
@@ -1180,14 +1114,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           getOptionsFn,
           eligibility.plan
         )
-        if (usgWarning) {
-          await context.octokit.issues.createComment({
-            owner: repo.owner,
-            repo: repo.repo,
-            issue_number: issueNumber,
-            body: usgWarning
-          })
-        }
       } catch (err: any) {
         console.error('[ISSUE COMMAND] Async plan generation failed', {
           repo: repoFullName,
@@ -1560,8 +1486,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       const eligibility = await verifyEligibility(
         context.payload.repository.owner.id,
         repoFullName,
-        context.payload.repository.private,
-        'fix'
+        context.payload.repository.private
       )
 
       if (!eligibility.eligible) {
@@ -1571,7 +1496,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           issue_number: issueNumber,
           body: `❌ **Fix Ineligible**: ${eligibility.reason}${
             eligibility.usageUsed !== undefined
-              ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used.`
+              ? `\n\nUsage: ${eligibility.usageUsed}/${eligibility.usageLimit} units used across all PRIX services.`
               : ''
           }`
         })
@@ -1581,8 +1506,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         })
         return
       }
-
-      const fixWarning = eligibility.warning
 
       // Create a safe, isolated execution context
       await als.run(
@@ -1793,14 +1716,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 }
               | undefined
 
-             // Hoisted counters for accurate fix reporting across scopes
-             let successfullyFixedCount = 0
-             let skippedCount = 0
-
-             if (existingSuggestions.length > 0) {
-               console.log(
-                 '[ISSUE COMMAND] Creating remedy PR with parsed suggestions...'
-               )
+            if (existingSuggestions.length > 0) {
+              console.log(
+                '[ISSUE COMMAND] Creating remedy PR with parsed suggestions...'
+              )
 
               // Ensure workingDir is set before proceeding
               if (!workingDir) {
@@ -1848,17 +1767,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   'performance',
                   'security',
                   'reliability',
-                  'syntax',
-                  'logic',
-                  'api'
+                  'syntax'
                 ]
-                const isAutofixable =
-                  autofixableCategories.includes(issue.category) ||
-                  issue.severity === 'critical' ||
-                  issue.severity === 'major'
-                if (!isAutofixable) {
+                if (!autofixableCategories.includes(issue.category)) {
                   console.log(
-                    `[AUTOFIX] Skipping ${issue.category}/${issue.severity} issue - not autofixable`
+                    `[AUTOFIX] Skipping ${issue.category} issue - not autofixable`
                   )
                   suggestionsWithRemedies.push(suggestion)
                   continue
@@ -1897,9 +1810,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                       'performance',
                       'security',
                       'reliability',
-                      'syntax',
-                      'logic',
-                      'api'
+                      'syntax'
                     ],
                     maxSeverity: 'major',
                     dryRun: true
@@ -1979,15 +1890,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 `[AUTOFIX] Enhanced ${enhancedSuggestions.length} suggestions with LLM-generated fixes`
               )
 
-              // Compute actual count of successfully fixed issues (has remedy or full patch)
-              successfullyFixedCount = enhancedSuggestions.filter(
-                s => (s.remedy && s.remedy.length > 0) || s.fullPatchedContent
-              ).length
-              skippedCount = existingSuggestions.length - successfullyFixedCount
-              console.log(
-                `[AUTOFIX] Successfully fixed: ${successfullyFixedCount}, skipped: ${skippedCount}`
-              )
-
               // Use enhanced suggestions (with LLM fixes) for PR creation
               prResult = await createRemedyPR({
                 suggestions: enhancedSuggestions,
@@ -2020,8 +1922,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               finalMessage =
                 '✅ No fixable issues found in existing review comments'
             } else if (prResult?.success && prResult.prUrl) {
-              const skippedReport = skippedCount > 0 ? ` (${skippedCount} skipped)` : ''
-              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${successfullyFixedCount} of ${existingSuggestions.length} issues fixed${skippedReport}*`
+              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${existingSuggestions.length} issues fixed from review comments*`
             } else {
               finalMessage = `❌ **Failed to create remedy PR**\n\n${prResult?.error || 'Unknown error during PR creation'}\n\nPlease check the logs for details.`
             }
@@ -2032,15 +1933,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               comment_id: loadingComment.data.id,
               body: finalMessage
             })
-
-            if (fixWarning) {
-              await context.octokit.issues.createComment({
-                owner: repo.owner,
-                repo: repo.repo,
-                issue_number: issueNumber,
-                body: fixWarning
-              })
-            }
 
             trackEvent('AUTO_FIX_COMPLETED', {
               repo: repoFullName,

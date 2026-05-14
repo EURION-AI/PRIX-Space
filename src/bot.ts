@@ -129,19 +129,10 @@ export class Bot {
       const currentDate = new Date().toISOString().split('T')[0]
       const limits = new TokenLimits(this.currentModel)
       const systemMessage = `${this.options.systemMessage}
-Cutoff: ${limits.knowledgeCutOff}
-Date: ${currentDate}
-Language: ${this.options.language}`
-
-      const completionParams: Record<string, any> = {
-        temperature: this.options.modelTemperature,
-        model: this.currentModel
-      }
-
-      // Route paid OSS 120b through cheaper OpenRouter providers
-      if (this.currentModel === 'openai/gpt-oss-120b') {
-        completionParams.provider = {order: ['deallm', 'deepinfra']}
-      }
+Knowledge cutoff: ${limits.knowledgeCutOff}
+Current date: ${currentDate}
+IMPORTANT: Entire response must be in ISO code: ${this.options.language}
+`
 
       this.api = new AIClient({
         apiBaseUrl: this.options.apiBaseUrl,
@@ -150,8 +141,11 @@ Language: ${this.options.language}`
         apiOrg: process.env.AI_API_ORG || undefined,
         debug: this.options.debug,
         maxModelTokens: limits.maxTokens,
-        maxResponseTokens: Math.min(1800, limits.responseTokens),
-        completionParams
+        maxResponseTokens: Math.min(1800, limits.responseTokens), // OPTIMIZATION: Cap at 1800 tokens
+        completionParams: {
+          temperature: this.options.modelTemperature,
+          model: this.currentModel
+        }
       })
       info(`Initialized AI client with model: ${this.currentModel}`)
     } else {
@@ -234,9 +228,6 @@ Language: ${this.options.language}`
         // HARD PAYLOAD LIMIT - fail early before sending giant requests
         const MAX_PAYLOAD_CHARS = 120000
         if (messageSize > MAX_PAYLOAD_CHARS) {
-          error(
-            `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
-          )
           throw new Error(
             `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
           )
@@ -307,10 +298,6 @@ Language: ${this.options.language}`
       } catch (e: unknown) {
         if (e instanceof AIError) {
           info(`AI Error: ${e.message} (Last model used: ${this.currentModel})`)
-        } else if (e instanceof Error) {
-          error(
-            `Non-AI error in chat: ${e.message} (Last model used: ${this.currentModel})`
-          )
         }
       }
 

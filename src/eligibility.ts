@@ -1,7 +1,5 @@
 import {db} from './supabase'
 
-export type OperationType = 'review' | 'fix' | 'plan'
-
 export interface EligibilityResult {
   eligible: boolean
   reason?: string
@@ -9,30 +7,26 @@ export interface EligibilityResult {
   usageUsed?: number
   usageLimit?: number
   prsUsed?: number
-  dailyUsed?: number
-  dailyLimit?: number
-  warning?: string
 }
 
-const UPGRADE_LINK = 'https://www.prixai.xyz/dashboard/settings/billing'
-const AFFILIATE_LINK = 'https://www.prixai.xyz/affiliate'
-const FEEDBACK_LINK = 'https://www.prixai.xyz/feedback'
-const SUPPORT_EMAIL = 'support@prixai.xyz'
-
+/**
+ * Verifies if a repository action should proceed based on user plan and consolidated consumption.
+ * Implements "on-the-fly" reset based on the user's specific billing day.
+ */
 export async function verifyEligibility(
   githubId: number,
   repoFullName: string,
-  isPrivate: boolean,
-  operationType?: OperationType
+  isPrivate: boolean
 ): Promise<EligibilityResult> {
   const now = new Date()
+  const currentMonth = now.getMonth() + 1
+  const currentYear = now.getFullYear()
 
+  // 1. Fetch user and consumption data with a JOIN
   const userRes = await db.query(
     `SELECT 
       u.plan, u.selected_repos, u.billing_day, u.usage_limit_cap,
-      c.monthly_grand_total, c.last_reset_at,
-      c.prs_reviewed_daily, c.last_daily_reset,
-      c.prs_reviewed_monthly, c.auto_prs_monthly, c.issues_planned_monthly
+      c.monthly_grand_total, c.last_reset_at
      FROM users u
      LEFT JOIN user_consumption c ON u.github_id = c.github_id
      WHERE u.github_id = $1`,
@@ -40,148 +34,100 @@ export async function verifyEligibility(
   )
 
   if (userRes.rowCount === 0) {
-    return {eligible: false, reason: 'User not found in database.', plan: 'none'}
+    return {
+      eligible: false,
+      reason: 'User not found in database.',
+      plan: 'none'
+    }
   }
 
-  const d = userRes.rows[0]
-  let plan = d.plan || 'free'
-  const selected_repos = d.selected_repos || []
-  const billing_day = d.billing_day || 1
-  let monthly_grand_total = d.monthly_grand_total || 0
-  let prs_reviewed_daily = d.prs_reviewed_daily || 0
-  const prs_reviewed_monthly = d.prs_reviewed_monthly || 0
-  const auto_prs_monthly = d.auto_prs_monthly || 0
-  const issues_planned_monthly = d.issues_planned_monthly || 0
+  const userData = userRes.rows[0]
+  let {
+    plan,
+    selected_repos,
+    billing_day,
+    usage_limit_cap,
+    monthly_grand_total,
+    last_reset_at
+  } = userData
 
-  // Billing cycle reset check
-  const lastReset = d.last_reset_at ? new Date(d.last_reset_at) : new Date(0)
-  const nextBillingDate = new Date(lastReset)
-  nextBillingDate.setDate(billing_day)
-  if (nextBillingDate <= lastReset) {
-    nextBillingDate.setMonth(nextBillingDate.getMonth() + 1)
-  }
-  if (now >= nextBillingDate) {
-    console.log(`[ELIGIBILITY] Resetting billing period for user ${githubId}`)
+  // Initialize defaults
+  plan = plan || 'free'
+  selected_repos = selected_repos || []
+  billing_day = billing_day || 1
+  usage_limit_cap = usage_limit_cap || 10
+  monthly_grand_total = monthly_grand_total || 0
+
+  // 2. On-the-fly billing cycle reset check
+  // Check if we have entered a new billing period
+  const lastReset = last_reset_at ? new Date(last_reset_at) : new Date(0)
+  const isNewBillingPeriod =
+    now.getFullYear() > lastReset.getFullYear() ||
+    (now.getMonth() > lastReset.getMonth() && now.getDate() >= billing_day)
+
+  if (isNewBillingPeriod) {
+    console.log(
+      `[ELIGIBILITY] Resetting billing period for user ${githubId} (Last reset: ${lastReset.toISOString()})`
+    )
     await db.query(
       `UPDATE user_consumption 
-       SET prs_reviewed_monthly = 0, auto_prs_monthly = 0, issues_planned_monthly = 0,
-           monthly_grand_total = 0, prs_reviewed_daily = 0,
-           last_reset_at = NOW(), last_daily_reset = NOW()
+       SET prs_reviewed_monthly = 0, 
+           auto_prs_monthly = 0, 
+           issues_planned_monthly = 0, 
+           monthly_grand_total = 0,
+           last_reset_at = NOW()
        WHERE github_id = $1`,
       [githubId]
     )
     monthly_grand_total = 0
-    prs_reviewed_daily = 0
   }
 
-  // Daily reset check (only for free tier)
-  const lastDailyReset = d.last_daily_reset ? new Date(d.last_daily_reset) : new Date(0)
-  if (plan === 'free' && now.toDateString() !== lastDailyReset.toDateString()) {
-    await db.query(
-      `UPDATE user_consumption SET prs_reviewed_daily = 0, last_daily_reset = NOW() WHERE github_id = $1`,
-      [githubId]
-    )
-    prs_reviewed_daily = 0
+  // 3. Repository Selection Check
+  const isSelected =
+    Array.isArray(selected_repos) && selected_repos.includes(repoFullName)
+  if (!isSelected) {
+    return {
+      eligible: false,
+      reason: `Repository '${repoFullName}' is not selected for auditing.`,
+      plan
+    }
   }
 
-  // Repository Selection Check
-  if (!Array.isArray(selected_repos) || !selected_repos.includes(repoFullName)) {
-    return {eligible: false, reason: `Repository '${repoFullName}' is not selected for auditing.`, plan}
+  // 4. Consolidated Consumption Cap Check (Grand Total)
+  if (monthly_grand_total >= usage_limit_cap) {
+    return {
+      eligible: false,
+      reason: `Monthly usage limit (${usage_limit_cap} units) reached.`,
+      plan,
+      usageUsed: monthly_grand_total,
+      usageLimit: usage_limit_cap
+    }
   }
 
-  // Private Repo Check
-  if (isPrivate && plan === 'free') {
-    return {eligible: false, reason: 'Private repositories require a Starter or Pro plan.', plan}
+  // 5. Private Repo Check for Free Tier
+  if (plan === 'free' && isPrivate) {
+    return {
+      eligible: false,
+      reason: 'Private repositories require a Pro or Starter plan.',
+      plan
+    }
   }
 
-  // ─── FREE TIER ───────────────────────────────────────────────
-  if (plan === 'free') {
-    if (operationType === 'plan') {
-      if (issues_planned_monthly >= 3) {
-        return {
-          eligible: false, plan,
-          reason: `❌ **Issue Planning Limit Reached**\n\nYou've used all ${issues_planned_monthly}/3 issue plans this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
-          usageUsed: issues_planned_monthly, usageLimit: 3
-        }
-      }
-      return {eligible: true, plan, usageUsed: issues_planned_monthly, usageLimit: 3}
-    }
-
-    if (operationType === 'fix') {
-      if (auto_prs_monthly >= 3) {
-        return {
-          eligible: false, plan,
-          reason: `❌ **Auto Fix Limit Reached**\n\nYou've used all ${auto_prs_monthly}/3 auto fixes this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
-          usageUsed: auto_prs_monthly, usageLimit: 3
-        }
-      }
-      return {eligible: true, plan, usageUsed: auto_prs_monthly, usageLimit: 3}
-    }
-
-    // review
-    if (prs_reviewed_daily >= 5) {
-      return {
-        eligible: false, plan,
-        reason: `❌ **Daily Review Limit Reached**\n\nYou've hit your daily limit of 5 PR reviews. Come back tomorrow!\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
-        dailyUsed: prs_reviewed_daily, dailyLimit: 5
-      }
-    }
-    if (monthly_grand_total >= 15) {
-      return {
-        eligible: false, plan,
-        reason: `❌ **Monthly Review Limit Reached**\n\nYou've used ${monthly_grand_total}/15 reviews this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
-        usageUsed: monthly_grand_total, usageLimit: 15
-      }
-    }
-    return {eligible: true, plan, usageUsed: monthly_grand_total, usageLimit: 15, dailyUsed: prs_reviewed_daily, dailyLimit: 5}
+  return {
+    eligible: true,
+    plan,
+    usageUsed: monthly_grand_total,
+    usageLimit: usage_limit_cap
   }
-
-  // ─── STARTER TIER ────────────────────────────────────────────
-  if (plan === 'starter') {
-    if (operationType === 'plan') {
-      if (issues_planned_monthly >= 50) {
-        return {
-          eligible: false, plan,
-          reason: `❌ **Issue Planning Limit Reached**\n\nYou've used ${issues_planned_monthly}/50 issue plans this month.\n\n🚀 **Upgrade to Pro** at just **\$2.99/mo** for unlimited usage → [${UPGRADE_LINK}](${UPGRADE_LINK})`,
-          usageUsed: issues_planned_monthly, usageLimit: 50
-        }
-      }
-      return {eligible: true, plan, usageUsed: issues_planned_monthly, usageLimit: 50}
-    }
-    // review or fix
-    const combined = prs_reviewed_monthly + auto_prs_monthly
-    if (combined >= 400) {
-      return {
-        eligible: false, plan,
-        reason: `❌ **PR Review / Auto Fix Limit Reached**\n\nYou've used ${combined}/400 combined reviews and fixes this month.\n\n🚀 **Upgrade to Pro** at just **\$2.99/mo** for unlimited usage → [${UPGRADE_LINK}](${UPGRADE_LINK})`,
-        usageUsed: combined, usageLimit: 400
-      }
-    }
-    if (isPrivate) {
-      return {eligible: false, reason: 'Private repositories require a Pro plan.', plan}
-    }
-    return {eligible: true, plan, usageUsed: combined, usageLimit: 400}
-  }
-
-  // ─── PRO TIER ────────────────────────────────────────────────
-  if (plan === 'pro') {
-    if (monthly_grand_total >= 1000) {
-      return {
-        eligible: false, plan,
-        reason: `❌ **Rate Limited**\n\nYou are rate limited for abuse or spam. If you think this is a mistake, please contact us at [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) or visit [${FEEDBACK_LINK}](${FEEDBACK_LINK})`,
-        usageUsed: monthly_grand_total, usageLimit: 1000
-      }
-    }
-    let warning: string | undefined
-    if (monthly_grand_total >= 800) {
-      warning = `⚠️ We are detecting very high usage from your account. Please prevent abuse to avoid getting rate limited.`
-    }
-    return {eligible: true, plan, usageUsed: monthly_grand_total, usageLimit: 1000, warning}
-  }
-
-  return {eligible: true, plan}
 }
 
+/**
+ * Increments a specific consumption metric and the grand total atomically.
+ * Types:
+ * - 'review': Standard PR review
+ * - 'fix': Automated PR fix (!prix fix)
+ * - 'plan': Implementation plan (!prix plan)
+ */
 export async function incrementConsumption(
   githubId: number,
   type: 'review' | 'fix' | 'plan'
@@ -194,37 +140,29 @@ export async function incrementConsumption(
 
   const {monthly, total} = columnMap[type]
 
+  // Atomic update of both specific counters and the grand total
   await db.query(
     `UPDATE user_consumption 
      SET ${monthly} = ${monthly} + 1,
          ${total} = ${total} + 1,
          monthly_grand_total = monthly_grand_total + 1,
-         prs_reviewed_daily = prs_reviewed_daily + 1,
          updated_at = NOW()
      WHERE github_id = $1`,
     [githubId]
   )
 
+  // Sync back to users table for legacy compatibility if needed
   if (type === 'review') {
     await db.query(
-      'UPDATE users SET prs_reviewed = prs_reviewed + 1 WHERE github_id = $1',
+      'UPDATE users SET prs_reviewed = prs_reviewed + 1, monthly_prs_reviewed = monthly_prs_reviewed + 1 WHERE github_id = $1',
       [githubId]
     )
   }
 }
 
-export async function resetUserConsumption(githubId: number): Promise<void> {
-  await db.query(
-    `UPDATE user_consumption
-     SET prs_reviewed_monthly = 0, auto_prs_monthly = 0, issues_planned_monthly = 0,
-         monthly_grand_total = 0, prs_reviewed_daily = 0,
-         last_reset_at = NOW(), last_daily_reset = NOW(),
-         updated_at = NOW()
-     WHERE github_id = $1`,
-    [githubId]
-  )
-}
-
+/**
+ * Legacy wrapper for audit logging
+ */
 export async function logAuditCompletion(
   githubId: number,
   repoName: string,
@@ -233,11 +171,16 @@ export async function logAuditCompletion(
   const client = await db.getPool().connect()
   try {
     await client.query('BEGIN')
+
+    // Increment usage
     await incrementConsumption(githubId, 'review')
+
+    // Insert audit log
     await client.query(
       'INSERT INTO audit_logs (github_id, repo_name, pr_number) VALUES ($1, $2, $3)',
       [githubId, repoName, prNumber]
     )
+
     await client.query('COMMIT')
   } catch (e) {
     await client.query('ROLLBACK')

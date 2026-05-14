@@ -51,6 +51,7 @@ export class Options {
 
   static readonly FREE_TIER_MODELS = [
     'openai/gpt-oss-120b:free',
+    'mistralai/mistral-nemo',
     'openai/gpt-oss-20b',
     'qwen/qwen3-235b-a22b-2507'
   ]
@@ -59,6 +60,7 @@ export class Options {
   static readonly PAID_PLAN_MODEL = 'qwen/qwen3-235b-a22b-2507'
 
   static readonly PAID_REVIEW_FALLBACKS = [
+    'mistralai/mistral-nemo',
     'openai/gpt-oss-120b',
     'qwen/qwen3-235b-a22b-2507'
   ]
@@ -76,7 +78,7 @@ export class Options {
   ]
 
   static selectReviewModel(totalLinesChanged: number): string {
-    if (totalLinesChanged < 400) return 'openai/gpt-oss-120b:free'
+    if (totalLinesChanged < 400) return 'mistralai/mistral-nemo'
     if (totalLinesChanged < 3000) return 'qwen/qwen3-235b-a22b-2507'
     return 'openai/gpt-oss-120b'
   }
@@ -86,10 +88,21 @@ export class Options {
 
     'openai/gpt-oss-120b:free',
 
+    'mistralai/mistral-nemo',
+
     'qwen/qwen3-235b-a22b-2507',
+
+    'moonshotai/kimi-k2-instruct-0905',
+
+    'qwen/qwen3-32b',
+
+    'deepseek-r1-distill-llama-70b',
+
+    'llama-3.3-70b-versatile',
 
     'openai/gpt-oss-20b',
 
+    'meta-llama/llama-4-scout-17b-16e-instruct'
   ]
 
   static readonly LIGHT_MODELS = [

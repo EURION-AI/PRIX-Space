@@ -29,7 +29,7 @@ export interface MountResponse {
  * Generates a GitHub App Installation Access Token and returns an
  * authenticated Octokit instance scoped to that installation.
  */
-export async function createInstallationOctokit(installationId: number): Promise<{
+async function createInstallationOctokit(installationId: number): Promise<{
   octokit: InstanceType<typeof Octokit>
   token: string
   expiresAt: string
