@@ -473,10 +473,11 @@ const processedDiffs = new Set<string>()
  * Small diffs need less context, large diffs need more
  */
 const getContextWindow = (diffSize: number): number => {
-  if (diffSize <= 3) return 8 // Tiny change: minimal context
-  if (diffSize <= 10) return 15 // Small change: moderate context
-  if (diffSize <= 30) return 20 // Medium change: standard context
-  return 25 // Large change: expanded context
+  if (diffSize <= 3) return 4
+  if (diffSize <= 10) return 8
+  if (diffSize <= 30) return 12
+  if (diffSize <= 100) return 18
+  return 25
 }
 
 // =============================================================================

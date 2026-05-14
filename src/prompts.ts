@@ -30,54 +30,25 @@ export class Prompts {
   summarizePrefix = ``
   summarizeShort = ``
 
-  // MINIMAL PROMPT: Remove restrictive language that causes conservative LGTM responses
-  // Focus on detection, not avoidance of false positives
-  reviewFileDiff = `Find code issues in this change.
+  reviewFileDiff = `Review this code change. Return bugs, security issues, and logic errors only.
 
 File: $filename
 
 ## Diff:
 $patches
 
-## Context:
-$file_content
-
 $static_analysis
 
-## Task:
-Find bugs, security issues, and logic errors.
+## Rules:
+Output ONE JSON object per line — no markdown, no arrays, no extra text.
+{"startLine":1,"endLine":3,"severity":"critical|major|minor","type":"syntax|security|logic|performance","title":"Short title","description":"What's wrong","impact":"Why it matters","confidence":0.95}
 
-## Response Format:
+## Priority:
+Syntax errors, runtime failures, security vulns, missing imports, null errors, race conditions. Then logic errors, performance issues.
 
-CRITICAL: Output ONE valid JSON object per line. NO markdown fences, NO arrays, NO extra text.
-Each line is a standalone issue object. One bad line won't break the rest.
+If no issues: "LGTM"`
 
-\`\`\`
-{"startLine":10,"endLine":12,"severity":"major","type":"performance","title":"Brief title","description":"What's wrong","impact":"Why it matters","confidence":0.8}
-{"startLine":42,"endLine":45,"severity":"critical","type":"security","title":"RCE vulnerability","description":"User input passed to eval()","impact":"Remote code execution","confidence":0.95}
-\`\`\`
-
-VIOLATION: Any response with markdown tables, bullet lists, or non-JSON content will cause review failure. JSON objects only, one per line.
-
-## Priority Issues (ALWAYS report):
-- Syntax errors
-- Runtime failures
-- Missing imports/variables
-- Null/undefined errors
-- Security vulnerabilities
-- Async/await issues
-- Type mismatches
-
-## Important Issues:
-- Logic errors
-- Performance problems
-- Bad error handling
-- Race conditions
-
-If no issues found: respond "LGTM"`
-
-  // New prompt for fix generation (triggered by !prix fix command) with STRUCTURED OUTPUT
-  generateFixes = `Generate code fixes for the following issues.
+  generateFixes = `Generate fixes for each issue. Return JSON only.
 
 File: $filename
 
@@ -87,13 +58,8 @@ $issues
 ## Diff:
 $patches
 
-## Context:
-$file_content
-
 ## Instructions:
-- Generate fixes for the issues listed above
-- Respond with valid JSON only (no markdown, no extra text)
-- Be precise and match the existing code style
+Generate fixes for listed issues. Respond with valid JSON only, matching existing code style.
 
 ## JSON Schema:
 \`\`\`json

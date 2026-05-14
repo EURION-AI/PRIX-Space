@@ -129,10 +129,9 @@ export class Bot {
       const currentDate = new Date().toISOString().split('T')[0]
       const limits = new TokenLimits(this.currentModel)
       const systemMessage = `${this.options.systemMessage}
-Knowledge cutoff: ${limits.knowledgeCutOff}
-Current date: ${currentDate}
-IMPORTANT: Entire response must be in ISO code: ${this.options.language}
-`
+Cutoff: ${limits.knowledgeCutOff}
+Date: ${currentDate}
+Language: ${this.options.language}`
 
       const completionParams: Record<string, any> = {
         temperature: this.options.modelTemperature,
