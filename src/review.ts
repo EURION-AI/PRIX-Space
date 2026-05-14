@@ -468,284 +468,19 @@ const processedDiffs = new Set<string>()
 // DYNAMIC CONTEXT WINDOW
 // =============================================================================
 
-/**
- * Classify change type from diff content
- * Used to determine appropriate context window size
- */
-type ChangeType = 'syntax' | 'trivial' | 'logic' | 'security' | 'refactor'
-
-const classifyChangeType = (
-  patches: Array<[number, number, string]>
-): ChangeType => {
-  const allPatchText = patches.map(([, , p]) => p).join('\n')
-
-  // Security-sensitive patterns in the diff itself
-  const securityKeywords = [
-    /password/i,
-    /secret/i,
-    /token/i,
-    /auth/i,
-    /login/i,
-    /session/i,
-    /jwt/i,
-    /crypto/i,
-    /encrypt/i,
-    /decrypt/i,
-    /sql/i,
-    /sanitize/i,
-    /escape/i,
-    /injection/i
-  ]
-  if (securityKeywords.some(r => r.test(allPatchText))) return 'security'
-
-  // Logic patterns: control flow, operators, assignments
-  const logicPatterns = [
-    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally)\b/,
-    /[+\-*/%&|^~]=?/,
-    /\b(true|false|null|undefined)\b/
-  ]
-  if (logicPatterns.some(r => r.test(allPatchText))) return 'logic'
-
-  // Large diffs are refactors
-  const diffLines = allPatchText
-    .split('\n')
-    .filter(l => l.startsWith('+') || l.startsWith('-')).length
-  if (diffLines > 30) return 'refactor'
-
-  return 'syntax'
-}
-
-/**
- * Get adaptive context window based on change type
- * Syntax changes need minimal context; security changes need more
- */
-const getContextWindow = (changeType: ChangeType): number => {
-  switch (changeType) {
-    case 'syntax':
-      return 5
-    case 'trivial':
-      return 4
-    case 'logic':
-      return 12
-    case 'security':
-      return 20
-    case 'refactor':
-      return 25
-  }
-}
+// Context windowing removed — review uses diff-only prompts
 
 // =============================================================================
 // TRIVIAL DIFF DETECTION (Fast Path)
 // =============================================================================
 
-/**
- * Detect if a diff is trivial (no logic changes)
- * Patterns: comments, whitespace, string literals, logging only
- */
-const isTrivialDiff = (diff: string): boolean => {
-  const lines = diff.split('\n')
-  let codeLines = 0
-  let trivialLines = 0
-
-  const trivialPatterns = [
-    /^\s*\/\/.*$/, // Single-line comments
-    /^\s*\/\*.*$/, // Multi-line comment start
-    /^\s*\*\/.*$/, // Multi-line comment end
-    /^\s*\*.*$/, // JSDoc/comment continuation
-    /^\s*$/, // Empty lines
-    /^\s*console\.(log|warn|error|info|debug)\s*\(/, // Logging
-    /^\s*debugger\s*;?$/, // Debugger statements
-    /^\s*\/\/\s*(TODO|FIXME|NOTE|HACK|XXX)/i, // Marker comments
-    /^[\+\-]\s*['"`]/, // String literal changes only
-    /^\s*import\s+.*\s+from\s+['"]/, // Import statement changes
-    /^\s*export\s+(default\s+)?/, // Export statement changes
-    /^\s*\}\s*$/, // Closing braces (formatting)
-    /^\s*\{\s*$/ // Opening braces (formatting)
-  ]
-
-  const logicPatterns = [
-    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,
-    /[\+\-\*\/\=\!\&\|\>\<]=?/,
-    /\b(true|false|null|undefined)\b/
-  ]
-
-  for (const line of lines) {
-    if (!line.startsWith('+') && !line.startsWith('-')) continue
-
-    const content = line.slice(1).trim()
-    if (content === '') continue
-
-    codeLines++
-
-    // Check if line matches trivial patterns
-    const isTrivial = trivialPatterns.some(p => p.test(content))
-
-    // Check if line contains logic (override trivial status)
-    const hasLogic = logicPatterns.some(p => p.test(content))
-
-    if (isTrivial && !hasLogic) {
-      trivialLines++
-    }
-  }
-
-  // If >80% of changed lines are trivial, treat as trivial diff
-  return codeLines > 0 && trivialLines / codeLines >= 0.8
-}
+// Trivial diff detection removed — unused after context removal
 
 // =============================================================================
 // MINIMUM ISSUE DENSITY CHECKS
 // =============================================================================
 
-/**
- * Check if file is suspicious infrastructure that should rarely be LGTM
- */
-const isSuspiciousInfrastructureFile = (filename: string): boolean => {
-  const suspiciousPatterns = [
-    /engine\./,
-    /core\./,
-    /worker/,
-    /queue/,
-    /cache/,
-    /storage/,
-    /database/,
-    /auth/,
-    /middleware/,
-    /router/,
-    /server/,
-    /api/,
-    /service/,
-    /manager/,
-    /controller/,
-    /handler/,
-    /process/,
-    /batch/,
-    /job/,
-    /task/,
-    /scheduler/,
-    /pool/,
-    /connection/,
-    /client/
-  ]
-
-  return suspiciousPatterns.some(pattern =>
-    pattern.test(filename.toLowerCase())
-  )
-}
-
-/**
- * Check if code contains complex async patterns that should have issues
- */
-const isComplexAsyncCode = (
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): boolean => {
-  const allPatches = patches.map(([, , p]) => p).join('\n')
-
-  // Look for complex async patterns that often have issues
-  const complexPatterns = [
-    /await.*await/, // Nested awaits
-    /async.*async/, // Multiple async functions
-    /Promise\.all/, // Promise.all without error handling
-    /Promise\.race/, // Promise.race (risky)
-    /setInterval/, // Timers
-    /setTimeout/, // Timers
-    /process\.nextTick/, // Event loop manipulation
-    /setImmediate/, // Event loop manipulation
-    /EventEmitter/, // Event emitters
-    /Stream/, // Streams
-    /Buffer/, // Buffer operations
-    /child_process/, // Child processes
-    /cluster/, // Clustering
-    /worker_threads/, // Worker threads
-    /fs\.(promises\.)?/, // File system async
-    /net\./, // Network operations
-    /http\./, // HTTP operations
-    /https\./, // HTTPS operations
-    /websocket/, // WebSockets
-    /socket\./ // Sockets
-  ]
-
-  return complexPatterns.some(pattern => pattern.test(allPatches))
-}
-
-/**
- * Check if file is core engine that should have strict review
- */
-const isEngineCoreFile = (filename: string): boolean => {
-  const corePatterns = [
-    /engine/,
-    /kernel/,
-    /runtime/,
-    /vm/,
-    /interpreter/,
-    /compiler/,
-    /parser/,
-    /lexer/,
-    /ast/,
-    /bytecode/,
-    /opcode/,
-    /memory/,
-    /gc/,
-    /heap/,
-    /stack/,
-    /thread/,
-    /process/,
-    /scheduler/,
-    /executor/,
-    /dispatcher/,
-    /orchestrator/
-  ]
-
-  return corePatterns.some(pattern => pattern.test(filename.toLowerCase()))
-}
-
-/**
- * Risk-based escalation: Determine if file needs deeper context
- * Only escalates when both the filename is critical AND the diff
- * contains actual logic/security changes (not just syntax/formatting).
- */
-const requiresDeepReview = (
-  filename: string,
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): boolean => {
-  const changeType = classifyChangeType(patches)
-  if (changeType === 'syntax' || changeType === 'trivial') return false
-
-  // Critical file patterns — only matters when change is non-trivial
-  const criticalPatterns = [
-    /auth/,
-    /password/,
-    /route\.ts$/,
-    /middleware/,
-    /database/,
-    /storage/,
-    /worker/,
-    /queue/,
-    /cache/
-  ]
-
-  const isCriticalFile = criticalPatterns.some(pattern =>
-    pattern.test(filename.toLowerCase())
-  )
-
-  return isCriticalFile || isEngineCoreFile(filename)
-}
-
-/**
- * Get enhanced context window — larger for critical files with non-trivial changes
- */
-const getEnhancedContextWindow = (
-  filename: string,
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): number => {
-  const changeType = classifyChangeType(patches)
-  if (requiresDeepReview(filename, fileContent, patches)) {
-    return getContextWindow('security') + 10 // 30 lines for critical + logic changes
-  }
-  return getContextWindow(changeType)
-}
+// Risk escalation removed — review uses diff-only prompts
 
 // =============================================================================
 // HEURISTIC SKIP PATTERNS
@@ -894,127 +629,7 @@ const evictExpiredCache = (): void => {
   }
 }
 
-/**
- * OPTIMIZATION: Build minimal context with DYNAMIC window sizing
- * Uses adaptive context window based on total diff size
- */
-const buildMinimalContext = (
-  fileContent: string,
-  patches: Array<[number, number, string]>
-): {context: string; windowSize: number; totalDiffLines: number} => {
-  if (!fileContent) return {context: '', windowSize: 0, totalDiffLines: 0}
-
-  // Get adaptive context window based on change type
-  const changeType = classifyChangeType(patches)
-  const contextWindow = getContextWindow(changeType)
-  const totalDiffLines = patches.reduce((sum, [, , patch]) => {
-    return sum + patch.split('\n').length
-  }, 0)
-
-  const lines = fileContent.split('\n')
-  const contextLineSet = new Set<number>()
-
-  // Add lines within dynamic context window of each change
-  for (const [startLine, endLine] of patches) {
-    const startIdx = Math.max(0, startLine - contextWindow - 1)
-    const endIdx = Math.min(lines.length - 1, endLine + contextWindow - 1)
-    for (let i = startIdx; i <= endIdx; i++) {
-      contextLineSet.add(i)
-    }
-  }
-
-  // Build condensed context with line numbers
-  const sortedLines = Array.from(contextLineSet).sort((a, b) => a - b)
-  let result = ''
-  let lastLine = -2
-
-  for (const lineIdx of sortedLines) {
-    if (lineIdx > lastLine + 1) {
-      result += `\n...\n`
-    }
-    result += `${lineIdx + 1}: ${lines[lineIdx]}\n`
-    lastLine = lineIdx
-  }
-
-  return {
-    context: result.trim(),
-    windowSize: contextWindow,
-    totalDiffLines
-  }
-}
-
-/**
- * OPTIMIZATION: Trim context to fit token budget
- * Bug Fix #3: Aggressive compression with accurate token counting
- */
-const trimContext = (context: string, maxTokens: number): string => {
-  if (!context) return ''
-
-  const tokens = getTokenCount(context)
-  if (tokens <= maxTokens) return context
-
-  // Bug Fix #3: More aggressive trimming - use actual token ratio
-  const lines = context.split('\n')
-  const currentTokensPerLine = tokens / lines.length
-  const keepLines = Math.floor(maxTokens / Math.max(currentTokensPerLine, 5))
-
-  if (keepLines >= lines.length) return context
-
-  // Keep beginning (imports/definitions) and end (changes), compress middle
-  const headLines = Math.floor(keepLines * 0.4) // 40% from start
-  const tailLines = Math.floor(keepLines * 0.6) // 60% from end (near changes)
-
-  const head = lines.slice(0, headLines)
-  const tail = lines.slice(-tailLines)
-  const removedCount = lines.length - headLines - tailLines
-
-  return `${head.join('\n')}\n\n... [${removedCount} lines compressed to save tokens] ...\n\n${tail.join('\n')}`
-}
-
-/**
- * Bug Fix #3: Detect and compress repetitive code blocks
- */
-const compressRepetitiveBlocks = (content: string): string => {
-  if (!content) return ''
-
-  const lines = content.split('\n')
-  const compressed: string[] = []
-  let repeatCount = 0
-  let lastLine = ''
-  let inRepetitiveBlock = false
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-
-    // Detect repetitive patterns (similar lines with only number/identifier changes)
-    const linePattern = line
-      .replace(/\d+/g, '#')
-      .replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
-    const lastPattern = lastLine
-      .replace(/\d+/g, '#')
-      .replace(/['"][a-zA-Z_][a-zA-Z0-9_]*['"]/g, "'X'")
-
-    if (linePattern === lastPattern && linePattern.includes('=')) {
-      repeatCount++
-      inRepetitiveBlock = true
-      if (repeatCount === 1) {
-        compressed.push(line)
-      } else if (repeatCount === 3) {
-        compressed.push('  // ... similar lines ...')
-      }
-    } else {
-      if (inRepetitiveBlock && repeatCount > 2) {
-        compressed.push(lines[i - 1]) // Add last repetitive line
-      }
-      repeatCount = 0
-      inRepetitiveBlock = false
-      compressed.push(line)
-    }
-    lastLine = line
-  }
-
-  return compressed.join('\n')
-}
+// Context building removed — review uses diff-only prompts
 
 export const codeReview = async (
   lightBot: Bot,
@@ -1428,26 +1043,19 @@ export const codeReview = async (
           if (patchLines == null) {
             continue
           }
-          const hunks = parsePatch(patch)
-          if (hunks == null) {
-            continue
-          }
-
-          // OPTIMIZATION: Use surgical format for small syntax diffs
-          // Full old+new hunks are wasteful for tiny changes (formatting, imports, renames)
-          const changeCount = countChangedLines(patch)
-          const isSmallSyntax = changeCount <= 5 && !hasLogicKeywords(patch)
-
           let hunksStr: string
-          if (isSmallSyntax) {
-            const changedLines = extractChangedLines(patch)
+          if (isSmallNonLogicHunk(patch)) {
             hunksStr = `
----surgical_diff---
+---surgical_hunk---
 \`\`\`diff
-${changedLines}
+${patch}
 \`\`\`
 `
           } else {
+            const hunks = parsePatch(patch)
+            if (hunks == null) {
+              continue
+            }
             hunksStr = `
 ---new_hunk---
 \`\`\`
@@ -1622,34 +1230,41 @@ ${fileContent}
         staticAnalysisResult.findings
       )
 
-      // OPTIMIZATION: Bypass LLM for syntax-only static findings
-      // If ALL findings are deterministic syntax errors (no logic/security concerns),
-      // emit them directly and skip the LLM call entirely.
-      const syntaxOnlyRules = new Set([
-        'syntax-balance',
-        'ts-syntax',
-        'style-semicolon'
-      ])
-      const hasOnlySyntaxFindings =
+      // Static analysis bypass: if ALL findings are syntax-only (no logic/security),
+      // emit them directly as review comments and skip the LLM call entirely
+      const syntaxOnlyRules = ['syntax-balance', 'ts-syntax', 'style-semicolon']
+      const allSyntaxOnly =
         staticAnalysisResult.findings.length > 0 &&
         staticAnalysisResult.findings.every(f =>
-          syntaxOnlyRules.has(f.rule || '')
+          syntaxOnlyRules.includes(f.rule || '')
         )
-      const changeType = classifyChangeType(patches)
 
-      if (hasOnlySyntaxFindings && changeType !== 'security') {
+      if (allSyntaxOnly) {
         info(
-          `⏭️ STATIC BYPASS for ${filename}: ${staticAnalysisResult.findings.length} syntax-only findings, skipping LLM`
+          `Static bypass for ${filename}: ${staticAnalysisResult.findings.length} syntax-only issues, skipping LLM`
         )
-        lgtmCount++
         for (const finding of staticAnalysisResult.findings) {
-          const line = finding.line || 1
+          const issueSeverity =
+            finding.severity === 'error' ? 'critical' : 'minor'
+          const lineNum = finding.line || 1
           await commenter.bufferReviewComment(
             filename,
-            line,
-            line,
-            `**🔴 Syntax Error**\n\n${finding.message}\n\n*Automatically detected — LLM review skipped for syntax-only changes.*`
+            lineNum,
+            lineNum + 1,
+            `**${finding.severity.toUpperCase()}**: ${finding.message}`,
+            true,
+            undefined,
+            'strong',
+            undefined,
+            'Syntax error that may cause runtime failures',
+            {
+              severity: issueSeverity,
+              type: 'syntax',
+              title: `Syntax error: ${finding.message}`,
+              description: finding.message
+            }
           )
+          reviewCount++
           issueCount++
         }
         return
@@ -1672,57 +1287,7 @@ ${fileContent}
         info(`Using light model for ${filename}: ${routingReason}`)
       }
 
-      // =============================================================================
-      // OPTIMIZATION 5: FAST PATH FOR TRIVIAL DIFFS
-      // =============================================================================
-      const isTrivial = isTrivialDiff(allPatchesStr)
-
-      // --- RISK-BASED DYNAMIC CONTEXT WINDOW ---
-      const totalDiffLines = patches.reduce(
-        (sum, [, , patch]) => sum + patch.split('\n').length,
-        0
-      )
-      const contextWindow = getEnhancedContextWindow(
-        filename,
-        fileContent,
-        patches
-      )
-
-      // Log escalation for critical files
-      if (requiresDeepReview(filename, fileContent, patches)) {
-        info(
-          `🔥 DEEP REVIEW MODE: ${filename} (context: ${contextWindow} lines)`
-        )
-      }
-
-      // Bug Fix #3: Apply aggressive context compression
-      const {context: rawMinimalContext} = buildMinimalContext(
-        fileContent,
-        patches
-      )
-
-      // First pass: compress repetitive blocks
-      const compressedContext = compressRepetitiveBlocks(rawMinimalContext)
-
-      if (isTrivial) {
-        // Fast path: minimal context for trivial diffs
-        info(`Fast path for ${filename}: trivial diff, minimal context`)
-        ins.fileContent = trimContext(compressedContext, 500) // Reduced from 1000
-      } else {
-        // Standard path: adaptive context sizing
-        const isCritical = requiresDeepReview(filename, fileContent, patches)
-        // Bug Fix #3: Cap at MAX_TOTAL_PROMPT_TOKENS / 3 to leave room for patches
-        const tokenBudget = isCritical
-          ? Math.min(MAX_PROMPT_TOKENS * 1.5, 1500) // Reduced from 2x
-          : MAX_PROMPT_TOKENS
-        ins.fileContent = trimContext(compressedContext, tokenBudget)
-
-        // Log token usage for monitoring
-        const contentTokens = getTokenCount(ins.fileContent)
-        info(
-          `Context token usage for ${filename}: ${contentTokens} tokens (budget: ${tokenBudget})`
-        )
-      }
+      // Review uses diff-only prompts — no file context needed
 
       const batches: Array<Array<[number, number, string]>> = []
       let currentBatch: Array<[number, number, string]> = []
@@ -1760,11 +1325,6 @@ ${fileContent}
 
         const batchIns = ins.clone()
         batchIns.patches = ''
-        // Bug Fix #3: Ensure batchIns inherits fileContent and staticAnalysis
-        // These are critical for review quality
-        if (!batchIns.fileContent && ins.fileContent) {
-          batchIns.fileContent = ins.fileContent
-        }
         if (!batchIns.staticAnalysis && ins.staticAnalysis) {
           batchIns.staticAnalysis = ins.staticAnalysis
         }
@@ -1798,32 +1358,7 @@ ${fileContent}
 
         // perform review for this batch
         try {
-          // CRITICAL DEBUG: Log actual prompt being sent to verify template interpolation
           const actualPrompt = prompts.renderReviewFileDiff(batchIns)
-          info(`=== PROMPT DEBUG FOR ${filename} ===`)
-          info(`batchIns.fileContent exists: ${!!batchIns.fileContent}`)
-          info(
-            `batchIns.fileContent length: ${batchIns.fileContent?.length || 0}`
-          )
-          info(
-            `batchIns.fileContent preview: ${batchIns.fileContent?.substring(0, 100) || 'EMPTY'}...`
-          )
-          info(`batchIns.staticAnalysis exists: ${!!batchIns.staticAnalysis}`)
-          info(
-            `batchIns.staticAnalysis length: ${batchIns.staticAnalysis?.length || 0}`
-          )
-          info(
-            `batchIns.staticAnalysis preview: ${batchIns.staticAnalysis?.substring(0, 100) || 'EMPTY'}...`
-          )
-          info(`batchIns.patches length: ${batchIns.patches?.length || 0}`)
-          info(
-            `Contains literal $file_content: ${actualPrompt.includes('$file_content')}`
-          )
-          info(
-            `Contains literal $static_analysis: ${actualPrompt.includes('$static_analysis')}`
-          )
-          info(`Actual prompt preview: ${actualPrompt.substring(0, 500)}...`)
-          info(`=== END PROMPT DEBUG ===`)
 
           // OPTIMIZATION: Use selectedBot from model routing
           const [response, newIds] = await selectedBot.chat(
@@ -2123,11 +1658,20 @@ ${fileContent}
             ) {
               lgtmCount += 1
 
-              // MINIMUM ISSUE DENSITY CHECK: Flag suspicious files that should have issues
-              const isSuspiciousFile =
-                isSuspiciousInfrastructureFile(filename) ||
-                isComplexAsyncCode(fileContent, patches) ||
-                isEngineCoreFile(filename)
+              // Check if file looks like core infrastructure (likely should have issues)
+              const suspiciousPatterns = [
+                /auth/i,
+                /security/i,
+                /database/i,
+                /engine/,
+                /worker/,
+                /queue/,
+                /cache/,
+                /middleware/
+              ]
+              const isSuspiciousFile = suspiciousPatterns.some(p =>
+                p.test(filename)
+              )
 
               if (isSuspiciousFile) {
                 info(
@@ -2551,60 +2095,6 @@ const patchStartEndLine = (
   }
 }
 
-/**
- * Count changed lines (+ or -) in a raw patch
- */
-const countChangedLines = (patch: string): number => {
-  return patch.split('\n').filter(l => l.startsWith('+') || l.startsWith('-'))
-    .length
-}
-
-/**
- * Check if a patch contains logic keywords (if/for/while/return etc.)
- * Used to decide whether surgical format is safe.
- */
-const hasLogicKeywords = (patch: string): boolean => {
-  const content = patch
-    .split('\n')
-    .filter(l => l.startsWith('+') || l.startsWith('-'))
-    .map(l => l.slice(1))
-    .join(' ')
-  return /\b(if|else|for|while|switch|case|return|throw|try|catch|finally|async|await|function|class)\b/.test(
-    content
-  )
-}
-
-/**
- * Extract only the changed lines (±3 context) from a raw patch
- * Used for surgical diffs on small syntax-only changes
- */
-const extractChangedLines = (patch: string): string => {
-  const lines = patch.split('\n')
-  const result: string[] = []
-  const changedIndices: number[] = []
-
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].startsWith('+') || lines[i].startsWith('-')) {
-      changedIndices.push(i)
-    }
-  }
-
-  if (changedIndices.length === 0) return ''
-
-  const start = Math.max(1, changedIndices[0] - 3)
-  const end = Math.min(
-    lines.length - 1,
-    changedIndices[changedIndices.length - 1] + 3
-  )
-
-  for (let i = start; i <= end; i++) {
-    if (i === 1) continue // skip @@ header
-    result.push(lines[i])
-  }
-
-  return result.join('\n')
-}
-
 const parsePatch = (
   patch: string
 ): {oldHunk: string; newHunk: string} | null => {
@@ -2659,6 +2149,23 @@ const parsePatch = (
     oldHunk: oldHunkLines.join('\n'),
     newHunk: newHunkLines.join('\n')
   }
+}
+
+/**
+ * Check if a raw hunk is small (≤5 changed lines) with no logic patterns.
+ * For these hunks, use surgical format (raw unified diff) instead of old+new split.
+ */
+const isSmallNonLogicHunk = (hunk: string): boolean => {
+  const lines = hunk
+    .split('\n')
+    .filter(l => l.startsWith('+') || l.startsWith('-'))
+  if (lines.length > 5) return false
+  const logicPatterns = [
+    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,
+    /[\+\-\*\/\=\!\&\|\>\<]=?/,
+    /\b(true|false|null|undefined)\b/
+  ]
+  return !lines.some(l => logicPatterns.some(p => p.test(l.slice(1))))
 }
 
 type Confidence = 'high' | 'medium' | 'low'

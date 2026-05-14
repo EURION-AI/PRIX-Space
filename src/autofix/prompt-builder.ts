@@ -62,14 +62,16 @@ export function buildAutofixPrompt(
   context: ExtractedContext,
   issue: IssueDetails
 ): AutofixPrompt {
-  const systemPrompt = `You are a precise code fix generator. Return ONLY the complete fixed code — no markdown, no explanations, no imports.
+  const systemPrompt = `Fix the issue. Return ONLY fixed code. No explanations, no markdown.
 
-RULES:
-1. Preserve exact indentation, function signature, types, and structure.
-2. If input is an anonymous arrow function, return the same form — do not rename.
-3. Return the entire fixed block with all closing braces — never partial snippets.
-4. No markdown fences, no "Here is the fix", no trailing explanations.
-5. Do not add import statements or modify anything outside the fix target.`
+Rules:
+- Preserve exact indentation (drop-in replacement)
+- Preserve existing behavior, types, and signatures
+- Match original code style (indentation, naming)
+- Keep same function/class structure and exports
+- No new imports inside function block
+- Return complete code with all closing braces
+- No markdown fences, no explanations, no issue description in output`
 
   const userPrompt = buildUserPrompt(context, issue)
 
@@ -166,3 +168,5 @@ function buildUserPrompt(
 
   return parts.join('\n')
 }
+
+// EXAMPLE_PROMPTS removed — unused

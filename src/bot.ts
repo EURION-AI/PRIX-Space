@@ -140,7 +140,7 @@ Language: ${this.options.language}`
 
       // Route paid OSS 120b through cheaper OpenRouter providers
       if (this.currentModel === 'openai/gpt-oss-120b') {
-        completionParams.provider = {order: ['deallm', 'deepinfra']}
+        completionParams.provider = { order: ['deallm', 'deepinfra'] }
       }
 
       this.api = new AIClient({
@@ -239,10 +239,15 @@ Language: ${this.options.language}`
           )
         }
 
-        // OPTIMIZATION: Keep client instance for KV cache / prompt caching reuse
-        // The system message is identical across conversations — reinitializing
-        // destroys server-side cache benefit with no quality upside.
-        // The chatgpt library handles history internally; we trust it.
+        // CRITICAL: The chatgpt library maintains internal conversation history
+        // Even without parentMessageId, it may accumulate messages internally
+        // Force a fresh client if this is a new conversation (no parentMessageId)
+        if (!opts.parentMessageId && !ids.conversationId) {
+          // This is a fresh conversation - ensure no hidden history
+          // Re-initialize client to clear any internal state
+          this.initClient()
+          console.log('REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION')
+        }
 
         const controller = new AbortController()
         const timeoutId = setTimeout(
