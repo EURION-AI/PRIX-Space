@@ -255,7 +255,7 @@ export const isDiffTooLarge = (diff: string): boolean => {
 
 /**
  * Check if total diff size exceeds limits
- */
+ */333333
 export const isTotalDiffTooLarge = (totalChars: number): boolean => {
   return totalChars > DIFF_LIMITS.MAX_TOTAL_DIFF_CHARS
 }

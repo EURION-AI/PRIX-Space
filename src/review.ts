@@ -29,7 +29,6 @@ let warning: (msg: string) => void = console.warn
 
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
-import {getAiLimit} from './concurrency'
 import {
   Commenter,
   COMMENT_REPLY_TAG,
@@ -49,7 +48,7 @@ import {
 import {isDuplicateIssue, registerIssue, clearDedupCache} from './dedup'
 import {Inputs} from './inputs'
 import {analyzeStatic, formatStaticAnalysisFindings} from './static-analyzer'
-import {Options, AIOptions} from './options'
+import {type Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Prompts} from './prompts'
 import {getTokenCount} from './tokenizer'
@@ -1025,11 +1024,9 @@ export const codeReview = async (
   lightBot: Bot,
   heavyBot: Bot,
   options: Options,
-  prompts: Prompts,
-  plan?: string
+  prompts: Prompts
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   const commenter: Commenter = new Commenter()
-  commenter.strictMode = options.strictMode
   const project = new Project()
 
   // CRITICAL: Reset filter metrics at start of new PR review
@@ -1058,7 +1055,7 @@ export const codeReview = async (
     info(`Failed to read architectural rules: ${e}`)
   }
 
-  const aiConcurrencyLimit = getAiLimit(options.concurrencyLimit)
+  const aiConcurrencyLimit = pLimit(options.concurrencyLimit)
   const githubConcurrencyLimit = pLimit(options.githubConcurrencyLimit)
 
   let lightweightRecommendations: string[] = [] // Store for later posting after reviews complete
@@ -1208,21 +1205,6 @@ export const codeReview = async (
     base: context.payload.pull_request.base.sha,
     head: context.payload.pull_request.head.sha
   })
-
-  // Paid tier: select review model based on total lines changed
-  const isPaid = plan && plan !== 'free' && plan !== 'none'
-  if (isPaid && targetBranchDiff.data.files) {
-    const totalLinesChanged = targetBranchDiff.data.files.reduce(
-      (sum: number, f: any) => sum + (f.changes || 0),
-      0
-    )
-    const selectedModel = Options.selectReviewModel(totalLinesChanged)
-    info(
-      `Paid tier review: ${totalLinesChanged} lines changed → using ${selectedModel}`
-    )
-    const paidAIOptions = new AIOptions(selectedModel)
-    heavyBot = new Bot(options, paidAIOptions, Options.PAID_REVIEW_FALLBACKS)
-  }
 
   const incrementalFiles = incrementalDiff.data.files
   const targetBranchFiles = targetBranchDiff.data.files
@@ -1461,34 +1443,7 @@ ${hunks.oldHunk}
             string,
             Array<[number, number, string]>
           ]
-        } else if (file.status === 'added' && fileContent.length > 0) {
-          // NEW FILE FALLBACK: Create a synthetic hunk from the full file content
-          const totalLines = fileContent.split('\n').length
-          const syntheticHunk = `
----new_hunk---
-\`\`\`
-${fileContent}
-\`\`\`
-
----old_hunk---
-\`\`\`
-(empty - new file)
-\`\`\`
-`
-          patches.push([1, totalLines, syntheticHunk])
-          console.log(
-            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines)`
-          )
-          return [file.filename, fileContent, fileDiff, patches] as [
-            string,
-            string,
-            string,
-            Array<[number, number, string]>
-          ]
         } else {
-          console.log(
-            `FILE_SKIPPED: ${file.filename} — no parseable diff hunks (status: ${file.status}, changes: ${file.changes})`
-          )
           return null
         }
       })
@@ -1532,7 +1487,6 @@ ${fileContent}
     let lgtmCount = 0
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
-    let parserFailureCount = 0
 
     const doReview = async (
       filename: string,
@@ -1582,7 +1536,7 @@ ${fileContent}
       if (cachedResponse) {
         info(`Cache hit for ${filename}: using cached review`)
         // Parse and apply cached response
-        const {reviews: cachedReviews} = parseReview(
+        const cachedReviews = parseReview(
           cachedResponse,
           patches,
           options.debug
@@ -1808,12 +1762,7 @@ ${fileContent}
             setCachedResponse(cacheKey, response)
           }
 
-          const {reviews, parserFailed} = parseReview(
-            response,
-            batch,
-            options.debug
-          )
-          if (parserFailed) parserFailureCount++
+          const reviews = parseReview(response, batch, options.debug)
 
           for (const review of reviews) {
             // =============================================================================
@@ -1857,28 +1806,27 @@ ${fileContent}
               const store = als.getStore()
               const workingDir = store?.workingDir || process.cwd()
 
-              const autofixResult = await processIssueForAutofix(
-                issue,
-                {
-                  filename,
-                  startLine: review.startLine,
-                  endLine: review.endLine
-                },
-                {
-                  apiCheckout: new ApiCheckout(context, {
-                    owner:
-                      context.payload.pull_request?.head.repo.owner.login || '',
-                    repo: context.payload.pull_request?.head.repo.name || '',
-                    ref: context.payload.pull_request?.head.sha || '',
-                    branch: context.payload.pull_request?.head.ref || ''
-                  }),
-                  enabledCategories: autofixableCategories,
-                  maxSeverity: 'major',
-                  dryRun: true
-                },
-                heavyBot,
-                context // Use the context object directly
-              )
+               const autofixResult = await processIssueForAutofix(
+                 issue,
+                 {
+                   filename,
+                   startLine: review.startLine,
+                   endLine: review.endLine
+                 },
+                  {
+                    apiCheckout: new ApiCheckout(context, {
+                      owner: context.payload.pull_request?.head.repo.owner.login || '',
+                      repo: context.payload.pull_request?.head.repo.name || '',
+                      ref: context.payload.pull_request?.head.sha || '',
+                      branch: context.payload.pull_request?.head.ref || ''
+                    }),
+                    enabledCategories: autofixableCategories,
+                    maxSeverity: 'major',
+                    dryRun: true
+                  },
+                 heavyBot,
+                 context // Use the context object directly
+               )
 
               if (
                 autofixResult.success &&
@@ -1900,24 +1848,19 @@ ${fileContent}
 
                 // Create a suggestion representation for the fix
                 // This extracts just the changed portion as a remedy
-                const changedContent =
-                  extractChangedContent(
-                    originalLines,
-                    newLines,
-                    review.startLine,
-                    review.endLine
-                  ) ||
-                  newLines
-                    .slice(review.startLine - 1, review.endLine)
-                    .join('\n')
+                const changedContent = extractChangedContent(
+                  originalLines,
+                  newLines,
+                  review.startLine,
+                  review.endLine
+                ) || newLines.slice(review.startLine - 1, review.endLine).join('\n')
 
                 if (changedContent || newCode) {
                   info(
                     `[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`
                   )
-                  ;(review as any).remedy =
-                    changedContent || 'Full function replacement'
-                  ;(review as any).validationConfidence = 'partial'
+                  ;(review as any).remedy = changedContent || 'Full function replacement'
+                  ;(review as any).validationConfidence = 'partial' 
                   ;(review as any).autoPREligible = true
 
                   // Collect for verified suggestions
@@ -2360,32 +2303,7 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
           ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
           : ''
 
-      // CRITICAL: Differentiate between "no issues" and "parser failed"
-      if (parserFailureCount > 0) {
-        const parserFailedMsg = `## 🤖 PRIX AI Review
-
-⚠️ **Review incomplete** — AI output could not be fully parsed
-
-The AI model detected issues but encoding corruption or formatting errors prevented extraction. This is a known issue with certain LLM providers.
-
-- Files reviewed: ${filesAndChanges.length}
-- Files with parser errors: ${parserFailureCount}
-
-Reviewed:
-${reviewedFiles}${skippedGenerated}
-
----
-
-💡 If this persists, try re-running the review.
-🚀 https://prixai.xyz`
-
-        await commenter.submitReview(
-          prNumber,
-          commits[commits.length - 1].sha,
-          parserFailedMsg
-        )
-      } else {
-        const noIssuesMsg = `## 🤖 PRIX AI Review
+      const noIssuesMsg = `## 🤖 PRIX AI Review
 
 ✅ No significant issues detected in reviewed source files.
 
@@ -2399,12 +2317,11 @@ The current changes appear safe and production-ready based on static analysis.
 💡 Fixed or reviewed by PRIX AI
 🚀 https://prixai.xyz`
 
-        await commenter.submitReview(
-          prNumber,
-          commits[commits.length - 1].sha,
-          noIssuesMsg
-        )
-      }
+      await commenter.submitReview(
+        prNumber,
+        commits[commits.length - 1].sha,
+        noIssuesMsg
+      )
 
       // Post lightweight recommendations after main review to avoid race condition
       if (lightweightRecommendations.length > 0) {
@@ -2611,11 +2528,11 @@ function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
   debug = false
-): {reviews: Review[]; parserFailed: boolean} {
+): Review[] {
   // CRITICAL: Add null check to prevent substring error
   if (!response) {
     warning('Parser: Null response received')
-    return {reviews: [], parserFailed: false}
+    return []
   }
 
   // DEBUG: Always log raw response for troubleshooting
@@ -2636,7 +2553,7 @@ function parseReview(
   ) {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
-    return {reviews: [], parserFailed: false}
+    return []
   }
 
   // Try structured JSON parsing first
@@ -2718,12 +2635,12 @@ function parseReview(
 
     const summary = `Parser: Extracted ${reviews.length} structured review(s)`
     info(summary)
-    return {reviews, parserFailed: false}
+    return reviews
   }
 
   // FAIL FAST: No more legacy regex fallback for review diffs
   info('Parser: Structured parsing failed or returned no data')
-  return {reviews: [], parserFailed: structuredResult.parserFailed ?? true}
+  return []
 }
 
 /**
@@ -2845,10 +2762,10 @@ const validateRemedyAST = (
 
 /**
  * Full-file validation with ts-morph - HIGHEST CONFIDENCE
- *
- * QUICK WORKAROUND: Skip validation entirely for the autofix pipeline
+ * 
+ * QUICK WORKAROUND: Skip validation entirely for the autofix pipeline 
  * since the git commit + PR review process will catch real issues anyway.
- * This addresses the issue where getPreEmitDiagnostics() returns BOTH
+ * This addresses the issue where getPreEmitDiagnostics() returns BOTH 
  * syntax errors AND type errors, causing valid patches to be rejected.
  */
 const validateFullFileAST = (
@@ -2872,7 +2789,7 @@ const validateFullFileAST = (
     startLine,
     endLine
   )
-
+  
   return {valid: true, mergedContent, confidence: 'strong'}
 }
 
@@ -4100,12 +4017,10 @@ export const createRemedyPR = async ({
           // Skip suggestions that have no remedy content to avoid deleting lines
           const fixContent = s.suggestion || s.remedy || ''
           if (!fixContent.trim()) {
-            warning(
-              `Skipping suggestion with empty remedy content at line ${s.startLine}`
-            )
+            warning(`Skipping suggestion with empty remedy content at line ${s.startLine}`)
             continue
           }
-
+          
           const startIndex = s.startLine - 1
           const numLinesToRemove = s.endLine - s.startLine + 1
           lines.splice(startIndex, numLinesToRemove, fixContent)
@@ -4457,8 +4372,7 @@ export {recordPROutcome}
 export const run = async (
   probotContext: any,
   options: Options,
-  prompts: Prompts,
-  plan?: string
+  prompts: Prompts
 ): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
@@ -4496,7 +4410,7 @@ export const run = async (
   probotContext.log.info(`PRIX Audit starting for PR #${prNumber}`)
 
   try {
-    const result = await codeReview(lightBot, heavyBot, options, prompts, plan)
+    const result = await codeReview(lightBot, heavyBot, options, prompts)
     probotContext.log.info(`PRIX Audit completed for PR #${prNumber}`)
     return result
   } catch (err: any) {

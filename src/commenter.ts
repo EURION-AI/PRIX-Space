@@ -110,9 +110,6 @@ export class Commenter {
   // Track commits we've reviewed to prevent duplicate comments
   private reviewedCommits: Set<string> = new Set()
 
-  // STRICT MODE: When false, style/naming issues are skipped entirely to avoid "eslint bot syndrome"
-  public strictMode = false
-
   /**
    * Check if we've already reviewed this commit to prevent duplicates
    */
@@ -490,29 +487,6 @@ ${validationSection}
     }${PRIX_FOOTER}
 
 ${COMMENT_TAG}`
-
-    // SEVERITY GATE: Skip low-signal issues to prevent "eslint bot syndrome"
-    // Without strict mode: skip ALL noise-type issues (style/naming) regardless of severity
-    // With strict mode: skip info-level issues and minor-level noise issues
-    const noiseTypes = [
-      'style',
-      'best-practice',
-      'refactor',
-      'maintainability',
-      'usability',
-      'accessibility'
-    ]
-    const isNoiseType = noiseTypes.includes(type)
-    if (!this.strictMode && isNoiseType) {
-      info(
-        `Strict mode off: skipping noise issue [${level}] ${type} - ${issueTitle}`
-      )
-      return
-    }
-    if (level === 'info' || (level === 'minor' && isNoiseType)) {
-      info(`Skipping low-signal issue: [${level}] ${type} - ${issueTitle}`)
-      return
-    }
 
     // Map severity to priority number for sorting
     const priorityMap: Record<string, number> = {
@@ -1590,8 +1564,6 @@ ${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.
 
     const masterPrompt = this.generateMasterAIPrompt()
     const bodyHeader = `${COMMENT_GREETING}
-
-${COMMIT_ID_START_TAG}${commitId}${COMMIT_ID_END_TAG}
 
 ${statusMsg}
 

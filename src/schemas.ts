@@ -213,7 +213,6 @@ export function parseStructuredResponse(raw: string): {
   success: boolean
   data?: ReviewResponse
   error?: string
-  parserFailed?: boolean // true = parsing errored (vs genuine no-issues)
 } {
   // CRITICAL: Add null check to prevent substring error
   if (!raw) {
@@ -233,58 +232,17 @@ export function parseStructuredResponse(raw: string): {
     console.log('PARSER: Extracted from markdown block')
   }
 
-  // 1b. Try NDJSON FIRST (one JSON object per line) — most resilient format
-  // A single malformed line won't nuke the entire response
-  if (jsonStr.includes('\n')) {
-    const ndjsonResult = tryParseNDJSON(jsonStr)
-    if (ndjsonResult.issues.length > 0) {
-      console.log(
-        `PARSER: ✅ NDJSON parsing recovered ${ndjsonResult.issues.length} issues (per-line resilience)`
-      )
-      return {success: true, data: ndjsonResult}
-    }
-  }
-
-  // 2. Try array boundaries (model may return NDJSON array: [{...}, {...}])
-  if (!jsonMatch && raw.trimStart().startsWith('[')) {
+  // 2. Try to find JSON object boundaries if no markdown
+  if (!jsonMatch) {
     const braceStart = raw.indexOf('{')
     const braceEnd = raw.lastIndexOf('}')
     if (braceStart !== -1 && braceEnd !== -1 && braceEnd > braceStart) {
       jsonStr = raw.substring(braceStart, braceEnd + 1)
       console.log('PARSER: Extracted using brace boundaries')
-      // If brace extraction got multiple objects (no array wrapping), wrap in array
-      // Handle both comma-separated `{...},{...}` and NDJSON `{...}\n{...}` patterns
-      if (jsonStr.startsWith('{')) {
-        let depth = 0
-        let isMultiObject = false
-        for (let i = 0; i < jsonStr.length; i++) {
-          const ch = jsonStr[i]
-          if (ch === '{' || ch === '[') depth++
-          else if (ch === '}' || ch === ']') depth--
-          else if (depth === 0 && (ch === ',' || ch === '\n')) {
-            // Check if next non-whitespace is '{' — means another object follows
-            const rest = jsonStr.substring(i + 1).trimStart()
-            if (rest.startsWith('{')) {
-              isMultiObject = true
-              break
-            }
-          }
-        }
-        if (isMultiObject) {
-          jsonStr = '[' + jsonStr.replace(/\n+/g, ',') + ']'
-          console.log('PARSER: Wrapped multi-object brace extraction in array')
-        }
-      }
     }
   }
 
-  // 3. Sanitize at byte level FIRST — strip non-UTF8 / encoding corruption
-  // Provider-level corruption (e.g. U+FFFD replacement chars) breaks JSON.parse
-  jsonStr = jsonStr
-    .replace(/[\uFFFD]/g, '')
-    .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
-
-  // 4. Clean common JSON issues
+  // 3. Clean common JSON issues
   jsonStr = jsonStr
     .replace(/,\s*}/g, '}') // Remove trailing commas
     .replace(/,\s*]/g, ']') // Remove trailing commas in arrays
@@ -293,39 +251,10 @@ export function parseStructuredResponse(raw: string): {
 
   console.log('PARSER: Cleaned JSON string length:', jsonStr.length)
 
-  /**
-   * Transform parsed JSON to handle NDJSON and array formats:
-   * - `[{issue: {...}}]` → `{issues: [{...}]}`  (unwrap `issue` wrapper)
-   * - `[{...}, {...}]` → `{issues: [{...}, {...}]}`  (bare array → issues wrapper)
-   */
-  function normalizeParsed(data: any): any {
-    if (Array.isArray(data)) {
-      const issues = data.map((item: any) => item.issue || item)
-      return {issues, confidence: 0.5}
-    }
-    // Some formats have issues directly as object keys
-    if (data && typeof data === 'object' && !Array.isArray(data.issues)) {
-      // Check if it has issue-like keys
-      if (data.startLine || data.severity || data.title) {
-        return {issues: [data], confidence: data.confidence || 0.5}
-      }
-      // Check for wrapped format: {issue: {...}, issue: {...}}
-      const keys = Object.keys(data)
-      const wrappedIssues = keys
-        .map(k => (k.match(/^issue\d*$/) ? data[k] : null))
-        .filter(Boolean)
-      if (wrappedIssues.length > 0) {
-        return {issues: wrappedIssues, confidence: 0.5}
-      }
-    }
-    return data
-  }
-
   // 4. Try parsing with multiple fallback strategies
   try {
     console.log('PARSER: Attempting direct JSON parse...')
-    let parsed = JSON.parse(jsonStr)
-    parsed = normalizeParsed(parsed)
+    const parsed = JSON.parse(jsonStr)
     const validation = validateReviewResponse(parsed)
 
     if (validation.valid && validation.parsed) {
@@ -343,8 +272,7 @@ export function parseStructuredResponse(raw: string): {
   try {
     console.log('PARSER: Attempting JSON repair...')
     const repaired = attemptJSONRepair(jsonStr)
-    let parsed = JSON.parse(repaired)
-    parsed = normalizeParsed(parsed)
+    const parsed = JSON.parse(repaired)
     const validation = validateReviewResponse(parsed)
 
     if (validation.valid && validation.parsed) {
@@ -374,11 +302,7 @@ export function parseStructuredResponse(raw: string): {
   }
 
   console.log('PARSER: ❌ All parsing methods failed')
-  return {
-    success: false,
-    error: 'All parsing methods failed',
-    parserFailed: true
-  }
+  return {success: false, error: 'All parsing methods failed'}
 }
 
 /**
@@ -421,24 +345,10 @@ function attemptJSONRepair(jsonStr: string): string {
 function extractPartialIssues(raw: string): ReviewResponse {
   const issues: ReviewIssue[] = []
 
-  // Pre-sanitize the raw text to strip encoding corruption before regex matching
-  const sanitized = raw
-    .replace(/[\uFFFD]/g, '')
-    .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
-
-  // Try NDJSON first (most resilient — one broken line doesn't nuke everything)
-  const ndjsonResult = tryParseNDJSON(sanitized)
-  if (ndjsonResult.issues.length > 0) {
-    console.log(
-      `PARSER: ✅ NDJSON extraction recovered ${ndjsonResult.issues.length} issues`
-    )
-    return ndjsonResult
-  }
-
   // Improved regex pattern to handle malformed escape sequences
   // More permissive: allows for escaped quotes, backticks, and other malformed content
   const issuePattern = /\{[\s\S]*?"confidence"\s*:\s*[\d.]+\s*[\s\S]*?\}/g
-  const matches = sanitized.match(issuePattern)
+  const matches = raw.match(issuePattern)
 
   if (matches) {
     console.log(
@@ -448,27 +358,15 @@ function extractPartialIssues(raw: string): ReviewResponse {
     for (const match of matches) {
       try {
         // Pre-repair: fix common escape sequence issues
-        // CRITICAL: Do NOT blindly replace \\ with \ — that breaks properly escaped strings
         const repairedMatch = match
-          .replace(/[\uFFFD]/g, '')
-          .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
+          .replace(/\\"/g, '"') // Fix double-escaped quotes
+          .replace(/\\`/g, '`') // Fix escaped backticks
+          .replace(/\\\\/g, '\\') // Fix double backslashes
+          .replace(/"__main__\\":/g, '"__main__":') // Fix specific malformed escape
 
-        // Try to parse individual issue objects FIRST without aggressive escape mangling
+        // Try to parse individual issue objects
         const fixed = attemptJSONRepair(repairedMatch)
-        let rawIssue: any
-        try {
-          rawIssue = JSON.parse(fixed)
-        } catch {
-          // If that failed, try light escape fixes (only specific patterns, not blanket \\ → \)
-          const retry = fixed
-            .replace(/\\"/g, '"')
-            .replace(/\\`/g, '`')
-            .replace(/"__main__\\":/g, '"__main__":')
-          rawIssue = JSON.parse(retry)
-        }
-
-        // Handle {"issue": {...}} wrapper format from NDJSON
-        const issue = rawIssue.issue || rawIssue
+        const issue = JSON.parse(fixed)
 
         // Minimal validation - if it has required fields, keep it
         if (issue.startLine && issue.severity && issue.title) {
@@ -489,41 +387,6 @@ function extractPartialIssues(raw: string): ReviewResponse {
     issues,
     confidence: 0.5 // Low confidence for partial extraction
   }
-}
-
-/**
- * Try to parse NDJSON output (one JSON object per line)
- * This is more resilient — a single corrupt line doesn't nuke everything
- */
-function tryParseNDJSON(raw: string): ReviewResponse {
-  const issues: ReviewIssue[] = []
-  const lines = raw.split('\n')
-
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed === '[' || trimmed === ']' || trimmed === ',')
-      continue
-
-    // Try to extract a JSON object from this line
-    const objMatch = trimmed.match(/\{.*\}/)
-    if (!objMatch) continue
-
-    const sanitizedLine = objMatch[0]
-      .replace(/[\uFFFD]/g, '')
-      .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
-
-    try {
-      const repaired = attemptJSONRepair(sanitizedLine)
-      const obj = JSON.parse(repaired)
-      if (obj && obj.startLine && obj.severity && obj.title) {
-        issues.push(obj as ReviewIssue)
-      }
-    } catch {
-      // Line failed — skip it, don't nuke everything
-    }
-  }
-
-  return {issues, confidence: 0.5}
 }
 
 /**

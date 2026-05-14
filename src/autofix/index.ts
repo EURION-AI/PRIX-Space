@@ -8,7 +8,10 @@
  *   Review Issue → Extract Context → Build Prompt → LLM Generates Patch → Safe Apply → Verify
  */
 
-import {extractIssueContextAPI, IssueLocation} from './api-context-extractor'
+import {
+  extractIssueContextAPI,
+  IssueLocation
+} from './api-context-extractor'
 import {ApiCheckout} from '../api-checkout'
 import {
   buildAutofixPrompt,
@@ -16,7 +19,11 @@ import {
   IssueDetails,
   AUTOFIXABLE_CATEGORIES
 } from './prompt-builder'
-import {applyPatchAPI, PatchResult, PatchRequest} from './api-patch-applicator'
+import {
+  applyPatchAPI,
+  PatchResult,
+  PatchRequest
+} from './api-patch-applicator'
 
 // Import probotContext for context passing
 import {getCurrentContext} from '../context'
@@ -576,7 +583,7 @@ export async function processGroupedIssues(
 
     // Filters REMOVED by user request
     const fixableIssues = issueDetails.filter(issue => {
-      return true // Apply ALL issues unconditionally
+      return true; // Apply ALL issues unconditionally
     })
 
     if (fixableIssues.length === 0) {

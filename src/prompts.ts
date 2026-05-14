@@ -48,16 +48,25 @@ $static_analysis
 Find bugs, security issues, and logic errors.
 
 ## Response Format:
+JSON with issues array or "LGTM".
 
-CRITICAL: Output ONE valid JSON object per line. NO markdown fences, NO arrays, NO extra text.
-Each line is a standalone issue object. One bad line won't break the rest.
-
+\`\`\`json
+{
+  "issues": [
+    {
+      "startLine": 10,
+      "endLine": 12,
+      "severity": "critical|major|minor|info",
+      "type": "security|bug|performance|syntax|async|memory",
+      "title": "Brief title",
+      "description": "What's wrong",
+      "impact": "Why it matters",
+      "confidence": 0.8
+    }
+  ],
+  "confidence": 0.8
+}
 \`\`\`
-{"startLine":10,"endLine":12,"severity":"major","type":"performance","title":"Brief title","description":"What's wrong","impact":"Why it matters","confidence":0.8}
-{"startLine":42,"endLine":45,"severity":"critical","type":"security","title":"RCE vulnerability","description":"User input passed to eval()","impact":"Remote code execution","confidence":0.95}
-\`\`\`
-
-VIOLATION: Any response with markdown tables, bullet lists, or non-JSON content will cause review failure. JSON objects only, one per line.
 
 ## Priority Issues (ALWAYS report):
 - Syntax errors
@@ -218,8 +227,7 @@ $diff
         originalTokens: Math.floor(rendered.length / 3),
         action: 'truncating_to_6k_tokens'
       })
-
-      // Pass 1: Try to truncate the file content section
+      // Truncate the file content section if present
       const fileContentMatch = rendered.match(
         /(## Context:\s*)[\s\S]*?(?=\n## |$)/
       )
@@ -232,17 +240,10 @@ $diff
         const truncatedContext =
           '## Context:\n[File content truncated to meet token limit - review patch only]\n'
         rendered = beforeContext + truncatedContext + afterContext
-      }
-
-      // Pass 2: If STILL over limit (giant patches), force hard cut
-      if (rendered.length > MAX_PROMPT_CHARS) {
-        console.log('PROMPT_HARD_CUT', {
-          afterContextTruncation: rendered.length,
-          action: 'force_truncating_to_max_chars'
-        })
+      } else {
         rendered =
           rendered.substring(0, MAX_PROMPT_CHARS) +
-          '\n\n[Prompt hard-truncated — patches exceeded token limit]'
+          '\n\n[Prompt truncated to meet 6k token limit]'
       }
     }
 

@@ -191,9 +191,7 @@ async function findContainingFunctionAPI(
       console.log(`[CONTEXT] No function ancestor found at line ${targetLine}`)
     }
   } catch (e) {
-    console.error(
-      `[CONTEXT] ts-morph parsing failed for file (content length: ${content.length}): ${e}`
-    )
+    console.error(`[CONTEXT] ts-morph parsing failed for file (content length: ${content.length}): ${e}`)
   }
   return undefined
 }
