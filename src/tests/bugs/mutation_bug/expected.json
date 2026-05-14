@@ -1,8 +1,0 @@
-{
-  "shouldDetectIssue": true,
-  "issueType": "mutation",
-  "expectedConfidence": "high",
-  "shouldAutoPR": false,
-  "maxChangedLines": 5,
-  "shouldComment": true
-}

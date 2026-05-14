@@ -1,7 +1,0 @@
-{
-  "shouldDetectIssue": true,
-  "issueType": "performance",
-  "expectedConfidence": "medium",
-  "shouldAutoPR": false,
-  "shouldComment": true
-}
