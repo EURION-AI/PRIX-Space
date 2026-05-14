@@ -1,0 +1,154 @@
+[
+  {
+    "timestamp": "2026-05-03T06:40:37.382Z",
+    "version": "unknown",
+    "summary": {
+      "totalTests": 3,
+      "passedTests": 0,
+      "failedTests": 3,
+      "accuracy": 0,
+      "falsePositives": 0,
+      "falseNegatives": 3,
+      "autoPRPrecision": 0,
+      "autoPRRecall": 0,
+      "avgExecutionTime": 0,
+      "byCategory": {
+        "bugs": {
+          "total": 1,
+          "passed": 0,
+          "failed": 1,
+          "accuracy": 0
+        },
+        "performance": {
+          "total": 1,
+          "passed": 0,
+          "failed": 1,
+          "accuracy": 0
+        },
+        "security": {
+          "total": 1,
+          "passed": 0,
+          "failed": 1,
+          "accuracy": 0
+        }
+      }
+    },
+    "results": [
+      {
+        "testName": "mutation_bug",
+        "testPath": "C:\\Users\\Mohammad\\OneDrive\\Desktop\\FREEAI\\backe-walla-matter\\PRININIT\\tests\\bugs\\mutation_bug",
+        "category": "bugs",
+        "passed": false,
+        "score": {
+          "detection": false,
+          "classification": true,
+          "confidence": true,
+          "autoPR": true,
+          "overall": false,
+          "details": {
+            "detectionMatch": false,
+            "typeMatch": true,
+            "confidenceMatch": true,
+            "autoPRMatch": true,
+            "suggestionCountMatch": true
+          }
+        },
+        "output": {
+          "detectedIssues": false,
+          "autoPRTriggered": false,
+          "suggestions": [],
+          "comments": [],
+          "errors": ["Missing 'GROQ_API_KEY' or 'AI_API_KEY'"],
+          "executionTime": 0,
+          "changedLines": 0
+        },
+        "expected": {
+          "shouldDetectIssue": true,
+          "issueType": "mutation",
+          "expectedConfidence": "high",
+          "shouldAutoPR": false,
+          "maxChangedLines": 5,
+          "shouldComment": true
+        },
+        "executionTime": 0,
+        "timestamp": "2026-05-03T06:40:37.377Z"
+      },
+      {
+        "testName": "nested_loop",
+        "testPath": "C:\\Users\\Mohammad\\OneDrive\\Desktop\\FREEAI\\backe-walla-matter\\PRININIT\\tests\\performance\\nested_loop",
+        "category": "performance",
+        "passed": false,
+        "score": {
+          "detection": false,
+          "classification": true,
+          "confidence": true,
+          "autoPR": true,
+          "overall": false,
+          "details": {
+            "detectionMatch": false,
+            "typeMatch": true,
+            "confidenceMatch": true,
+            "autoPRMatch": true,
+            "suggestionCountMatch": true
+          }
+        },
+        "output": {
+          "detectedIssues": false,
+          "autoPRTriggered": false,
+          "suggestions": [],
+          "comments": [],
+          "errors": ["Missing 'GROQ_API_KEY' or 'AI_API_KEY'"],
+          "executionTime": 0,
+          "changedLines": 0
+        },
+        "expected": {
+          "shouldDetectIssue": true,
+          "issueType": "performance",
+          "expectedConfidence": "medium",
+          "shouldAutoPR": false,
+          "shouldComment": true
+        },
+        "executionTime": 0,
+        "timestamp": "2026-05-03T06:40:37.378Z"
+      },
+      {
+        "testName": "sql_injection",
+        "testPath": "C:\\Users\\Mohammad\\OneDrive\\Desktop\\FREEAI\\backe-walla-matter\\PRININIT\\tests\\security\\sql_injection",
+        "category": "security",
+        "passed": false,
+        "score": {
+          "detection": false,
+          "classification": true,
+          "confidence": true,
+          "autoPR": true,
+          "overall": false,
+          "details": {
+            "detectionMatch": false,
+            "typeMatch": true,
+            "confidenceMatch": true,
+            "autoPRMatch": true,
+            "suggestionCountMatch": true
+          }
+        },
+        "output": {
+          "detectedIssues": false,
+          "autoPRTriggered": false,
+          "suggestions": [],
+          "comments": [],
+          "errors": ["Missing 'GROQ_API_KEY' or 'AI_API_KEY'"],
+          "executionTime": 0,
+          "changedLines": 0
+        },
+        "expected": {
+          "shouldDetectIssue": true,
+          "issueType": "security",
+          "expectedConfidence": "high",
+          "shouldAutoPR": false,
+          "shouldComment": true
+        },
+        "executionTime": 0,
+        "timestamp": "2026-05-03T06:40:37.380Z"
+      }
+    ]
+  }
+]
