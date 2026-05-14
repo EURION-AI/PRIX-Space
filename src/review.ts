@@ -469,15 +469,69 @@ const processedDiffs = new Set<string>()
 // =============================================================================
 
 /**
- * Get adaptive context window based on diff size
- * Small diffs need less context, large diffs need more
+ * Classify change type from diff content
+ * Used to determine appropriate context window size
  */
-const getContextWindow = (diffSize: number): number => {
-  if (diffSize <= 3) return 4
-  if (diffSize <= 10) return 8
-  if (diffSize <= 30) return 12
-  if (diffSize <= 100) return 18
-  return 25
+type ChangeType = 'syntax' | 'trivial' | 'logic' | 'security' | 'refactor'
+
+const classifyChangeType = (
+  patches: Array<[number, number, string]>
+): ChangeType => {
+  const allPatchText = patches.map(([, , p]) => p).join('\n')
+
+  // Security-sensitive patterns in the diff itself
+  const securityKeywords = [
+    /password/i,
+    /secret/i,
+    /token/i,
+    /auth/i,
+    /login/i,
+    /session/i,
+    /jwt/i,
+    /crypto/i,
+    /encrypt/i,
+    /decrypt/i,
+    /sql/i,
+    /sanitize/i,
+    /escape/i,
+    /injection/i
+  ]
+  if (securityKeywords.some(r => r.test(allPatchText))) return 'security'
+
+  // Logic patterns: control flow, operators, assignments
+  const logicPatterns = [
+    /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally)\b/,
+    /[+\-*/%&|^~]=?/,
+    /\b(true|false|null|undefined)\b/
+  ]
+  if (logicPatterns.some(r => r.test(allPatchText))) return 'logic'
+
+  // Large diffs are refactors
+  const diffLines = allPatchText
+    .split('\n')
+    .filter(l => l.startsWith('+') || l.startsWith('-')).length
+  if (diffLines > 30) return 'refactor'
+
+  return 'syntax'
+}
+
+/**
+ * Get adaptive context window based on change type
+ * Syntax changes need minimal context; security changes need more
+ */
+const getContextWindow = (changeType: ChangeType): number => {
+  switch (changeType) {
+    case 'syntax':
+      return 5
+    case 'trivial':
+      return 4
+    case 'logic':
+      return 12
+    case 'security':
+      return 20
+    case 'refactor':
+      return 25
+  }
 }
 
 // =============================================================================
@@ -646,102 +700,51 @@ const isEngineCoreFile = (filename: string): boolean => {
 }
 
 /**
- * Risk-based escalation: Determine if file requires deep review mode
+ * Risk-based escalation: Determine if file needs deeper context
+ * Only escalates when both the filename is critical AND the diff
+ * contains actual logic/security changes (not just syntax/formatting).
  */
 const requiresDeepReview = (
   filename: string,
   fileContent: string,
   patches: Array<[number, number, string]>
 ): boolean => {
-  // Critical file patterns
-  const criticalPatterns = [
-    /route\.ts$/, // API routes
-    /auth/, // Authentication
-    /password/, // Password handling
-    /eval/, // eval() usage
-    /recursive/, // Recursive functions
-    /worker/, // Worker threads
-    /queue/, // Queue systems
-    /cache/, // Caching
-    /storage/, // Storage
-    /database/, // Database
-    /middleware/, // Middleware
-    /router/, // Router
-    /server/, // Server
-    /api/, // API
-    /service/, // Services
-    /manager/, // Managers
-    /controller/, // Controllers
-    /handler/, // Handlers
-    /batch/, // Batch processing
-    /job/, // Job processing
-    /task/, // Task processing
-    /scheduler/, // Schedulers
-    /pool/, // Connection pools
-    /connection/, // Connections
-    /client/ // Client code
-  ]
+  const changeType = classifyChangeType(patches)
+  if (changeType === 'syntax' || changeType === 'trivial') return false
 
-  // Security-sensitive patterns in content
-  const securityPatterns = [
-    /password/i,
-    /secret/i,
-    /token/i,
-    /key/i,
-    /auth/i,
-    /login/i,
-    /session/i,
-    /cookie/i,
-    /jwt/i,
-    /bcrypt/i,
-    /crypto/i,
-    /hash/i,
-    /encrypt/i,
-    /decrypt/i,
-    /sql/i,
-    /query/i,
-    /exec/i,
-    /spawn/i,
-    /child_process/i,
-    /eval/i,
-    /function\s*\(/i,
-    /require\s*\(/i,
-    /import\s+.*\s+from/i
+  // Critical file patterns — only matters when change is non-trivial
+  const criticalPatterns = [
+    /auth/,
+    /password/,
+    /route\.ts$/,
+    /middleware/,
+    /database/,
+    /storage/,
+    /worker/,
+    /queue/,
+    /cache/
   ]
 
   const isCriticalFile = criticalPatterns.some(pattern =>
     pattern.test(filename.toLowerCase())
   )
-  const hasSecurityContent = securityPatterns.some(pattern =>
-    pattern.test(fileContent)
-  )
-  const isEngineCore = isEngineCoreFile(filename)
-  const isSuspicious = isSuspiciousInfrastructureFile(filename)
-  const hasComplexAsync = isComplexAsyncCode(fileContent, patches)
 
-  return (
-    isCriticalFile ||
-    hasSecurityContent ||
-    isEngineCore ||
-    isSuspicious ||
-    hasComplexAsync
-  )
+  return isCriticalFile || isEngineCoreFile(filename)
 }
 
 /**
- * Get enhanced context window for critical files
+ * Get enhanced context window — larger for critical files with non-trivial changes
  */
 const getEnhancedContextWindow = (
   filename: string,
   fileContent: string,
   patches: Array<[number, number, string]>
 ): number => {
+  const changeType = classifyChangeType(patches)
   if (requiresDeepReview(filename, fileContent, patches)) {
-    return 50 // Double context for critical files
+    return getContextWindow('security') + 10 // 30 lines for critical + logic changes
   }
-  return getContextWindow(
-    patches.reduce((sum, [, , patch]) => sum + patch.split('\n').length, 0)
-  )
+  return getContextWindow(changeType)
 }
 
 // =============================================================================
@@ -901,13 +904,12 @@ const buildMinimalContext = (
 ): {context: string; windowSize: number; totalDiffLines: number} => {
   if (!fileContent) return {context: '', windowSize: 0, totalDiffLines: 0}
 
-  // Calculate total diff size for adaptive window
+  // Get adaptive context window based on change type
+  const changeType = classifyChangeType(patches)
+  const contextWindow = getContextWindow(changeType)
   const totalDiffLines = patches.reduce((sum, [, , patch]) => {
     return sum + patch.split('\n').length
   }, 0)
-
-  // Get adaptive context window based on diff size
-  const contextWindow = getContextWindow(totalDiffLines)
 
   const lines = fileContent.split('\n')
   const contextLineSet = new Set<number>()
@@ -1430,7 +1432,23 @@ export const codeReview = async (
           if (hunks == null) {
             continue
           }
-          const hunksStr = `
+
+          // OPTIMIZATION: Use surgical format for small syntax diffs
+          // Full old+new hunks are wasteful for tiny changes (formatting, imports, renames)
+          const changeCount = countChangedLines(patch)
+          const isSmallSyntax = changeCount <= 5 && !hasLogicKeywords(patch)
+
+          let hunksStr: string
+          if (isSmallSyntax) {
+            const changedLines = extractChangedLines(patch)
+            hunksStr = `
+---surgical_diff---
+\`\`\`diff
+${changedLines}
+\`\`\`
+`
+          } else {
+            hunksStr = `
 ---new_hunk---
 \`\`\`
 ${hunks.newHunk}
@@ -1441,6 +1459,7 @@ ${hunks.newHunk}
 ${hunks.oldHunk}
 \`\`\`
 `
+          }
           patches.push([
             patchLines.newHunk.startLine,
             patchLines.newHunk.endLine,
@@ -1602,6 +1621,39 @@ ${fileContent}
       ins.staticAnalysis = formatStaticAnalysisFindings(
         staticAnalysisResult.findings
       )
+
+      // OPTIMIZATION: Bypass LLM for syntax-only static findings
+      // If ALL findings are deterministic syntax errors (no logic/security concerns),
+      // emit them directly and skip the LLM call entirely.
+      const syntaxOnlyRules = new Set([
+        'syntax-balance',
+        'ts-syntax',
+        'style-semicolon'
+      ])
+      const hasOnlySyntaxFindings =
+        staticAnalysisResult.findings.length > 0 &&
+        staticAnalysisResult.findings.every(f =>
+          syntaxOnlyRules.has(f.rule || '')
+        )
+      const changeType = classifyChangeType(patches)
+
+      if (hasOnlySyntaxFindings && changeType !== 'security') {
+        info(
+          `⏭️ STATIC BYPASS for ${filename}: ${staticAnalysisResult.findings.length} syntax-only findings, skipping LLM`
+        )
+        lgtmCount++
+        for (const finding of staticAnalysisResult.findings) {
+          const line = finding.line || 1
+          await commenter.bufferReviewComment(
+            filename,
+            line,
+            line,
+            `**🔴 Syntax Error**\n\n${finding.message}\n\n*Automatically detected — LLM review skipped for syntax-only changes.*`
+          )
+          issueCount++
+        }
+        return
+      }
 
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
@@ -2497,6 +2549,60 @@ const patchStartEndLine = (
   } else {
     return null
   }
+}
+
+/**
+ * Count changed lines (+ or -) in a raw patch
+ */
+const countChangedLines = (patch: string): number => {
+  return patch.split('\n').filter(l => l.startsWith('+') || l.startsWith('-'))
+    .length
+}
+
+/**
+ * Check if a patch contains logic keywords (if/for/while/return etc.)
+ * Used to decide whether surgical format is safe.
+ */
+const hasLogicKeywords = (patch: string): boolean => {
+  const content = patch
+    .split('\n')
+    .filter(l => l.startsWith('+') || l.startsWith('-'))
+    .map(l => l.slice(1))
+    .join(' ')
+  return /\b(if|else|for|while|switch|case|return|throw|try|catch|finally|async|await|function|class)\b/.test(
+    content
+  )
+}
+
+/**
+ * Extract only the changed lines (±3 context) from a raw patch
+ * Used for surgical diffs on small syntax-only changes
+ */
+const extractChangedLines = (patch: string): string => {
+  const lines = patch.split('\n')
+  const result: string[] = []
+  const changedIndices: number[] = []
+
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith('+') || lines[i].startsWith('-')) {
+      changedIndices.push(i)
+    }
+  }
+
+  if (changedIndices.length === 0) return ''
+
+  const start = Math.max(1, changedIndices[0] - 3)
+  const end = Math.min(
+    lines.length - 1,
+    changedIndices[changedIndices.length - 1] + 3
+  )
+
+  for (let i = start; i <= end; i++) {
+    if (i === 1) continue // skip @@ header
+    result.push(lines[i])
+  }
+
+  return result.join('\n')
 }
 
 const parsePatch = (
@@ -4077,14 +4183,13 @@ export const createRemedyPR = async ({
       const suggestions = suggestionsByFile[filename]
 
       // Find the first full file patch (contains all fixes applied by autofix pipeline)
-      const fullPatch = suggestions.find(s => s.fullPatchedContent)
-        ?.fullPatchedContent
+      const fullPatch = suggestions.find(
+        s => s.fullPatchedContent
+      )?.fullPatchedContent
 
       let content: string
       if (fullPatch) {
-        info(
-          `📄 GIT_OPERATION: Starting from full file patch for ${filename}`
-        )
+        info(`📄 GIT_OPERATION: Starting from full file patch for ${filename}`)
         content = fullPatch
       } else {
         content = fs.readFileSync(absFilename, 'utf8')
@@ -4233,9 +4338,16 @@ export const createRemedyPR = async ({
       for (const s of fixes) {
         const key = s.filename || 'unknown'
         if (!byFile[key]) byFile[key] = []
-        const preview = (s.suggestion || s.description || s.remedy || '').split('\n')[0].substring(0, 60)
+        const preview = (s.suggestion || s.description || s.remedy || '')
+          .split('\n')[0]
+          .substring(0, 60)
         const trimmed = preview.length >= 60 ? preview + '...' : preview
-        const emoji = s.severity === 'critical' ? '🔴' : s.severity === 'major' ? '🟠' : '🟡'
+        const emoji =
+          s.severity === 'critical'
+            ? '🔴'
+            : s.severity === 'major'
+              ? '🟠'
+              : '🟡'
         byFile[key].push(`  - ${emoji} \`line ${s.startLine}\` — ${trimmed}`)
       }
       return Object.entries(byFile)
