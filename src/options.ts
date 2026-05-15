@@ -55,7 +55,7 @@ export class Options {
     'qwen/qwen3-235b-a22b-2507'
   ]
 
-  static readonly PAID_AUTOFIX_MODEL = 'qwen/qwen3-235b-a22b-2507'
+  static readonly PAID_AUTOFIX_MODEL = 'openai/gpt-oss-120b'
   static readonly PAID_PLAN_MODEL = 'qwen/qwen3-235b-a22b-2507'
 
   static readonly PAID_REVIEW_FALLBACKS = [
@@ -78,7 +78,7 @@ export class Options {
   static selectReviewModel(totalLinesChanged: number): string {
     if (totalLinesChanged < 400) return 'openai/gpt-oss-120b:free'
     if (totalLinesChanged < 3000) return 'qwen/qwen3-235b-a22b-2507'
-    return 'qwen/qwen3-235b-a22b-2507'
+    return 'openai/gpt-oss-120b'
   }
 
   static readonly HEAVY_MODELS = [
