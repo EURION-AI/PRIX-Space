@@ -51,8 +51,8 @@ export class Options {
 
   static readonly FREE_TIER_MODELS = [
     'openai/gpt-oss-120b:free',
-    'openai/gpt-oss-20b',
-    'qwen/qwen3-235b-a22b-2507'
+    'qwen/qwen3-235b-a22b-2507',
+    'openai/gpt-oss-120b'
   ]
 
   // Primary model for paid tier: qwen for everything (review, autofix, plan)
