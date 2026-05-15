@@ -55,30 +55,28 @@ export class Options {
     'qwen/qwen3-235b-a22b-2507'
   ]
 
-  static readonly PAID_AUTOFIX_MODEL = 'openai/gpt-oss-120b'
-  static readonly PAID_PLAN_MODEL = 'qwen/qwen3-235b-a22b-2507'
+  // Primary model for paid tier: qwen for everything (review, autofix, plan)
+  static readonly PAID_PRIMARY_MODEL = 'qwen/qwen3-235b-a22b-2507'
+  // Paid fallback if qwen fails
+  static readonly PAID_FALLBACK_MODEL = 'openai/gpt-oss-120b'
 
   static readonly PAID_REVIEW_FALLBACKS = [
-    'openai/gpt-oss-120b',
-    'qwen/qwen3-235b-a22b-2507'
+    'qwen/qwen3-235b-a22b-2507',
+    'openai/gpt-oss-120b'
   ]
 
   static readonly PAID_AUTOFIX_FALLBACKS = [
-    'openai/gpt-oss-120b',
     'qwen/qwen3-235b-a22b-2507',
-    'openai/gpt-oss-20b'
+    'openai/gpt-oss-120b'
   ]
 
   static readonly PAID_PLAN_FALLBACKS = [
     'qwen/qwen3-235b-a22b-2507',
-    'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b'
+    'openai/gpt-oss-120b'
   ]
 
   static selectReviewModel(totalLinesChanged: number): string {
-    if (totalLinesChanged < 400) return 'openai/gpt-oss-120b:free'
-    if (totalLinesChanged < 3000) return 'qwen/qwen3-235b-a22b-2507'
-    return 'openai/gpt-oss-120b'
+    return 'qwen/qwen3-235b-a22b-2507'
   }
 
   static readonly HEAVY_MODELS = [
@@ -88,8 +86,7 @@ export class Options {
 
     'qwen/qwen3-235b-a22b-2507',
 
-    'openai/gpt-oss-20b',
-
+    'openai/gpt-oss-20b'
   ]
 
   static readonly LIGHT_MODELS = [

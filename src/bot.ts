@@ -143,6 +143,11 @@ Language: ${this.options.language}`
         completionParams.provider = {order: ['deallm', 'deepinfra']}
       }
 
+      // Route qwen3 235b through DeepInfra (primary) with WandB as fallback
+      if (this.currentModel === 'qwen/qwen3-235b-a22b-2507') {
+        completionParams.provider = {order: ['deepinfra', 'wandb']}
+      }
+
       this.api = new AIClient({
         apiBaseUrl: this.options.apiBaseUrl,
         systemMessage,

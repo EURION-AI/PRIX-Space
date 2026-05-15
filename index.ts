@@ -1280,7 +1280,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           const options = getOptionsFn()
           const isPaidUser = plan !== 'free' && plan !== 'none'
           const planModel = isPaidUser
-            ? Options.PAID_PLAN_MODEL
+            ? Options.PAID_PRIMARY_MODEL
             : options.lightModel
           const planFallbacks = isPaidUser
             ? Options.PAID_PLAN_FALLBACKS
@@ -1653,7 +1653,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             const isPaidUser =
               eligibility.plan !== 'free' && eligibility.plan !== 'none'
             const fixModel = isPaidUser
-              ? Options.PAID_AUTOFIX_MODEL
+              ? Options.PAID_PRIMARY_MODEL
               : options.lightModel
             const fixFallbacks = isPaidUser
               ? Options.PAID_AUTOFIX_FALLBACKS
