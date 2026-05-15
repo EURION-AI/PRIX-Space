@@ -1490,7 +1490,37 @@ ${previewLines}${truncatedNote}
           )
           if (parserFailed) parserFailureCount++
 
-          for (const review of reviews) {
+          // Dedup: filter out syntax reviews that overlap with static analysis findings
+          const staticSyntaxLines = new Set(
+            diffFilteredFindings
+              .filter(
+                f => f.rule && ['syntax-balance', 'ts-syntax'].includes(f.rule)
+              )
+              .map(f => f.line)
+              .filter((l): l is number => l !== undefined)
+          )
+          const filteredReviews =
+            staticSyntaxLines.size > 0
+              ? reviews.filter(r => {
+                  if (!r.type || r.type !== 'syntax') return true
+                  if (!r.startLine) return true
+                  for (
+                    let line = r.startLine;
+                    line <= (r.endLine || r.startLine);
+                    line++
+                  ) {
+                    if (staticSyntaxLines.has(line)) return false
+                  }
+                  return true
+                })
+              : reviews
+          if (filteredReviews.length < reviews.length) {
+            info(
+              `Filtered ${reviews.length - filteredReviews.length} syntax issue(s) already caught by static analysis for ${filename}`
+            )
+          }
+
+          for (const review of filteredReviews) {
             // =============================================================================
             // AI AUTOFIX PIPELINE - Context-driven patch generation
             // =============================================================================
