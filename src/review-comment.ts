@@ -2,13 +2,8 @@
 let info = console.log
 let warning = console.warn
 
-import {
-  Commenter,
-  COMMENT_REPLY_TAG,
-  COMMENT_TAG,
-  SUMMARIZE_TAG,
-  setCommenterContext
-} from './commenter'
+import {Commenter, setCommenterContext} from './commenter'
+import {COMMENT_REPLY_TAG, COMMENT_TAG, SUMMARIZE_TAG} from './templates'
 import {Inputs} from './inputs'
 import {type Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'

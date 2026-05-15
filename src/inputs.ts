@@ -1,56 +1,22 @@
 export class Inputs {
-  systemMessage?: string
-  title?: string
-  description?: string
-  rawSummary?: string
-  shortSummary?: string
-  filename?: string
-  fileContent?: string
-  fileDiff?: string
-  patches?: string
-  diff?: string
-  commentChain?: string
-  comment?: string
-  suggestion?: string
-  error?: string
-  staticAnalysis?: string
-  issues?: string
-
   constructor(
-    systemMessage?: string,
-    title?: string,
-    description?: string,
-    rawSummary?: string,
-    shortSummary?: string,
-    filename?: string,
-    fileContent?: string,
-    fileDiff?: string,
-    patches?: string,
-    diff?: string,
-    commentChain?: string,
-    comment?: string,
-    suggestion?: string,
-    error?: string,
-    staticAnalysis?: string,
-    issues?: string
-  ) {
-    this.systemMessage = systemMessage
-    this.title = title
-    this.description = description
-    this.rawSummary = rawSummary
-    this.shortSummary = shortSummary
-    this.filename = filename
-    this.fileContent = fileContent
-    this.fileDiff = fileDiff
-    this.patches = patches
-    this.diff = diff
-    this.commentChain = commentChain
-    this.comment = comment
-    this.suggestion = suggestion
-    this.error = error
-    this.staticAnalysis = staticAnalysis
-    this.issues = issues
-  }
+    public systemMessage?: string,
+    public title?: string,
+    public description?: string,
+    public rawSummary?: string,
+    public shortSummary?: string,
+    public filename?: string,
+    public fileContent?: string,
+    public fileDiff?: string,
+    public patches?: string,
+    public diff?: string,
+    public commentChain?: string,
+    public comment?: string,
+    public suggestion?: string,
+    public error?: string,
+    public staticAnalysis?: string,
+    public issues?: string
+  ) {}
 
   clone(): Inputs {
     return new Inputs(
@@ -74,59 +40,37 @@ export class Inputs {
   }
 
   render(content: string): string {
-    if (!content) {
-      return ''
-    }
-    if (this.systemMessage) {
-      content = content.replace('$system_message', this.systemMessage)
-    }
-    if (this.title) {
-      content = content.replace('$title', this.title)
-    }
-    if (this.description) {
-      content = content.replace('$description', this.description)
-    }
-    if (this.rawSummary) {
-      content = content.replace('$raw_summary', this.rawSummary)
-    }
-    if (this.shortSummary) {
-      content = content.replace('$short_summary', this.shortSummary)
-    }
-    if (this.filename) {
-      content = content.replace('$filename', this.filename)
-    }
-    if (this.fileContent) {
-      content = content.replace('$file_content', this.fileContent)
-    }
-    if (this.fileDiff) {
-      content = content.replace('$file_diff', this.fileDiff)
-    }
-    if (this.patches) {
-      content = content.replace('$patches', this.patches)
-    }
-    if (this.diff) {
-      content = content.replace('$diff', this.diff)
-    }
-    if (this.commentChain) {
-      content = content.replace('$comment_chain', this.commentChain)
-    }
-    if (this.comment) {
-      content = content.replace('$comment', this.comment)
-    }
-    if (this.suggestion) {
-      content = content.replace('$suggestion', this.suggestion)
-    }
-    if (this.error) {
-      content = content.replace('$error', this.error)
-    }
-    if (this.staticAnalysis) {
-      const MAX_ANALYSIS_CHARS = 5000
-      const truncated =
-        this.staticAnalysis.length > MAX_ANALYSIS_CHARS
-          ? this.staticAnalysis.substring(0, MAX_ANALYSIS_CHARS) +
-            `\n[...static analysis truncated from ${this.staticAnalysis.length} to ${MAX_ANALYSIS_CHARS} chars]`
-          : this.staticAnalysis
-      content = content.replace('$static_analysis', truncated)
+    if (!content) return ''
+    const subs: [string, string | undefined][] = [
+      ['$system_message', this.systemMessage],
+      ['$title', this.title],
+      ['$description', this.description],
+      ['$raw_summary', this.rawSummary],
+      ['$short_summary', this.shortSummary],
+      ['$filename', this.filename],
+      ['$file_content', this.fileContent],
+      ['$file_diff', this.fileDiff],
+      ['$patches', this.patches],
+      ['$diff', this.diff],
+      ['$comment_chain', this.commentChain],
+      ['$comment', this.comment],
+      ['$suggestion', this.suggestion],
+      ['$error', this.error],
+      ['$static_analysis', this.staticAnalysis],
+      ['$issues', this.issues]
+    ]
+    for (const [key, val] of subs) {
+      if (val) {
+        if (key === '$static_analysis') {
+          const MAX = 1000
+          content = content.replace(
+            key,
+            val.length > MAX ? val.substring(0, MAX) + `\n[...truncated]` : val
+          )
+        } else {
+          content = content.replace(key, val)
+        }
+      }
     }
     return content
   }

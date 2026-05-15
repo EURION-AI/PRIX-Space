@@ -1,10 +1,3 @@
-/**
- * Smart File Classification System for PRIX AI
- *
- * This module provides intelligent file filtering to prevent token waste
- * on generated, dependency, build, and irrelevant files.
- */
-
 export interface FileClassification {
   filename: string
   category:
@@ -23,10 +16,6 @@ export interface TokenSavingsMetrics {
   skippedTokensEstimate: number
   categories: Record<string, number>
 }
-
-// =============================================================================
-// PART 1: FILE CLASSIFICATION PATTERNS
-// =============================================================================
 
 export const IGNORED_PATTERNS = [
   /node_modules\//,
@@ -66,21 +55,12 @@ export const LOCKFILES = [
   'composer.lock'
 ]
 
-// Token estimation constants (rough estimates)
 const TOKENS_PER_LINE = 4
 const TOKENS_PER_KB = 150
 
-// =============================================================================
-// PART 2: FILE CLASSIFICATION FUNCTION
-// =============================================================================
-
-/**
- * Classify a file based on its path and determine if it should skip LLM processing
- */
 export const classifyFile = (filename: string): FileClassification => {
   const lowerFilename = filename.toLowerCase()
 
-  // Check for node_modules first (highest priority)
   if (lowerFilename.includes('node_modules/')) {
     return {
       filename,
@@ -90,7 +70,6 @@ export const classifyFile = (filename: string): FileClassification => {
     }
   }
 
-  // Check for lockfiles
   const isLockfile = LOCKFILES.some(lockfile => {
     const lockfileLower = lockfile.toLowerCase()
     return (
@@ -108,7 +87,6 @@ export const classifyFile = (filename: string): FileClassification => {
     }
   }
 
-  // Check for other ignored patterns
   for (const pattern of IGNORED_PATTERNS) {
     if (pattern.test(filename)) {
       return {
@@ -120,7 +98,6 @@ export const classifyFile = (filename: string): FileClassification => {
     }
   }
 
-  // Default to source code
   return {
     filename,
     category: 'source',
@@ -128,9 +105,6 @@ export const classifyFile = (filename: string): FileClassification => {
   }
 }
 
-/**
- * Classify multiple files and return metrics
- */
 export const classifyFiles = (
   filenames: string[]
 ): {
@@ -165,13 +139,6 @@ export const classifyFiles = (
   return {classifications, metrics}
 }
 
-// =============================================================================
-// PART 3: LIGHTWEIGHT RECOMMENDATION GENERATION
-// =============================================================================
-
-/**
- * Generate a lightweight recommendation for a skipped file
- */
 export const generateRecommendation = (
   classification: FileClassification
 ): string | null => {
@@ -218,9 +185,6 @@ File \`${classification.filename}\` was skipped from AI review: ${classification
   }
 }
 
-/**
- * Generate consolidated recommendations for multiple skipped files
- */
 export const generateConsolidatedRecommendations = (
   classifications: FileClassification[]
 ): string[] => {
@@ -262,13 +226,6 @@ export const generateConsolidatedRecommendations = (
   return recommendations
 }
 
-// =============================================================================
-// PART 4: METRICS LOGGING
-// =============================================================================
-
-/**
- * Log token savings metrics
- */
 export const logTokenSavings = (metrics: TokenSavingsMetrics): void => {
   console.log('REVIEW_OPTIMIZATION', {
     skippedFiles: metrics.skippedFiles,
@@ -285,27 +242,14 @@ export const logTokenSavings = (metrics: TokenSavingsMetrics): void => {
   }
 }
 
-// =============================================================================
-// PART 5: UTILITY FUNCTIONS
-// =============================================================================
-
-/**
- * Filter files to only include those that should be processed by LLM
- */
 export const filterFilesForLLM = (filenames: string[]): string[] => {
   return filenames.filter(filename => !classifyFile(filename).skipLLM)
 }
 
-/**
- * Check if a specific file should skip LLM processing
- */
 export const shouldSkipLLM = (filename: string): boolean => {
   return classifyFile(filename).skipLLM
 }
 
-/**
- * Get the category of a file
- */
 export const getFileCategory = (filename: string): string => {
   return classifyFile(filename).category
 }

@@ -1,20 +1,5 @@
-/**
- * SEMANTIC ISSUE DEDUPLICATION
- *
- * Prevents duplicate comments by hashing normalized issue signatures.
- * Uses semantic meaning, not just exact text matching.
- * Uses Redis for distributed deduplication with in-memory fallback.
- *
- * NOTE: Current implementation uses simple word slicing. For production,
- * consider embedding-based similarity to handle paraphrasing (e.g.,
- * "object mutation" vs "shared reference mutation").
- */
-
 import {getRedisClient} from './redis-client'
 
-/**
- * Simple string hash function (FNV-1a)
- */
 function simpleHash(str: string): string {
   let hash = 0x811c9dc5
   for (let i = 0; i < str.length; i++) {

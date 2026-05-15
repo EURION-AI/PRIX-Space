@@ -107,11 +107,10 @@ function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
   return findings
 }
 
-/**
- * Enhanced TypeScript/JavaScript analysis using regex patterns
- * Detects common syntax errors, type issues, and code smells
- */
-function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
+function analyzeTypeScriptEnhanced(
+  content: string,
+  isJSX: boolean = false
+): StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = []
   const lines = content.split('\n')
 
@@ -119,38 +118,40 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
     const lineNum = idx + 1
     const trimmed = line.trim()
 
-    // Check for unmatched brackets (enhanced)
-    const openBrackets = (line.match(/\(/g) || []).length
-    const closeBrackets = (line.match(/\)/g) || []).length
-    if (openBrackets !== closeBrackets) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched parentheses detected',
-        rule: 'syntax-balance'
-      })
-    }
+    // Skip bracket/paren/brace balance checks for JSX (too many false positives)
+    if (!isJSX) {
+      const openBrackets = (line.match(/\(/g) || []).length
+      const closeBrackets = (line.match(/\)/g) || []).length
+      if (openBrackets !== closeBrackets) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Unmatched parentheses detected',
+          rule: 'syntax-balance'
+        })
+      }
 
-    const openBraces = (line.match(/\{/g) || []).length
-    const closeBraces = (line.match(/\}/g) || []).length
-    if (openBraces !== closeBraces) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched braces detected',
-        rule: 'syntax-balance'
-      })
-    }
+      const openBraces = (line.match(/\{/g) || []).length
+      const closeBraces = (line.match(/\}/g) || []).length
+      if (openBraces !== closeBraces) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Unmatched braces detected',
+          rule: 'syntax-balance'
+        })
+      }
 
-    const openSquare = (line.match(/\[/g) || []).length
-    const closeSquare = (line.match(/\]/g) || []).length
-    if (openSquare !== closeSquare) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched brackets detected',
-        rule: 'syntax-balance'
-      })
+      const openSquare = (line.match(/\[/g) || []).length
+      const closeSquare = (line.match(/\]/g) || []).length
+      if (openSquare !== closeSquare) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Unmatched brackets detected',
+          rule: 'syntax-balance'
+        })
+      }
     }
 
     // Check for TypeScript syntax issues
@@ -268,7 +269,8 @@ export async function analyzeStatic(
     case 'ts':
     case 'tsx':
       // Run enhanced static analysis for JS/TS
-      const enhancedFindings = analyzeTypeScriptEnhanced(content)
+      const isJSX = ext === 'jsx' || ext === 'tsx'
+      const enhancedFindings = analyzeTypeScriptEnhanced(content, isJSX)
       const basicFindings = analyzeJavaScriptBasic(content)
 
       // Merge all findings, prioritize errors over warnings

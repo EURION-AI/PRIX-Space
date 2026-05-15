@@ -1,9 +1,5 @@
 import {Inputs} from './inputs'
 
-/**
- * SECURITY: Sanitize user-controlled input to prevent prompt injection
- * Removes special tokens, escapes backticks, limits size
- */
 export function sanitizeForPrompt(input: string): string {
   if (!input) return ''
   return input
@@ -14,16 +10,10 @@ export function sanitizeForPrompt(input: string): string {
     .slice(0, 4000) // limit size to prevent token explosion
 }
 
-/**
- * OPTIMIZED PROMPTS: Concise, direct, minimal token usage
- * Removed: verbose formatting, repeated instructions, excessive examples
- * Goal: <400 tokens per prompt, single call per file
- */
 export class Prompts {
   summarize: string
   summarizeReleaseNotes: string
 
-  // DEPRECATED: No longer used - summarization pipeline removed
   summarizeFileDiff = ``
   triageFileDiff = ``
   summarizeChangesets = ``
@@ -134,7 +124,6 @@ $diff
   }
 
   renderComment(inputs: Inputs): string {
-    // SECURITY: Sanitize user inputs before rendering
     const sanitized = inputs.clone()
     sanitized.title = sanitizeForPrompt(sanitized.title || '')
     sanitized.description = sanitizeForPrompt(sanitized.description || '')

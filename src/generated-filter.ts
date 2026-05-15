@@ -1,14 +1,3 @@
-/**
- * Global Generated File Filter for Prix AI
- *
- * Prevents generated files and dependency artifacts from reaching LLMs
- * to save massive token costs and improve review quality.
- */
-
-// =============================================================================
-// GENERATED FILE PATTERNS
-// =============================================================================
-
 export const GENERATED_FILE_PATTERNS = [
   // Dependency directories
   'node_modules/',
@@ -125,19 +114,11 @@ export const GENERATED_FILE_PATTERNS = [
   'azure-pipelines.yml'
 ]
 
-// =============================================================================
-// DIFF SIZE PROTECTION
-// =============================================================================
-
 export const DIFF_LIMITS = {
   MAX_DIFF_CHARS: 4000,
   MAX_TOTAL_DIFF_CHARS: 15000,
   MAX_FILE_SIZE_CHARS: 100000
 } as const
-
-// =============================================================================
-// FILE TYPE PRIORITIES
-// =============================================================================
 
 export const FILE_TYPE_PRIORITY = {
   // High priority - always analyze
@@ -188,13 +169,6 @@ export const FILE_TYPE_PRIORITY = {
   ]
 } as const
 
-// =============================================================================
-// FILTERING FUNCTIONS
-// =============================================================================
-
-/**
- * Check if a file path matches any generated file pattern
- */
 export const isGeneratedFile = (filePath: string): boolean => {
   const normalizedPath = filePath.replace(/\\/g, '/')
 
@@ -228,9 +202,6 @@ export const isGeneratedFile = (filePath: string): boolean => {
   return false
 }
 
-/**
- * Get file type priority
- */
 export const getFilePriority = (
   filePath: string
 ): 'high' | 'medium' | 'low' => {
@@ -246,23 +217,14 @@ export const getFilePriority = (
   return 'medium'
 }
 
-/**
- * Check if diff size exceeds limits
- */
 export const isDiffTooLarge = (diff: string): boolean => {
   return diff.length > DIFF_LIMITS.MAX_DIFF_CHARS
 }
 
-/**
- * Check if total diff size exceeds limits
- */
 export const isTotalDiffTooLarge = (totalChars: number): boolean => {
   return totalChars > DIFF_LIMITS.MAX_TOTAL_DIFF_CHARS
 }
 
-/**
- * Generate deterministic notice for ignored file
- */
 export const generateIgnoredFileNotice = (filePath: string): string => {
   const normalizedPath = filePath.replace(/\\/g, '/')
 
@@ -310,10 +272,6 @@ Build output directories are excluded from AI review as they are generated from 
 This file matches generated file patterns and is excluded from AI review to reduce token usage.`
 }
 
-// =============================================================================
-// LOGGING
-// =============================================================================
-
 export interface FilterMetrics {
   ignoredFiles: string[]
   totalCharsSkipped: number
@@ -326,9 +284,6 @@ export const filterMetrics: FilterMetrics = {
   largestPreventedPayload: 0
 }
 
-/**
- * Log ignored file and track metrics
- */
 export const logIgnoredFile = (
   filePath: string,
   charsSkipped: number = 0
@@ -342,9 +297,6 @@ export const logIgnoredFile = (
   )
 }
 
-/**
- * Log token savings estimate
- */
 export const logTokenSavings = (): void => {
   const estimatedTokens = Math.round(filterMetrics.totalCharsSkipped / 4) // Rough estimate: 4 chars per token
   console.log('FILTERED_TOKEN_SAVINGS_ESTIMATE', {
@@ -355,9 +307,6 @@ export const logTokenSavings = (): void => {
   })
 }
 
-/**
- * Reset filter metrics (call at start of new PR/issue)
- */
 export const resetFilterMetrics = (): void => {
   filterMetrics.ignoredFiles = []
   filterMetrics.totalCharsSkipped = 0

@@ -1,4 +1,3 @@
-// Removed @actions imports for Probot migration
 const info = console.log
 const warning = console.warn
 const getInput = (name: string) => {
@@ -14,8 +13,24 @@ const getInput = (name: string) => {
 
 import {octokit} from './octokit'
 import {normalizeReviewLanguage} from './text-normalizer'
-
 import {als} from './context'
+import {
+  COMMENT_GREETING,
+  COMMENT_TAG,
+  PRIX_FOOTER,
+  COMMENT_REPLY_TAG,
+  SUMMARIZE_TAG,
+  IN_PROGRESS_START_TAG,
+  IN_PROGRESS_END_TAG,
+  DESCRIPTION_START_TAG,
+  DESCRIPTION_END_TAG,
+  RAW_SUMMARY_START_TAG,
+  RAW_SUMMARY_END_TAG,
+  SHORT_SUMMARY_START_TAG,
+  SHORT_SUMMARY_END_TAG,
+  COMMIT_ID_START_TAG,
+  COMMIT_ID_END_TAG
+} from './templates'
 
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
@@ -29,31 +44,15 @@ export const repo: any = new Proxy({} as any, {
   }
 })
 
-export const setCommenterContext = (newContext: any) => {
-  // context and repo are now Proxies
-}
+export const setCommenterContext = (_newContext: any) => {}
 
-/**
- * PART 1: UTF-8 sanitize function - Remove invalid characters
- * Prevents character from appearing in UI
- */
 export const sanitizeText = (str: string): string => {
   if (!str) return ''
-  // Remove control chars except tab/newline, replace unknown chars
   return str
     .replace(/[\x00-\x08\x0B-\x0C\x0E-\x1F\x7F-\x9F]/g, '')
     .replace(/\uFFFD/g, '⚠️')
 }
 
-// Hardcoded emoji for consistent rendering
-export const ISSUE_ICON = '⚠️'
-
-export const COMMENT_GREETING = `## 🤖 PRIX AI Review`
-
-export const COMMENT_TAG =
-  '<!-- This is an auto-generated comment by PRIX AI -->'
-
-// Review timing tracking
 let reviewStartTime: number | null = null
 
 export const startReviewTimer = (): void => {
@@ -68,51 +67,10 @@ export const getReviewDuration = (): string => {
     : `${Math.floor(duration / 60)}m ${duration % 60}s`
 }
 
-export const PRIX_FOOTER = `---
-
-> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
-
-💡 Fixed or reviewed by **PRIX AI**  
-🚀 [prixai.xyz](https://prixai.xyz)`
-
-export const COMMENT_REPLY_TAG =
-  '<!-- This is an auto-generated reply by PRIX AI -->'
-
-export const SUMMARIZE_TAG =
-  '<!-- This is an auto-generated comment: summarize by PRIX AI -->'
-
-export const IN_PROGRESS_START_TAG =
-  '<!-- This is an auto-generated comment: summarize review in progress by PRIX AI -->'
-
-export const IN_PROGRESS_END_TAG =
-  '<!-- end of auto-generated comment: summarize review in progress by PRIX AI -->'
-
-export const DESCRIPTION_START_TAG =
-  '<!-- This is an auto-generated comment: release notes by PRIX AI -->'
-export const DESCRIPTION_END_TAG =
-  '<!-- end of auto-generated comment: release notes by PRIX AI -->'
-
-export const RAW_SUMMARY_START_TAG = `<!-- This is an auto-generated comment: raw summary by PRIX AI -->
-<!--
-`
-export const RAW_SUMMARY_END_TAG = `-->
-<!-- end of auto-generated comment: raw summary by PRIX AI -->`
-
-export const SHORT_SUMMARY_START_TAG = `<!-- This is an auto-generated comment: short summary by PRIX AI -->
-<!--
-`
-
-export const SHORT_SUMMARY_END_TAG = `-->
-<!-- end of auto-generated comment: short summary by PRIX AI -->`
-
-export const COMMIT_ID_START_TAG = '<!-- commit_ids_reviewed_start -->'
-export const COMMIT_ID_END_TAG = '<!-- commit_ids_reviewed_end -->'
-
 export class Commenter {
   // Track commits we've reviewed to prevent duplicate comments
   private reviewedCommits: Set<string> = new Set()
 
-  // STRICT MODE: When false, style/naming issues are skipped entirely to avoid "eslint bot syndrome"
   public strictMode = false
 
   /**
@@ -1657,6 +1615,17 @@ ${PRIX_FOOTER}`
       this.generateCommentData(comment)
     )
 
+    // Filter out comments with unresolvable line numbers to prevent cascading failure
+    const validComments = pushableComments.filter(
+      c => typeof c.line === 'number' && c.line > 0
+    )
+    const skippedCount = pushableComments.length - validComments.length
+    if (skippedCount > 0) {
+      warning(
+        `Filtered out ${skippedCount}/${pushableComments.length} comments with invalid line numbers before review creation`
+      )
+    }
+
     try {
       const review = await octokit.pulls.createReview({
         owner: repo.owner,
@@ -1665,7 +1634,7 @@ ${PRIX_FOOTER}`
         pull_number: pullNumber,
 
         commit_id: commitId,
-        comments: pushableComments.map(comment => comment)
+        comments: validComments
       })
 
       info(
@@ -1688,9 +1657,9 @@ ${PRIX_FOOTER}`
       )
       await this.deletePendingReview(pullNumber)
       let commentCounter = 0
-      for (const comment of pushableComments) {
+      for (const comment of validComments) {
         info(
-          `Creating new review comment for ${comment.path}:${comment.startLine}-${comment.endLine}: ${comment.message}`
+          `Creating new review comment for ${comment.path}:${comment.line ?? '?'} start_line=${comment.start_line ?? '?'}`
         )
         const commentData: any = {
           owner: repo.owner,
@@ -1709,7 +1678,22 @@ ${PRIX_FOOTER}`
         }
 
         commentCounter++
-        info(`Comment ${commentCounter}/${pushableComments.length} posted`)
+        info(`Comment ${commentCounter}/${validComments.length} posted`)
+      }
+
+      // Post the summary message separately since the review-level body was lost
+      try {
+        await octokit.pulls.createReview({
+          owner: repo.owner,
+          repo: repo.repo,
+          pull_number: pullNumber,
+          commit_id: commitId,
+          event: 'COMMENT',
+          body: bodyHeader
+        })
+        info(`Posted summary comment after fallback for PR #${pullNumber}`)
+      } catch (ee) {
+        warning(`Failed to post summary comment after fallback: ${ee}`)
       }
     }
   }

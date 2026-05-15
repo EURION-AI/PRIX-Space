@@ -87,13 +87,23 @@ Rules:
 /**
  * Build the user-facing portion of the prompt
  */
+function stripMarkdownNoise(text: string): string {
+  return text
+    .replace(/\*\*Confidence:.*?\*\*.*/s, '')
+    .replace(/\*\*Risk:.*/g, '')
+    .replace(/\*\*Validated:.*/g, '')
+    .replace(/<details>[\s\S]*?<\/details>/g, '')
+    .replace(/---+/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 function buildUserPrompt(
   context: ExtractedContext,
   issue: IssueDetails
 ): string {
   const parts: string[] = []
 
-  // Issue header
   parts.push(`Issue Type: ${issue.category.toUpperCase()}`)
   parts.push(`Severity: ${issue.severity.toUpperCase()}`)
   parts.push(`File: ${context.filename}`)
@@ -102,11 +112,10 @@ function buildUserPrompt(
   }
   parts.push('')
 
-  // Issue description
   parts.push(`ISSUE:`)
   parts.push(issue.title)
   parts.push('')
-  parts.push(issue.description)
+  parts.push(stripMarkdownNoise(issue.description))
   parts.push('')
 
   // Code context - ONLY show complete function, no misleading line ranges

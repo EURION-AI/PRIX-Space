@@ -22,7 +22,6 @@ import {ApiCheckout} from './api-checkout'
 const escapeRegex = (s: string): string =>
   s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// Removed @actions imports for Probot migration
 let error: (msg: string) => void = console.error
 let info: (msg: string) => void = console.log
 let warning: (msg: string) => void = console.warn
@@ -30,17 +29,15 @@ let warning: (msg: string) => void = console.warn
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
 import {getAiLimit} from './concurrency'
+import {Commenter, setCommenterContext, startReviewTimer} from './commenter'
 import {
-  Commenter,
   COMMENT_REPLY_TAG,
   RAW_SUMMARY_END_TAG,
   RAW_SUMMARY_START_TAG,
   SHORT_SUMMARY_END_TAG,
   SHORT_SUMMARY_START_TAG,
-  SUMMARIZE_TAG,
-  setCommenterContext,
-  startReviewTimer
-} from './commenter'
+  SUMMARIZE_TAG
+} from './templates'
 import {
   parseStructuredResponse,
   renderReviewComment,
@@ -53,6 +50,7 @@ import {Options, AIOptions} from './options'
 import {octokit, setOctokit} from './octokit'
 import {Prompts} from './prompts'
 import {getTokenCount} from './tokenizer'
+import {buildParserFailedMsg, buildNoIssuesMsg} from './templates'
 import Parser from 'web-tree-sitter'
 import {als} from './context'
 import {trackEvent, trackError} from './analytics/events'
@@ -102,30 +100,13 @@ export const repo: any = new Proxy({} as any, {
 
 const ignoreKeyword = '@ai-pr-reviewer: ignore'
 
-// =============================================================================
-// ADVANCED OPTIMIZATION CONSTANTS
-// =============================================================================
-
-// Token budget constants
-// Bug Fix #3: Reduced from 1200 to keep prompts under 6k total
 const MAX_PROMPT_TOKENS = 800
 const MAX_RESPONSE_TOKENS = 1800
-// Absolute cap for review prompts
 const MAX_TOTAL_PROMPT_TOKENS = 6000
-
-// Model routing thresholds
-const SMALL_DIFF_THRESHOLD_LINES = 5 // Use light model for tiny diffs
-const MEDIUM_DIFF_THRESHOLD_LINES = 20 // Use heavy model for larger diffs
-
-// Cache TTL
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
-
-// Auto-PR safety constraints
-const MAX_AUTO_PR_LINES = 15 // Maximum lines for safe auto-PR
-
-// =============================================================================
-// PERSISTENT TELEMETRY SYSTEM
-// =============================================================================
+const SMALL_DIFF_THRESHOLD_LINES = 5
+const MEDIUM_DIFF_THRESHOLD_LINES = 20
+const CACHE_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_AUTO_PR_LINES = 15
 
 interface DailyStats {
   date: string
@@ -171,9 +152,6 @@ const confidenceWeights: ConfidenceWeights = {
   indicators: 10 // Reduced from 20 to 10
 }
 
-/**
- * Load or create daily stats
- */
 const loadDailyStats = (): DailyStats => {
   const today = new Date().toISOString().split('T')[0]
 
@@ -207,9 +185,6 @@ const loadDailyStats = (): DailyStats => {
   }
 }
 
-/**
- * Save daily stats to JSON file
- */
 const saveDailyStats = (stats: DailyStats): void => {
   try {
     fs.writeFileSync(TELEMETRY_FILE, JSON.stringify(stats, null, 2))
@@ -218,9 +193,6 @@ const saveDailyStats = (stats: DailyStats): void => {
   }
 }
 
-/**
- * Load or create learning stats
- */
 const loadLearningStats = (): LearningStats => {
   const today = new Date().toISOString().split('T')[0]
 
@@ -1308,9 +1280,20 @@ ${previewLines}${truncatedNote}
 
       // Run static analysis before LLM review
       const staticAnalysisResult = await analyzeStatic(fileContent, filename)
-      ins.staticAnalysis = formatStaticAnalysisFindings(
-        staticAnalysisResult.findings
+
+      // Filter findings to only those within diff patches (reduce noise)
+      const diffFilteredFindings = staticAnalysisResult.findings.filter(
+        f =>
+          !f.line ||
+          patches.some(([start, end]) => f.line! >= start && f.line! <= end)
       )
+
+      // Cap static analysis output at 1000 chars (was 5000)
+      const rawFormatted = formatStaticAnalysisFindings(diffFilteredFindings)
+      ins.staticAnalysis =
+        rawFormatted.length > 1000
+          ? rawFormatted.substring(0, 1000) + '\n[...static analysis truncated]'
+          : rawFormatted
 
       // Static analysis bypass: if ALL findings are syntax-only (no logic/security),
       // emit them directly as review comments and skip the LLM call entirely
@@ -1329,6 +1312,19 @@ ${previewLines}${truncatedNote}
           const issueSeverity =
             finding.severity === 'error' ? 'critical' : 'minor'
           const lineNum = finding.line || 1
+
+          // Validate line number against actual diff patches
+          const isInPatch = patches.some(
+            ([patchStart, patchEnd]) =>
+              lineNum >= patchStart && lineNum <= patchEnd
+          )
+          if (!isInPatch) {
+            info(
+              `Skipping static finding at line ${lineNum} in ${filename}: outside PR diff patches`
+            )
+            continue
+          }
+
           await commenter.bufferReviewComment(
             filename,
             lineNum,
@@ -1442,15 +1438,22 @@ ${previewLines}${truncatedNote}
         try {
           let actualPrompt = prompts.renderReviewFileDiff(batchIns)
 
-          // Size guard: truncate prompt if it exceeds payload limit
-          const MAX_PROMPT_CHARS = 100000
-          if (actualPrompt.length > MAX_PROMPT_CHARS) {
-            console.error(
-              `PROMPT_TOO_LARGE: ${filename} batch ${batchIndex + 1} — ${actualPrompt.length} chars, truncating`
+          // Token budget enforcement: truncate patches if prompt exceeds budget
+          const promptTokens = getTokenCount(actualPrompt)
+          if (promptTokens > MAX_TOTAL_PROMPT_TOKENS) {
+            info(
+              `Token budget exceeded: ${promptTokens} tokens for ${filename}, truncating patches`
             )
-            actualPrompt =
-              actualPrompt.substring(0, MAX_PROMPT_CHARS) +
-              `\n\n[Prompt truncated: ${actualPrompt.length - MAX_PROMPT_CHARS} chars removed]`
+            const excessRatio = MAX_TOTAL_PROMPT_TOKENS / promptTokens
+            const truncatedPatches = batchIns.patches
+              .split('\n---end_change_section---\n')
+              .slice(0, Math.max(1, Math.floor(batch.length * excessRatio)))
+              .join('\n---end_change_section---\n')
+            const newIns = ins.clone()
+            newIns.patches = truncatedPatches
+            newIns.staticAnalysis = ins.staticAnalysis
+            actualPrompt = prompts.renderReviewFileDiff(newIns)
+            actualPrompt += `\n\n[Prompt truncated from ${promptTokens} to ${MAX_TOTAL_PROMPT_TOKENS} token budget]`
           }
 
           const [response, newIds] = await selectedBot.chat(
@@ -1961,43 +1964,7 @@ ${filesAndChanges
   .map(([filename]) => `- \`${filename}\``)
   .join('\n')}
 
-${
-  verifiedSuggestions.length > 0
-    ? `
-<details>
-<summary>📋 Master Fix Prompt - Apply all ${verifiedSuggestions.length} change${
-        verifiedSuggestions.length === 1 ? '' : 's'
-      }</summary>
 
-#### 🤖 Master Fix Prompt (Copy & Paste to AI)
-\`\`\`text
-I need you to apply the following ${verifiedSuggestions.length} fixes to the codebase:
-
-${verifiedSuggestions
-  .map(
-    (s, i) => `[FIX ${i + 1}]
-File: ${s.filename}
-Lines: ${s.startLine}-${s.endLine}
-Replacement Code:
-${s.suggestion}
-
----`
-  )
-  .join('\n\n')}
-
-Please apply these changes exactly as shown above.
-\`\`\`
-
----
-
-**To apply all fixes:**
-1. Click the auto-fix PR link below, OR
-2. Copy and paste the Master Fix Prompt above into your AI assistant.
-
-</details>
-`
-    : ''
-}
 ---
 
 `
@@ -2030,64 +1997,22 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
       return {verifiedSuggestions}
     }
 
-    // Handle empty review case - post professional "No issues" message
-    // CRITICAL: Use issueCount instead of reviewCount to prevent LGTM overwriting critical findings
     if (issueCount === 0) {
-      const reviewedFiles = filesAndChanges
-        .map(([filename]) => `- \`${filename}\``)
-        .join('\n')
-      const skippedGenerated =
-        reviewsSkipped.length > 0
-          ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
-          : ''
-
-      // CRITICAL: Differentiate between "no issues" and "parser failed"
       if (parserFailureCount > 0) {
-        const parserFailedMsg = `## 🤖 PRIX AI Review
-
-⚠️ **Review incomplete** — AI output could not be fully parsed
-
-The AI model detected issues but encoding corruption or formatting errors prevented extraction. This is a known issue with certain LLM providers.
-
-- Files reviewed: ${filesAndChanges.length}
-- Files with parser errors: ${parserFailureCount}
-
-Reviewed:
-${reviewedFiles}${skippedGenerated}
-
----
-
-> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
-
-💡 Fixed or reviewed by **PRIX AI**  
-🚀 [prixai.xyz](https://prixai.xyz)`
-
         await commenter.submitReview(
           prNumber,
           commits[commits.length - 1].sha,
-          parserFailedMsg
+          buildParserFailedMsg(
+            filesAndChanges,
+            parserFailureCount,
+            reviewsSkipped
+          )
         )
       } else {
-        const noIssuesMsg = `## 🤖 PRIX AI Review
-
-✅ No significant issues detected in reviewed source files.
-
-Reviewed:
-${reviewedFiles}${skippedGenerated}
-
-The current changes appear safe and production-ready based on static analysis.
-
----
-
-> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
-
-💡 Fixed or reviewed by **PRIX AI**  
-🚀 [prixai.xyz](https://prixai.xyz)`
-
         await commenter.submitReview(
           prNumber,
           commits[commits.length - 1].sha,
-          noIssuesMsg
+          buildNoIssuesMsg(filesAndChanges, reviewsSkipped)
         )
       }
 
