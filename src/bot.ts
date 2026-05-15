@@ -242,16 +242,6 @@ Language: ${this.options.language}`
           )
         }
 
-        // CRITICAL: The chatgpt library maintains internal conversation history
-        // Even without parentMessageId, it may accumulate messages internally
-        // Force a fresh client if this is a new conversation (no parentMessageId)
-        if (!opts.parentMessageId && !ids.conversationId) {
-          // This is a fresh conversation - ensure no hidden history
-          // Re-initialize client to clear any internal state
-          this.initClient()
-          console.log('REINITIALIZED_CLIENT_FOR_FRESH_CONVERSATION')
-        }
-
         const controller = new AbortController()
         const timeoutId = setTimeout(
           () => controller.abort(),

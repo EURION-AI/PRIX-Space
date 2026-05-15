@@ -1008,8 +1008,9 @@ export const codeReview = async (
           warning('Skipped: context.payload.pull_request is null')
           return null
         }
-        // Bug Fix #1: Try base.sha first (for existing files), fallback to head.sha (for new files)
-        let fetchRef = context.payload.pull_request.base.sha
+        // Fetch HEAD content first (PR code) so static analyzer detects PR-introduced errors
+        // Falls back to base.sha for files that don't exist in HEAD (e.g., deleted files)
+        let fetchRef = context.payload.pull_request.head.sha
         let fetchSuccess = false
 
         try {
@@ -1034,8 +1035,8 @@ export const codeReview = async (
             }
           }
         } catch (e: any) {
-          // Try head.sha fallback for new files
-          fetchRef = context.payload.pull_request.head.sha
+          // Fallback to base.sha for files deleted in HEAD
+          fetchRef = context.payload.pull_request.base.sha
           try {
             const contents = await octokit.repos.getContent({
               owner: repo.owner,
@@ -1059,7 +1060,7 @@ export const codeReview = async (
             }
           } catch (fallbackErr: any) {
             warning(
-              `Failed to get file contents for ${file.filename} from both base and head commits: ${fallbackErr.message}`
+              `Failed to get file contents for ${file.filename} from both head and base commits: ${fallbackErr.message}`
             )
           }
         }
@@ -1070,7 +1071,7 @@ export const codeReview = async (
           ref: fetchRef,
           success: fetchSuccess,
           contentLength: fileContent.length,
-          isNewFile: fetchRef === context.payload.pull_request.head.sha
+          fromHead: fetchRef === context.payload.pull_request.head.sha
         })
 
         let fileDiff = ''
@@ -1496,6 +1497,7 @@ ${previewLines}${truncatedNote}
             // =============================================================================
 
             // Parse review into structured issue for autofix
+            // Use clean structured fields when available, NOT the formatted markdown comment
             const issueSeverity: 'critical' | 'major' | 'minor' | 'info' = [
               'critical',
               'major',
@@ -1504,9 +1506,11 @@ ${previewLines}${truncatedNote}
             ].includes(review.severity || '')
               ? (review.severity as 'critical' | 'major' | 'minor' | 'info')
               : 'minor'
+            const cleanTitle = review.title || review.comment.substring(0, 100)
+            const cleanDescription = review.description || review.comment
             const issue = parseReviewToIssue(
-              review.comment.substring(0, 100), // title from first 100 chars
-              review.comment,
+              cleanTitle,
+              cleanDescription,
               issueSeverity,
               filename,
               review.startLine,

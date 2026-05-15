@@ -28,7 +28,7 @@ function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
   lines.forEach((line, idx) => {
     const lineNum = idx + 1
 
-    // Check for unmatched brackets
+    // Check for unmatched parentheses
     const openBrackets = (line.match(/\(/g) || []).length
     const closeBrackets = (line.match(/\)/g) || []).length
     if (openBrackets !== closeBrackets) {
@@ -48,6 +48,18 @@ function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
         line: lineNum,
         severity: 'error',
         message: 'Unmatched braces detected',
+        rule: 'syntax-balance'
+      })
+    }
+
+    // Check for unmatched square brackets
+    const openSquare = (line.match(/\[/g) || []).length
+    const closeSquare = (line.match(/\]/g) || []).length
+    if (openSquare !== closeSquare) {
+      findings.push({
+        line: lineNum,
+        severity: 'error',
+        message: 'Unmatched square brackets detected',
         rule: 'syntax-balance'
       })
     }

@@ -150,7 +150,7 @@ function buildUserPrompt(
 
   // Requirements
   parts.push(`REQUIREMENTS:`)
-  parts.push(`- Fix the ${issue.category} issue: ${issue.title}`)
+  parts.push(`- Fix the ${issue.category} issue described above`)
   parts.push(`- Preserve all existing behavior`)
   parts.push(`- Do not remove any functionality`)
   if (context.containingFunction) {
