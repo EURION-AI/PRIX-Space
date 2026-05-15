@@ -76,9 +76,9 @@ export class Options {
   ]
 
   static selectReviewModel(totalLinesChanged: number): string {
-    if (totalLinesChanged < 400) return 'qwen/qwen3-235b-a22b-2507'
+    if (totalLinesChanged < 400) return 'openai/gpt-oss-120b:free'
     if (totalLinesChanged < 3000) return 'qwen/qwen3-235b-a22b-2507'
-    return 'qwen/qwen3-235b-a22b-2507'
+    return 'openai/gpt-oss-120b'
   }
 
   static readonly HEAVY_MODELS = [

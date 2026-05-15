@@ -1296,8 +1296,7 @@ ${previewLines}${truncatedNote}
           ? rawFormatted.substring(0, 1000) + '\n[...static analysis truncated]'
           : rawFormatted
 
-      // Static analysis bypass: if ALL findings are syntax-only (no logic/security),
-      // emit them directly as review comments and skip the LLM call entirely
+      // Post static syntax findings as fast comments, but still run LLM for logic/security bugs
       const syntaxOnlyRules = ['syntax-balance', 'ts-syntax', 'style-semicolon']
       const allSyntaxOnly =
         staticAnalysisResult.findings.length > 0 &&
@@ -1307,7 +1306,7 @@ ${previewLines}${truncatedNote}
 
       if (allSyntaxOnly) {
         info(
-          `Static bypass for ${filename}: ${staticAnalysisResult.findings.length} syntax-only issues, skipping LLM`
+          `Static findings for ${filename}: ${staticAnalysisResult.findings.length} syntax-only issues posted, LLM continuing for logic/security`
         )
         for (const finding of staticAnalysisResult.findings) {
           const issueSeverity =
@@ -1346,7 +1345,7 @@ ${previewLines}${truncatedNote}
           reviewCount++
           issueCount++
         }
-        return
+        // NOTE: no early return — LLM review continues below to catch logic/security bugs
       }
 
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
