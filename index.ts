@@ -54,6 +54,8 @@ import {
 
 // Import COMMENT_TAG to identify bot comments correctly
 const COMMENT_TAG = '<!-- This is an auto-generated comment by PRIX AI -->'
+const debug: (...args: any[]) => void =
+  process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => {}
 
 // ARCHITECTURE FIX: Parse existing review comments to extract suggestions
 // This ensures fix command uses the SAME issues that were actually posted to GitHub
@@ -180,10 +182,8 @@ function parseReviewCommentBody(
   line: number
 ): ParsedReviewComment | null {
   try {
-    console.log(`[FIX PIPELINE DEBUG] Parsing comment body for ${path}:${line}`)
-    console.log(
-      `[FIX PIPELINE DEBUG] Body preview: ${body.substring(0, 200)}...`
-    )
+    debug(`[FIX PIPELINE DEBUG] Parsing comment body for ${path}:${line}`)
+    debug(`[FIX PIPELINE DEBUG] Body preview: ${body.substring(0, 200)}...`)
 
     // Extract severity from emoji - format: "🔴 Critical | Critical Runtime Issue"
     const severityMatch = body.match(/^(🔴|🟠|🟡|🔵)/m)
@@ -235,15 +235,13 @@ function parseReviewCommentBody(
     )
     if (fixBlockMatch) {
       remedy = fixBlockMatch[1].trim()
-      console.log(
-        `[FIX PIPELINE DEBUG] Found embedded fix, length: ${remedy.length}`
-      )
+      debug(`[FIX PIPELINE DEBUG] Found embedded fix, length: ${remedy.length}`)
     } else {
       // Try alternative pattern without details block
       const simpleFixMatch = body.match(/```diff\n([\s\S]*?)\n```/)
       if (simpleFixMatch) {
         remedy = simpleFixMatch[1].trim()
-        console.log(
+        debug(
           `[FIX PIPELINE DEBUG] Found simple fix block, length: ${remedy.length}`
         )
       }
@@ -251,10 +249,10 @@ function parseReviewCommentBody(
 
     // Only include comments that have actionable content
     if (!description && !remedy) {
-      console.log(
+      debug(
         `[FIX PIPELINE] Skipping comment without actionable content: ${path}:${line}`
       )
-      console.log(
+      debug(
         `[FIX PIPELINE DEBUG] title: "${title}", description: "${description?.substring(0, 50)}..."`
       )
       return null
@@ -398,10 +396,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   console.log('[GITHUB APP CONFIG] Configuration validation complete')
   console.log('')
 
-  // DEBUG: Log ALL incoming webhooks
+  // Log incoming webhooks (debug level only)
   app.onAny(async (context: any) => {
     const payload = context.payload as any
-    console.log('[WEBHOOK RECEIVED]', {
+    debug('[WEBHOOK RECEIVED]', {
       event: context.name,
       action: payload?.action,
       repo: payload?.repository?.full_name,
@@ -502,18 +500,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
   app.log.info('PRIX Service Started')
   trackEvent('SERVICE_STARTED', {version: process.env.npm_package_version})
-
-  // Live memory logging for monitoring
-  setInterval(() => {
-    const used = process.memoryUsage()
-
-    console.log('MEMORY_USAGE', {
-      rss: `${Math.round(used.rss / 1024 / 1024)} MB`,
-      heapUsed: `${Math.round(used.heapUsed / 1024 / 1024)} MB`,
-      heapTotal: `${Math.round(used.heapTotal / 1024 / 1024)} MB`,
-      external: `${Math.round(used.external / 1024 / 1024)} MB`
-    })
-  }, 30000)
 
   // SECURITY: Webhook secret verification is handled automatically by Probot
   // Probot rejects requests with invalid/missing signatures when WEBHOOK_SECRET is set

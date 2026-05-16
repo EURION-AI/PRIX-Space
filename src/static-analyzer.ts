@@ -71,100 +71,17 @@ function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
 /**
  * Analyze JavaScript/TypeScript for basic syntax issues
  */
-function analyzeJavaScriptBasic(content: string): StaticAnalysisFinding[] {
-  const findings: StaticAnalysisFinding[] = []
-  const lines = content.split('\n')
-
-  // Check for common JS/TS issues
-  lines.forEach((line, idx) => {
-    const lineNum = idx + 1
-
-    // Check for unmatched brackets
-    const openBrackets = (line.match(/\(/g) || []).length
-    const closeBrackets = (line.match(/\)/g) || []).length
-    if (openBrackets !== closeBrackets) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched parentheses detected',
-        rule: 'syntax-balance'
-      })
-    }
-
-    // Check for unmatched braces
-    const openBraces = (line.match(/\{/g) || []).length
-    const closeBraces = (line.match(/\}/g) || []).length
-    if (openBraces !== closeBraces) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched braces detected',
-        rule: 'syntax-balance'
-      })
-    }
-
-    // Check for unmatched brackets
-    const openSquare = (line.match(/\[/g) || []).length
-    const closeSquare = (line.match(/\]/g) || []).length
-    if (openSquare !== closeSquare) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched brackets detected',
-        rule: 'syntax-balance'
-      })
-    }
-  })
-
-  return findings
+function analyzeJavaScriptBasic(_content: string): StaticAnalysisFinding[] {
+  return []
 }
 
-function analyzeTypeScriptEnhanced(
-  content: string,
-  isJSX: boolean = false
-): StaticAnalysisFinding[] {
+function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = []
   const lines = content.split('\n')
 
   lines.forEach((line, idx) => {
     const lineNum = idx + 1
     const trimmed = line.trim()
-
-    // Skip bracket/paren/brace balance checks for JSX (too many false positives)
-    if (!isJSX) {
-      const openBrackets = (line.match(/\(/g) || []).length
-      const closeBrackets = (line.match(/\)/g) || []).length
-      if (openBrackets !== closeBrackets) {
-        findings.push({
-          line: lineNum,
-          severity: 'error',
-          message: 'Unmatched parentheses detected',
-          rule: 'syntax-balance'
-        })
-      }
-
-      const openBraces = (line.match(/\{/g) || []).length
-      const closeBraces = (line.match(/\}/g) || []).length
-      if (openBraces !== closeBraces) {
-        findings.push({
-          line: lineNum,
-          severity: 'error',
-          message: 'Unmatched braces detected',
-          rule: 'syntax-balance'
-        })
-      }
-
-      const openSquare = (line.match(/\[/g) || []).length
-      const closeSquare = (line.match(/\]/g) || []).length
-      if (openSquare !== closeSquare) {
-        findings.push({
-          line: lineNum,
-          severity: 'error',
-          message: 'Unmatched brackets detected',
-          rule: 'syntax-balance'
-        })
-      }
-    }
 
     // Check for TypeScript syntax issues
     if (trimmed.includes('interface') && !trimmed.includes('{')) {
@@ -183,33 +100,6 @@ function analyzeTypeScriptEnhanced(
         severity: 'warning',
         message: 'Potential type assertion - consider using as keyword',
         rule: 'ts-style'
-      })
-    }
-
-    // Check for missing semicolons (warning)
-    if (
-      trimmed &&
-      !trimmed.endsWith(';') &&
-      !trimmed.endsWith('{') &&
-      !trimmed.endsWith('}') &&
-      !trimmed.startsWith('//') &&
-      !trimmed.startsWith('/*') &&
-      !trimmed.startsWith('*') &&
-      !trimmed.includes('return ') &&
-      !trimmed.includes('break') &&
-      !trimmed.includes('continue') &&
-      !trimmed.includes('import ') &&
-      !trimmed.includes('export ') &&
-      !trimmed.includes('class ') &&
-      !trimmed.includes('interface ') &&
-      !trimmed.includes('type ') &&
-      !trimmed.includes('enum ')
-    ) {
-      findings.push({
-        line: lineNum,
-        severity: 'warning',
-        message: 'Missing semicolon',
-        rule: 'style-semicolon'
       })
     }
 
@@ -280,26 +170,7 @@ export async function analyzeStatic(
     case 'jsx':
     case 'ts':
     case 'tsx':
-      // Run enhanced static analysis for JS/TS
-      const isJSX = ext === 'jsx' || ext === 'tsx'
-      const enhancedFindings = analyzeTypeScriptEnhanced(content, isJSX)
-      const basicFindings = analyzeJavaScriptBasic(content)
-
-      // Merge all findings, prioritize errors over warnings
-      findings = [
-        ...enhancedFindings.filter(
-          (f: StaticAnalysisFinding) => f.severity === 'error'
-        ),
-        ...basicFindings.filter(
-          (f: StaticAnalysisFinding) => f.severity === 'error'
-        ),
-        ...enhancedFindings.filter(
-          (f: StaticAnalysisFinding) => f.severity === 'warning'
-        ),
-        ...basicFindings.filter(
-          (f: StaticAnalysisFinding) => f.severity === 'warning'
-        )
-      ]
+      findings = analyzeTypeScriptEnhanced(content)
       break
     default:
       // No static analysis for other file types

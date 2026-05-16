@@ -14,13 +14,13 @@ import {als} from './context'
 
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
-    return (als.getStore()?.probotContext as any)[prop]
+    return (als.getStore()?.probotContext as any)?.[prop]
   }
 })
 
 export const repo: any = new Proxy({} as any, {
   get(target, prop) {
-    return (als.getStore()?.repo as any)[prop]
+    return (als.getStore()?.repo as any)?.[prop]
   }
 })
 

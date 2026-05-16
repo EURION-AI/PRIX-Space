@@ -25,6 +25,8 @@ const escapeRegex = (s: string): string =>
 let error: (msg: string) => void = console.error
 let info: (msg: string) => void = console.log
 let warning: (msg: string) => void = console.warn
+const debug: (...args: any[]) => void =
+  process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => {}
 
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
@@ -88,13 +90,13 @@ function getSafePRNumber(context: any): number | null {
 
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
-    return (als.getStore()?.probotContext as any)[prop]
+    return (als.getStore()?.probotContext as any)?.[prop]
   }
 })
 
 export const repo: any = new Proxy({} as any, {
   get(target, prop) {
-    return (als.getStore()?.repo as any)[prop]
+    return (als.getStore()?.repo as any)?.[prop]
   }
 })
 
@@ -107,6 +109,7 @@ const SMALL_DIFF_THRESHOLD_LINES = 5
 const MEDIUM_DIFF_THRESHOLD_LINES = 20
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_AUTO_PR_LINES = 15
+const autofixableCategories = ['performance', 'security', 'reliability']
 
 interface DailyStats {
   date: string
@@ -1065,15 +1068,6 @@ export const codeReview = async (
           }
         }
 
-        // Bug Fix #1: Add explicit FILE_FETCH_DEBUG logging
-        console.log('FILE_FETCH_DEBUG', {
-          path: file.filename,
-          ref: fetchRef,
-          success: fetchSuccess,
-          contentLength: fileContent.length,
-          fromHead: fetchRef === context.payload.pull_request.head.sha
-        })
-
         let fileDiff = ''
         if (file.patch != null) {
           fileDiff = file.patch
@@ -1151,7 +1145,7 @@ ${previewLines}${truncatedNote}
             Math.min(totalLines, maxPreviewLines),
             syntheticHunk
           ])
-          console.log(
+          debug(
             `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines, preview: ${Math.min(totalLines, maxPreviewLines)} lines)`
           )
           return [file.filename, fileContent, fileDiff, patches] as [
@@ -1161,7 +1155,7 @@ ${previewLines}${truncatedNote}
             Array<[number, number, string]>
           ]
         } else {
-          console.log(
+          debug(
             `FILE_SKIPPED: ${file.filename} — no parseable diff hunks (status: ${file.status}, changes: ${file.changes})`
           )
           return null
@@ -1208,6 +1202,7 @@ ${previewLines}${truncatedNote}
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
     let parserFailureCount = 0
+    let autofixCount = 0
 
     const doReview = async (
       filename: string,
@@ -1295,58 +1290,6 @@ ${previewLines}${truncatedNote}
         rawFormatted.length > 1000
           ? rawFormatted.substring(0, 1000) + '\n[...static analysis truncated]'
           : rawFormatted
-
-      // Post static syntax findings as fast comments, but still run LLM for logic/security bugs
-      const syntaxOnlyRules = ['syntax-balance', 'ts-syntax', 'style-semicolon']
-      const allSyntaxOnly =
-        staticAnalysisResult.findings.length > 0 &&
-        staticAnalysisResult.findings.every(f =>
-          syntaxOnlyRules.includes(f.rule || '')
-        )
-
-      if (allSyntaxOnly) {
-        info(
-          `Static findings for ${filename}: ${staticAnalysisResult.findings.length} syntax-only issues posted, LLM continuing for logic/security`
-        )
-        for (const finding of staticAnalysisResult.findings) {
-          const issueSeverity =
-            finding.severity === 'error' ? 'critical' : 'minor'
-          const lineNum = finding.line || 1
-
-          // Validate line number against actual diff patches
-          const isInPatch = patches.some(
-            ([patchStart, patchEnd]) =>
-              lineNum >= patchStart && lineNum <= patchEnd
-          )
-          if (!isInPatch) {
-            info(
-              `Skipping static finding at line ${lineNum} in ${filename}: outside PR diff patches`
-            )
-            continue
-          }
-
-          await commenter.bufferReviewComment(
-            filename,
-            lineNum,
-            lineNum + 1,
-            `**${finding.severity.toUpperCase()}**: ${finding.message}`,
-            true,
-            undefined,
-            'strong',
-            undefined,
-            'Syntax error that may cause runtime failures',
-            {
-              severity: issueSeverity,
-              type: 'syntax',
-              title: `Syntax error: ${finding.message}`,
-              description: finding.message
-            }
-          )
-          reviewCount++
-          issueCount++
-        }
-        // NOTE: no early return — LLM review continues below to catch logic/security bugs
-      }
 
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
@@ -1462,15 +1405,9 @@ ${previewLines}${truncatedNote}
           )
 
           // Log review-specific token usage
-          console.log('TOKEN_USAGE', {
-            action: 'PR_REVIEW',
-            model: selectedBot.getCurrentModel(),
-            batchFiles: batchIns.patches
-              ? batchIns.patches.split('---change_section---').length - 1
-              : 1,
-            batchChars: batchIns.patches ? batchIns.patches.length : 0,
-            timestamp: new Date().toISOString()
-          })
+          info(
+            `Token usage: ${getTokenCount(actualPrompt)} prompt tokens for ${filename}`
+          )
           lastIds = newIds // Maintain conversation context between batches
 
           if (response === '') {
@@ -1490,17 +1427,15 @@ ${previewLines}${truncatedNote}
           )
           if (parserFailed) parserFailureCount++
 
-          // Dedup: filter out syntax reviews that overlap with static analysis findings
-          const staticSyntaxLines = new Set(
+          // Dedup: filter out ts-syntax reviews that overlap with static analysis findings
+          const staticTsSyntaxLines = new Set(
             diffFilteredFindings
-              .filter(
-                f => f.rule && ['syntax-balance', 'ts-syntax'].includes(f.rule)
-              )
+              .filter(f => f.rule === 'ts-syntax')
               .map(f => f.line)
               .filter((l): l is number => l !== undefined)
           )
           const filteredReviews =
-            staticSyntaxLines.size > 0
+            staticTsSyntaxLines.size > 0
               ? reviews.filter(r => {
                   if (!r.type || r.type !== 'syntax') return true
                   if (!r.startLine) return true
@@ -1509,14 +1444,14 @@ ${previewLines}${truncatedNote}
                     line <= (r.endLine || r.startLine);
                     line++
                   ) {
-                    if (staticSyntaxLines.has(line)) return false
+                    if (staticTsSyntaxLines.has(line)) return false
                   }
                   return true
                 })
               : reviews
           if (filteredReviews.length < reviews.length) {
             info(
-              `Filtered ${reviews.length - filteredReviews.length} syntax issue(s) already caught by static analysis for ${filename}`
+              `Filtered ${reviews.length - filteredReviews.length} ts-syntax issue(s) already caught by static analysis for ${filename}`
             )
           }
 
@@ -1546,20 +1481,20 @@ ${previewLines}${truncatedNote}
               review.endLine
             )
 
-            // Only attempt autofix for appropriate categories
-            const autofixableCategories = [
-              'performance',
-              'security',
-              'reliability',
-              'syntax'
-            ]
+            // Only attempt autofix for high-confidence critical/major issues, max 3 per review
+            const llmConfidence = extractLLMConfidence(review.comment)
             const shouldAutofix =
-              autofixableCategories.includes(issue.category) &&
-              issue.severity !== 'critical'
+              autofixCount < 3 &&
+              llmConfidence > 0.95 &&
+              ['performance', 'security', 'reliability'].includes(
+                issue.category
+              ) &&
+              (issue.severity === 'critical' || issue.severity === 'major')
 
             if (shouldAutofix) {
+              autofixCount++
               info(
-                `[AUTOFIX] Attempting AI patch for ${issue.category} issue in ${filename}:${review.startLine}`
+                `[AUTOFIX] [${autofixCount}/3] Attempting AI patch for ${issue.category} issue in ${filename}:${review.startLine}`
               )
 
               const store = als.getStore()
@@ -1672,9 +1607,6 @@ ${previewLines}${truncatedNote}
             // =============================================================================
             // SEMANTIC CONFIDENCE SCORING & ACTIONS
             // =============================================================================
-
-            // Extract LLM confidence signal from response
-            const llmConfidence = extractLLMConfidence(review.comment)
 
             // Calculate semantic confidence combining all signals
             const parserConfidence = review.confidence || 'medium'

@@ -5,6 +5,8 @@
 const info = console.log
 const warning = console.warn
 const error = console.error
+const debug: (...args: any[]) => void =
+  process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => {}
 const setFailed = (msg: string) => {
   // Throw instead of process.exit to avoid killing the Probot server
   throw new Error(msg)
@@ -203,13 +205,13 @@ Language: ${this.options.language}`
         const estimatedTokens = getTokenCount(message) + limits.responseTokens
         await TokenThrottler.throttle(estimatedTokens)
 
-        // CRITICAL: Log payload size before request to detect hidden context
+        // Log payload size before request to detect hidden context
         const messageSize = message.length
-        console.log('MESSAGE_SIZE_CHARS', messageSize)
-        console.log('MESSAGE_SIZE_KB', messageSize / 1024)
-        console.log('HAS_PARENT_MESSAGE_ID', !!opts.parentMessageId)
-        console.log('HAS_CONVERSATION_ID', !!ids.conversationId)
-        console.log('MESSAGE_PREVIEW', message.substring(0, 500))
+        debug('MESSAGE_SIZE_CHARS', messageSize)
+        debug('MESSAGE_SIZE_KB', messageSize / 1024)
+        debug('HAS_PARENT_MESSAGE_ID', !!opts.parentMessageId)
+        debug('HAS_CONVERSATION_ID', !!ids.conversationId)
+        debug('MESSAGE_PREVIEW', message.substring(0, 500))
 
         // CRITICAL: Detect if message contains generated file patterns (safety check)
         const generatedPatterns = [
@@ -318,15 +320,9 @@ Language: ${this.options.language}`
         const outputTokens = getTokenCount(response.text)
         const totalTokens = inputTokens + outputTokens
 
-        console.log('TOKEN_USAGE', {
-          action: 'LLM_CHAT',
-          model: this.currentModel,
-          inputTokens,
-          outputTokens,
-          totalTokens,
-          responseLength: response.text.length,
-          timestamp: new Date().toISOString()
-        })
+        info(
+          `Token usage: ${inputTokens}+${outputTokens}=${totalTokens} tokens (${this.currentModel})`
+        )
       }
     } else {
       setFailed('AI client is not initialized')

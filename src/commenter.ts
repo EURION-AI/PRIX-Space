@@ -34,13 +34,13 @@ import {
 
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
-    return (als.getStore()?.probotContext as any)[prop]
+    return (als.getStore()?.probotContext as any)?.[prop]
   }
 })
 
 export const repo: any = new Proxy({} as any, {
   get(target, prop) {
-    return (als.getStore()?.repo as any)[prop]
+    return (als.getStore()?.repo as any)?.[prop]
   }
 })
 
@@ -1548,8 +1548,13 @@ ${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
 
+    const MAX_INLINE_COMMENTS = 10
+
     const masterPrompt = this.generateMasterAIPrompt()
-    const bodyHeader = `${COMMENT_GREETING}
+
+    if (this.reviewCommentsBuffer.length === 0) {
+      // Submit empty review with statusMsg
+      const bodyHeader = `${COMMENT_GREETING}
 
 ${COMMIT_ID_START_TAG}${commitId}${COMMIT_ID_END_TAG}
 
@@ -1558,9 +1563,6 @@ ${statusMsg}
 ${masterPrompt}
 
 ${PRIX_FOOTER}`
-
-    if (this.reviewCommentsBuffer.length === 0) {
-      // Submit empty review with statusMsg
       info(`Submitting empty review for PR #${pullNumber}`)
       try {
         await octokit.pulls.createReview({
@@ -1605,7 +1607,7 @@ ${PRIX_FOOTER}`
 
     await this.deletePendingReview(pullNumber)
 
-    // ELITE: Sort comments by priority (Critical → Major → Minor → Info)
+    // Sort comments by priority (Critical → Major → Minor → Info)
     this.reviewCommentsBuffer.sort(
       (a, b) => (a.priority || 3) - (b.priority || 3)
     )
@@ -1626,6 +1628,43 @@ ${PRIX_FOOTER}`
       )
     }
 
+    // Cap inline comments at MAX_INLINE_COMMENTS, keep prioritized ones
+    const cappedComments = validComments.slice(0, MAX_INLINE_COMMENTS)
+    const overflowCount = validComments.length - cappedComments.length
+
+    // Build summary with overflow info
+    let enrichedStatus = statusMsg
+    if (overflowCount > 0) {
+      const overflowItems = this.reviewCommentsBuffer
+        .slice(MAX_INLINE_COMMENTS)
+        .map(
+          c =>
+            `- [${c.severity}] **${c.cleanTitle}** — \`${c.path}:${c.startLine}\``
+        )
+        .join('\n')
+      enrichedStatus += `
+
+<details>
+<summary>📋 Additional issues found (${overflowCount} more — capped at ${MAX_INLINE_COMMENTS} inline comments)</summary>
+
+${overflowItems}
+
+</details>`
+      info(
+        `Capped inline comments at ${MAX_INLINE_COMMENTS}, ${overflowCount} overflow moved to summary`
+      )
+    }
+
+    const bodyHeader = `${COMMENT_GREETING}
+
+${COMMIT_ID_START_TAG}${commitId}${COMMIT_ID_END_TAG}
+
+${enrichedStatus}
+
+${masterPrompt}
+
+${PRIX_FOOTER}`
+
     try {
       const review = await octokit.pulls.createReview({
         owner: repo.owner,
@@ -1634,11 +1673,11 @@ ${PRIX_FOOTER}`
         pull_number: pullNumber,
 
         commit_id: commitId,
-        comments: validComments
+        comments: cappedComments
       })
 
       info(
-        `Submitting review for PR #${pullNumber}, total comments: ${pushableComments.length}, review id: ${review.data.id}`
+        `Submitting review for PR #${pullNumber}, inline comments: ${cappedComments.length}, review id: ${review.data.id}`
       )
 
       await octokit.pulls.submitReview({
@@ -1657,7 +1696,7 @@ ${PRIX_FOOTER}`
       )
       await this.deletePendingReview(pullNumber)
       let commentCounter = 0
-      for (const comment of validComments) {
+      for (const comment of cappedComments) {
         info(
           `Creating new review comment for ${comment.path}:${comment.line ?? '?'} start_line=${comment.start_line ?? '?'}`
         )
@@ -1678,7 +1717,7 @@ ${PRIX_FOOTER}`
         }
 
         commentCounter++
-        info(`Comment ${commentCounter}/${validComments.length} posted`)
+        info(`Comment ${commentCounter}/${cappedComments.length} posted`)
       }
 
       // Post the summary message separately since the review-level body was lost

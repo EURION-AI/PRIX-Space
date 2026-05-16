@@ -63,14 +63,13 @@ export async function processIssueForAutofix(
   llmClient: any, // Your Bot class or similar
   probotContext?: any // Optional probotContext for API checkout
 ): Promise<AutofixResult> {
-  console.log(`[AUTOFIX] Processing issue: ${issue.title} (${issue.category})`)
+  console.log(
+    `[AUTOFIX] Processing ${issue.category}/${issue.severity} issue in ${location.filename}:${location.startLine}`
+  )
 
   // Step 1: Check if issue is autofixable (Filters REMOVED by user request)
   // All issues are now forcefully applied
   if (false) {
-    console.log(
-      `[AUTOFIX] Issue skipped: category=${issue.category}, severity=${issue.severity}`
-    )
     return {
       success: false,
       issue,
@@ -82,9 +81,6 @@ export async function processIssueForAutofix(
   }
 
   // Step 2: Extract localized context
-  console.log(
-    `[AUTOFIX] Extracting context for ${location.filename}:${location.startLine}`
-  )
   const context = await extractIssueContextAPI(options.apiCheckout, location)
 
   if (!context) {
@@ -99,11 +95,9 @@ export async function processIssueForAutofix(
   }
 
   // Step 3: Build LLM prompt
-  console.log(`[AUTOFIX] Building prompt`)
   const prompt = buildAutofixPrompt(context, issue)
 
   // Step 4: Call LLM to generate patch
-  console.log(`[AUTOFIX] Calling LLM for patch generation`)
   let generatedCode: string | null = null
 
   try {
@@ -126,8 +120,6 @@ export async function processIssueForAutofix(
         error: 'LLM returned empty response'
       }
     }
-
-    console.log(`[AUTOFIX] LLM generated ${generatedCode.length} chars of code`)
   } catch (err: any) {
     return {
       success: false,
@@ -141,7 +133,6 @@ export async function processIssueForAutofix(
   }
 
   // Step 5: Apply patch safely
-  console.log(`[AUTOFIX] Applying patch`)
   const patchRequest: PatchRequest = {
     filename: location.filename,
     functionName: context.containingFunction?.name,
