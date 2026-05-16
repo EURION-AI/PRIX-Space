@@ -522,7 +522,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   // Helper to initialize options from environment variables
   const getOptions = () => {
     return new Options(
-      true, // Hardcoded DEBUG
+      process.env.LOG_LEVEL === 'debug', // DEBUG from env
       false, // Hardcoded DISABLE_REVIEW
       false, // Hardcoded DISABLE_RELEASE_NOTES
       '0', // Hardcoded MAX_FILES

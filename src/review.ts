@@ -315,7 +315,7 @@ const recordParserMetric = (
     if (confidence === 'low') dailyStats.lowConfidence++
   }
 
-  info(
+  debug(
     `📊 Parser metric: ${type} = ${dailyStats[type]} (total: ${dailyStats.totalReviews})`
   )
   saveDailyStats(dailyStats)
@@ -413,7 +413,7 @@ const isAutoPREligible = (
  * Determine if review should be comment-only based on confidence
  */
 const isCommentOnly = (confidence: 'high' | 'medium' | 'low'): boolean => {
-  return confidence === 'low'
+  return confidence !== 'high'
 }
 
 // Global stats instances
@@ -1255,7 +1255,8 @@ ${previewLines}${truncatedNote}
         const {reviews: cachedReviews} = parseReview(
           cachedResponse,
           patches,
-          options.debug
+          options.debug,
+          filename
         )
         for (const review of cachedReviews) {
           if (!review) continue
@@ -1405,7 +1406,7 @@ ${previewLines}${truncatedNote}
           )
 
           // Log review-specific token usage
-          info(
+          debug(
             `Token usage: ${getTokenCount(actualPrompt)} prompt tokens for ${filename}`
           )
           lastIds = newIds // Maintain conversation context between batches
@@ -1423,7 +1424,8 @@ ${previewLines}${truncatedNote}
           const {reviews, parserFailed} = parseReview(
             response,
             batch,
-            options.debug
+            options.debug,
+            filename
           )
           if (parserFailed) parserFailureCount++
 
@@ -2202,7 +2204,8 @@ const formatRawResponse = (response: string, maxLines = 10): string => {
 function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
-  debug = false
+  debug = false,
+  filename = ''
 ): {reviews: Review[]; parserFailed: boolean} {
   // CRITICAL: Add null check to prevent substring error
   if (!response) {
@@ -2210,8 +2213,8 @@ function parseReview(
     return {reviews: [], parserFailed: false}
   }
 
-  // DEBUG: Always log raw response for troubleshooting
-  info(
+  // DEBUG: Log raw response at debug level (enable with LOG_LEVEL=debug)
+  debug(
     `RAW AI RESPONSE:\n${response.substring(0, 2000)}${
       response.length > 2000 ? '...' : ''
     }`
@@ -2244,6 +2247,26 @@ function parseReview(
     const reviews: Review[] = []
 
     for (const issue of structuredResult.data.issues) {
+      // Noise filter: suppress known false positives using structured criteria
+      const patchText = patches
+        .map(p => p[2])
+        .join('\n')
+        .toLowerCase()
+      if (
+        (filename.endsWith('.tsx') &&
+          issue.type === 'security' &&
+          patchText.includes('alternates.types')) ||
+        (filename.includes('middleware') &&
+          patchText.includes('request.url')) ||
+        (patchText.includes('await params') && patchText.includes('params.')) ||
+        (filename.includes('llms.txt') && patchText.includes('text/plain'))
+      ) {
+        debug(
+          `Suppressed false positive: ${issue.title} (${issue.severity}) in ${filename}`
+        )
+        continue
+      }
+
       // Map line numbers to patches
       let startLine = issue.startLine
       let endLine = issue.endLine
@@ -2293,7 +2316,7 @@ function parseReview(
         description: issue.description,
         impact: issue.impact,
         confidence:
-          issue.confidence >= 0.8
+          issue.confidence >= 0.85
             ? 'high'
             : issue.confidence >= 0.5
               ? 'medium'
@@ -2305,7 +2328,7 @@ function parseReview(
       }
 
       reviews.push(review)
-      info(`Stored structured issue: ${issue.title} (${issue.severity})`)
+      debug(`Stored structured issue: ${issue.title} (${issue.severity})`)
     }
 
     const summary = `Parser: Extracted ${reviews.length} structured review(s)`

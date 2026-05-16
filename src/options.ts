@@ -246,7 +246,7 @@ export class Options {
   checkPath(path: string): boolean {
     const ok = this.pathFilters.check(path)
 
-    info(`checking path: ${path} => ${ok}`)
+    debug(`checking path: ${path} => ${ok}`)
 
     return ok
   }
