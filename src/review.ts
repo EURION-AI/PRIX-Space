@@ -1000,6 +1000,12 @@ export const codeReview = async (
   }
 
   // find hunks to review
+  // Capture ALS-dependent values outside p-limit callback to avoid ALS context loss
+  const prData = context.payload.pull_request
+  const repoOwner = repo.owner
+  const repoName = repo.repo
+  const headSha = prData?.head?.sha
+  const baseSha = prData?.base?.sha
   const filteredFiles: Array<
     [string, string, string, Array<[number, number, string]>] | null
   > = await Promise.all(
@@ -1007,19 +1013,19 @@ export const codeReview = async (
       githubConcurrencyLimit(async () => {
         // retrieve file contents
         let fileContent = ''
-        if (context.payload.pull_request == null) {
+        if (prData == null) {
           warning('Skipped: context.payload.pull_request is null')
           return null
         }
         // Fetch HEAD content first (PR code) so static analyzer detects PR-introduced errors
         // Falls back to base.sha for files that don't exist in HEAD (e.g., deleted files)
-        let fetchRef = context.payload.pull_request.head.sha
+        let fetchRef = headSha
         let fetchSuccess = false
 
         try {
           const contents = await octokit.repos.getContent({
-            owner: repo.owner,
-            repo: repo.repo,
+            owner: repoOwner,
+            repo: repoName,
             path: file.filename,
             ref: fetchRef
           })
@@ -1039,11 +1045,11 @@ export const codeReview = async (
           }
         } catch (e: any) {
           // Fallback to base.sha for files deleted in HEAD
-          fetchRef = context.payload.pull_request.base.sha
+          fetchRef = baseSha
           try {
             const contents = await octokit.repos.getContent({
-              owner: repo.owner,
-              repo: repo.repo,
+              owner: repoOwner,
+              repo: repoName,
               path: file.filename,
               ref: fetchRef
             })
