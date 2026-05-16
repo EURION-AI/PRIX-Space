@@ -604,9 +604,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             if (!eligibility.eligible) {
               skipReason = eligibility.reason
-              app.log.info(
-                `Skipping audit for ${repoFullName}: ${eligibility.reason}`
-              )
               trackEvent('AUDIT_SKIPPED', {
                 repo: repoFullName,
                 reason: eligibility.reason,
@@ -614,10 +611,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 prsUsed: eligibility.prsUsed
               })
             }
-
-            app.log.info(
-              `Eligibility verified for ${repoFullName} (Plan: ${eligibility.plan})`
-            )
           } catch (eligibilityErr: any) {
             app.log.error(
               `Error during eligibility check: ${eligibilityErr.message}`
