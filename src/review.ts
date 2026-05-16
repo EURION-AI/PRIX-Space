@@ -62,6 +62,11 @@ import {
   type PlanTier as AutoFixTier
 } from './auto-fix-quota'
 import {
+  filterFrameworkFalsePositives,
+  suppressionStats,
+  type FilterAction
+} from './framework-aware-filters'
+import {
   processIssueForAutofix,
   parseReviewToIssue,
   extractChangedContent,
@@ -1774,6 +1779,13 @@ ${previewLines}${truncatedNote}
               if (isActualIssue) {
                 issueCount++ // Only count actual issues
               }
+              // Summary-only delivery: counted in issues but no inline comment
+              if (
+                review.delivery === 'summary' ||
+                review.delivery === 'suppressed'
+              ) {
+                continue
+              }
               // Extract remedy and validation status for beautiful formatting
               const remedy = (review as any).remedy
               const astValid = !(review as any).remedyUnverified
@@ -2160,6 +2172,8 @@ const isSmallNonLogicHunk = (hunk: string): boolean => {
 
 type Confidence = 'high' | 'medium' | 'low'
 
+type DeliveryAction = 'inline' | 'summary' | 'collapsed' | 'suppressed'
+
 interface Review {
   startLine: number
   endLine: number
@@ -2177,6 +2191,9 @@ interface Review {
   autoPREligible?: boolean
   reason?: string
   relatedToOriginalLines?: {start: number; end: number}
+  delivery?: DeliveryAction
+  suppressionRuleId?: string
+  framework?: string
 }
 
 // =============================================================================
@@ -2253,24 +2270,33 @@ function parseReview(
     const reviews: Review[] = []
 
     for (const issue of structuredResult.data.issues) {
-      // Noise filter: suppress known false positives using structured criteria
-      const patchText = patches
-        .map(p => p[2])
-        .join('\n')
-        .toLowerCase()
-      if (
-        (filename.endsWith('.tsx') &&
-          issue.type === 'security' &&
-          patchText.includes('alternates.types')) ||
-        (filename.includes('middleware') &&
-          patchText.includes('request.url')) ||
-        (patchText.includes('await params') && patchText.includes('params.')) ||
-        (filename.includes('llms.txt') && patchText.includes('text/plain'))
-      ) {
+      // Framework-aware false positive filter (replaces inline noise filter)
+      const filterResult = filterFrameworkFalsePositives(
+        {
+          title: issue.title,
+          severity: issue.severity,
+          type: issue.type,
+          confidence: issue.confidence
+        },
+        filename,
+        patches
+      )
+      let deliveryForIssue: DeliveryAction | undefined
+      if (filterResult.action === 'suppress') {
         debug(
-          `Suppressed false positive: ${issue.title} (${issue.severity}) in ${filename}`
+          `Suppressed by rule ${filterResult.ruleId}: ${issue.title} in ${filename}`
         )
         continue
+      }
+      if (filterResult.action === 'collapse') {
+        issue.confidence = 0
+      }
+      if (filterResult.action === 'summary_only') {
+        issue.confidence = 0
+        deliveryForIssue = 'summary'
+      }
+      if (filterResult.confidenceOverride != null) {
+        issue.confidence = filterResult.confidenceOverride
       }
 
       // Map line numbers to patches
@@ -2321,6 +2347,7 @@ function parseReview(
         title: issue.title,
         description: issue.description,
         impact: issue.impact,
+        delivery: deliveryForIssue,
         confidence:
           issue.confidence >= 0.85
             ? 'high'
