@@ -2204,7 +2204,7 @@ const formatRawResponse = (response: string, maxLines = 10): string => {
 function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
-  debug = false,
+  _debug = false,
   filename = ''
 ): {reviews: Review[]; parserFailed: boolean} {
   // CRITICAL: Add null check to prevent substring error

@@ -1,4 +1,6 @@
 const info = console.log
+const debug =
+  process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => {}
 
 import {minimatch} from 'minimatch'
 

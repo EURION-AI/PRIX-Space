@@ -37,10 +37,10 @@ Output ONE JSON object per line — no markdown, no arrays, no extra text.
 Syntax errors, runtime failures, security vulns, missing imports, null errors, race conditions. Then logic errors, performance issues.
 
 ## Do NOT flag:
-- `alternates.types` in metadata exports — this is standard Next.js metadata API, not a bug
-- `request.url` usage in middleware files — Next.js middleware requires `request.url` for routing
-- `await params` without try-catch — Next.js 14+ requires awaiting dynamic params; this is by-design
-- `text/plain` Content-Type for `llms.txt` files — per llms.txt spec, plain text is correct
+- \`alternates.types\` in metadata exports — this is standard Next.js metadata API, not a bug
+- \`request.url\` usage in middleware files — Next.js middleware requires request.url for routing
+- \`await params\` without try-catch — Next.js 14+ requires awaiting dynamic params; this is by-design
+- \`text/plain\` Content-Type for \`llms.txt\` files — per llms.txt spec, plain text is correct
 - Single-line functions without braces — valid modern JS style
 - Trailing commas — standard Prettier formatting
 
