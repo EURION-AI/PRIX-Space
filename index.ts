@@ -626,21 +626,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           }
           // --- END ELIGIBILITY GATE ---
 
-          // Post visible comment if the review was skipped due to limits
-          if (skipReason) {
-            try {
-              await context.octokit.issues.createComment({
-                owner: repo.owner,
-                repo: repo.repo,
-                issue_number: prNumber,
-                body: `❌ **Review Skipped**: ${skipReason}`
-              })
-              app.log.info(`Posted skip reason on PR #${prNumber}`)
-            } catch (commentErr: any) {
-              app.log.error(`Failed to post skip reason: ${commentErr.message}`)
-            }
-            return
-          }
+          // Silently skip if not eligible (already logged above)
+          if (skipReason) return
 
           // Skip review on reopen if no new commits since last review
           if (payload.action === 'reopened') {
