@@ -1100,19 +1100,14 @@ ${patch}
 \`\`\`
 `
           } else {
-            const hunks = parsePatch(patch)
-            if (hunks == null) {
+            const unifiedHunk = cleanAndCondenseHunk(patch)
+            if (unifiedHunk == null) {
               continue
             }
             hunksStr = `
----new_hunk---
-\`\`\`
-${hunks.newHunk}
-\`\`\`
-
----old_hunk---
-\`\`\`
-${hunks.oldHunk}
+---unified_diff---
+\`\`\`diff
+${unifiedHunk}
 \`\`\`
 `
           }
@@ -2093,6 +2088,154 @@ const splitPatch = (patch: string | null | undefined): string[] => {
     result.push(patch.substring(last))
   }
   return result
+}
+
+const cleanAndCondenseHunk = (patch: string): string | null => {
+  const hunkInfo = patchStartEndLine(patch)
+  if (hunkInfo == null) {
+    return null
+  }
+
+  const lines = patch.split('\n').slice(1) // Skip the @@ line
+  if (lines[lines.length - 1] === '') {
+    lines.pop()
+  }
+
+  let newLine = hunkInfo.newHunk.startLine
+  const unifiedLines: string[] = []
+
+  // Helper variables for import block condensation
+  let importLines: string[] = []
+
+  // Helper variables for multi-line comment stripping
+  let inMultiLineComment = false
+
+  const flushImports = () => {
+    if (importLines.length > 0) {
+      if (importLines.length > 5) {
+        unifiedLines.push(`  // [... ${importLines.length} lines of standard imports collapsed for review ...]`)
+      } else {
+        unifiedLines.push(...importLines)
+      }
+      importLines = []
+    }
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line === '') continue
+    const prefix = line.charAt(0) // '+', '-', or ' '
+    const contentLine = line.substring(1)
+
+    // Handle imports block grouping
+    const isImportLine = /^\s*import\b|^\s*\}\s*from\s*['"]/.test(contentLine)
+
+    if (prefix === '+' || prefix === ' ') {
+      // It's a line that will exist in the new hunk (with line number)
+      
+      // Multi-line comment state tracking
+      let cleanContent = contentLine
+      if (inMultiLineComment) {
+        const commentEndIndex = cleanContent.indexOf('*/')
+        if (commentEndIndex !== -1) {
+          cleanContent = cleanContent.substring(commentEndIndex + 2)
+          inMultiLineComment = false
+        } else {
+          // Skip line, it is inside multi-line comment
+          newLine++
+          continue
+        }
+      }
+
+      const commentStartIndex = cleanContent.indexOf('/*')
+      if (commentStartIndex !== -1) {
+        const commentEndIndex = cleanContent.indexOf('*/', commentStartIndex + 2)
+        if (commentEndIndex !== -1) {
+          // Single-line block comment
+          cleanContent = cleanContent.substring(0, commentStartIndex) + cleanContent.substring(commentEndIndex + 2)
+        } else {
+          cleanContent = cleanContent.substring(0, commentStartIndex)
+          inMultiLineComment = true
+        }
+      }
+
+      // Single-line comment stripping (ensure we don't match '//' inside URL strings!)
+      const doubleSlashIndex = cleanContent.indexOf('//')
+      if (doubleSlashIndex !== -1 && !/https?:\/\//.test(cleanContent)) {
+        cleanContent = cleanContent.substring(0, doubleSlashIndex)
+      }
+
+      const isBlankOrOnlyWhitespaces = cleanContent.trim().length === 0
+
+      // If it is an import line, buffer it
+      if (isImportLine) {
+        if (prefix === '+') {
+          importLines.push(`+ ${newLine}: ${contentLine}`)
+        } else {
+          importLines.push(`  ${newLine}: ${contentLine}`)
+        }
+        newLine++
+        continue
+      } else {
+        flushImports()
+      }
+
+      if (isBlankOrOnlyWhitespaces && prefix === ' ') {
+        // Skip purely blank context lines to save tokens
+        newLine++
+        continue
+      }
+
+      if (prefix === '+') {
+        unifiedLines.push(`+ ${newLine}: ${cleanContent}`)
+      } else {
+        unifiedLines.push(`  ${newLine}: ${cleanContent}`)
+      }
+      newLine++
+    } else if (prefix === '-') {
+      // It's a removed line (no line number needed as it does not exist in new version)
+      flushImports()
+
+      let cleanContent = contentLine
+      if (inMultiLineComment) {
+        const commentEndIndex = cleanContent.indexOf('*/')
+        if (commentEndIndex !== -1) {
+          cleanContent = cleanContent.substring(commentEndIndex + 2)
+          inMultiLineComment = false
+        } else {
+          continue
+        }
+      }
+
+      const commentStartIndex = cleanContent.indexOf('/*')
+      if (commentStartIndex !== -1) {
+        const commentEndIndex = cleanContent.indexOf('*/', commentStartIndex + 2)
+        if (commentEndIndex !== -1) {
+          cleanContent = cleanContent.substring(0, commentStartIndex) + cleanContent.substring(commentEndIndex + 2)
+        } else {
+          cleanContent = cleanContent.substring(0, commentStartIndex)
+          inMultiLineComment = true
+        }
+      }
+
+      const doubleSlashIndex = cleanContent.indexOf('//')
+      if (doubleSlashIndex !== -1 && !/https?:\/\//.test(cleanContent)) {
+        cleanContent = cleanContent.substring(0, doubleSlashIndex)
+      }
+
+      if (cleanContent.trim().length > 0) {
+        unifiedLines.push(`- ${cleanContent}`)
+      }
+    } else {
+      // Line doesn't match standard prefixes, flush imports just in case
+      flushImports()
+      unifiedLines.push(line)
+    }
+  }
+
+  flushImports()
+
+  return unifiedLines.join('\n')
 }
 
 const patchStartEndLine = (
