@@ -152,6 +152,42 @@ const suppressionRules: SuppressionRule[] = [
     action: 'allow'
   },
   {
+    id: 'type-assertion-as',
+    fileMatch: ['**/*.ts', '**/*.tsx'],
+    issueMatch: {
+      titleMatch: /type assertion|as keyword/i
+    },
+    contentMatch: /\s+as\s+/,
+    action: 'suppress'
+  },
+  {
+    id: 'general-input-validation',
+    fileMatch: ['**/*.ts', '**/*.tsx'],
+    issueMatch: {
+      titleMatch: /missing input validation|validate.*input/i
+    },
+    contentMatch: /.*/,
+    action: 'collapse'
+  },
+  {
+    id: 'minor-inefficient-array-copy',
+    fileMatch: ['**/*.ts', '**/*.tsx'],
+    issueMatch: {
+      titleMatch: /inefficient array copy|array copy/i
+    },
+    contentMatch: /.*/,
+    action: 'collapse'
+  },
+  {
+    id: 'console-typo',
+    fileMatch: ['**/*.ts', '**/*.tsx'],
+    issueMatch: {
+      titleMatch: /typo|console warning/i
+    },
+    contentMatch: /console\.(log|warn|error)/,
+    action: 'suppress'
+  },
+  {
     id: 'autofix-category-limit',
     issueMatch: {
       types: ['performance', 'security', 'reliability', 'syntax']

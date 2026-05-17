@@ -300,18 +300,35 @@ ${tag}`
     const description = parsedIssue.description || ''
     let issueTitle = parsedIssue.title || ''
 
+    // Refined Severity Adjustment: Ensure only major security issues or definite syntax/runtime blockers are Critical.
+    const descLower = description.toLowerCase()
+    const titleLower = issueTitle.toLowerCase()
+
+    // Downgrade minor/info level issues that are overglorified
+    if (level === 'critical' || level === 'major') {
+      const isLoggingOrStyle = /log|logging|console|style|formatting|naming|comment|assertion|as keyword/i.test(descLower) ||
+                               /log|logging|console|style|formatting|naming|comment|assertion|as keyword/i.test(titleLower)
+      const isMinorBestPractice = /best practice|should be|consider|good practice|readability|redundant/i.test(descLower)
+      
+      if (isLoggingOrStyle || isMinorBestPractice) {
+        level = 'minor'
+      }
+    }
+
+    // Force critical ONLY for true production blockers: definite syntax errors, severe crashes, or major security flaws
+    const isMajorSecurity = /bypass|vulnerability|sql injection|xss|csrf|auth|unauthorized|logic inversion|privilege/i.test(descLower) ||
+                            /bypass|vulnerability|sql injection|xss|csrf|auth|unauthorized|logic inversion|privilege/i.test(titleLower)
+    const isRuntimeBlocker = /\b(?:syntax error|compilation error|import error|cannot find|nameerror|typeerror|referenceerror)\b/i.test(descLower) ||
+                             /\b(?:memory leak|unclosed websocket|process crash|out of memory)\b/i.test(descLower)
+
+    if (level === 'critical') {
+      if (!isMajorSecurity && !isRuntimeBlocker) {
+        level = 'major' // Downgrade to major if it doesn't meet critical criteria
+      }
+    }
+
     let severityEmoji = '⚠️'
     let severityLabel = 'Minor'
-
-    // FIX: Force critical level for runtime-blocking issues
-    const descLower = description.toLowerCase()
-    if (
-      /undefined|syntax error|runtime error|invalid token|import error|cannot find|nameerror|typeerror|referenceerror/i.test(
-        descLower
-      )
-    ) {
-      level = 'critical'
-    }
 
     if (level === 'critical') {
       severityEmoji = '🔴'
@@ -1548,8 +1565,6 @@ ${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
 
-    const MAX_INLINE_COMMENTS = 10
-
     const masterPrompt = this.generateMasterAIPrompt()
 
     if (this.reviewCommentsBuffer.length === 0) {
@@ -1607,13 +1622,24 @@ ${PRIX_FOOTER}`
 
     await this.deletePendingReview(pullNumber)
 
+    // Split into high confidence and low/medium confidence comments
+    const highConfidenceComments = this.reviewCommentsBuffer.filter(
+      c => c.confidence === 'High'
+    )
+    const lowMediumConfidenceComments = this.reviewCommentsBuffer.filter(
+      c => c.confidence !== 'High'
+    )
+
     // Sort comments by priority (Critical → Major → Minor → Info)
-    this.reviewCommentsBuffer.sort(
+    highConfidenceComments.sort(
+      (a, b) => (a.priority || 3) - (b.priority || 3)
+    )
+    lowMediumConfidenceComments.sort(
       (a, b) => (a.priority || 3) - (b.priority || 3)
     )
 
-    // Unified Review: All comments are standalone threads to support suggestions
-    const pushableComments = this.reviewCommentsBuffer.map(comment =>
+    // Unified Review: High confidence comments are standalone threads to support suggestions
+    const pushableComments = highConfidenceComments.map(comment =>
       this.generateCommentData(comment)
     )
 
@@ -1624,34 +1650,58 @@ ${PRIX_FOOTER}`
     const skippedCount = pushableComments.length - validComments.length
     if (skippedCount > 0) {
       warning(
-        `Filtered out ${skippedCount}/${pushableComments.length} comments with invalid line numbers before review creation`
+        `Filtered out ${skippedCount}/${pushableComments.length} high confidence comments with invalid line numbers before review creation`
       )
     }
 
-    // Cap inline comments at MAX_INLINE_COMMENTS, keep prioritized ones
-    const cappedComments = validComments.slice(0, MAX_INLINE_COMMENTS)
-    const overflowCount = validComments.length - cappedComments.length
-
-    // Build summary with overflow info
+    // Build summary with low/medium confidence comments inside a premium collapsible dropdown
     let enrichedStatus = statusMsg
-    if (overflowCount > 0) {
-      const overflowItems = this.reviewCommentsBuffer
-        .slice(MAX_INLINE_COMMENTS)
-        .map(
-          c =>
-            `- [${c.severity}] **${c.cleanTitle}** — \`${c.path}:${c.startLine}\``
-        )
-        .join('\n')
+    if (lowMediumConfidenceComments.length > 0) {
+      const lowConfidenceItems = lowMediumConfidenceComments
+        .map(c => {
+          const severityEmoji =
+            {
+              critical: '🔴',
+              major: '🟠',
+              minor: '🟡',
+              info: '🔵'
+            }[c.severity] || '⚪'
+
+          const severityLabel =
+            {
+              critical: 'Critical',
+              major: 'Major',
+              minor: 'Minor',
+              info: 'Info'
+            }[c.severity] || c.severity.charAt(0).toUpperCase() + c.severity.slice(1)
+
+          // Strip greetings and footers to keep the dropdown content extremely clean
+          let cleanMessage = c.message
+            .replace(COMMENT_GREETING, '')
+            .replace(PRIX_FOOTER, '')
+            .replace(COMMENT_TAG, '')
+            .trim()
+
+          return `<details>
+<summary>${severityEmoji} [${severityLabel}] <b>${c.cleanTitle}</b> — <code>${c.path}:${c.startLine}</code></summary>
+
+${cleanMessage}
+
+</details>`
+        })
+        .join('\n\n')
+
       enrichedStatus += `
 
 <details>
-<summary>📋 Additional issues found (${overflowCount} more — capped at ${MAX_INLINE_COMMENTS} inline comments)</summary>
+<summary>📋 Additional Low/Medium Confidence Issues (${lowMediumConfidenceComments.length} detected)</summary>
 
-${overflowItems}
+${lowConfidenceItems}
 
 </details>`
+      
       info(
-        `Capped inline comments at ${MAX_INLINE_COMMENTS}, ${overflowCount} overflow moved to summary`
+        `Filtered ${lowMediumConfidenceComments.length} low/medium confidence issues into PR review summary dropdown`
       )
     }
 
@@ -1673,11 +1723,11 @@ ${PRIX_FOOTER}`
         pull_number: pullNumber,
 
         commit_id: commitId,
-        comments: cappedComments
+        comments: validComments
       })
 
       info(
-        `Submitting review for PR #${pullNumber}, inline comments: ${cappedComments.length}, review id: ${review.data.id}`
+        `Submitting review for PR #${pullNumber}, inline comments: ${validComments.length}, review id: ${review.data.id}`
       )
 
       await octokit.pulls.submitReview({
@@ -1696,7 +1746,7 @@ ${PRIX_FOOTER}`
       )
       await this.deletePendingReview(pullNumber)
       let commentCounter = 0
-      for (const comment of cappedComments) {
+      for (const comment of validComments) {
         info(
           `Creating new review comment for ${comment.path}:${comment.line ?? '?'} start_line=${comment.start_line ?? '?'}`
         )
@@ -1717,7 +1767,7 @@ ${PRIX_FOOTER}`
         }
 
         commentCounter++
-        info(`Comment ${commentCounter}/${cappedComments.length} posted`)
+        info(`Comment ${commentCounter}/${validComments.length} posted`)
       }
 
       // Post the summary message separately since the review-level body was lost

@@ -1400,14 +1400,35 @@ ${previewLines}${truncatedNote}
               `Token budget exceeded: ${promptTokens} tokens for ${filename}, truncating patches`
             )
             const excessRatio = MAX_TOTAL_PROMPT_TOKENS / promptTokens
-            const truncatedPatches = batchIns.patches
-              .split('\n---end_change_section---\n')
-              .slice(0, Math.max(1, Math.floor(batch.length * excessRatio)))
-              .join('\n---end_change_section---\n')
-            const newIns = ins.clone()
-            newIns.patches = truncatedPatches
-            newIns.staticAnalysis = ins.staticAnalysis
-            actualPrompt = prompts.renderReviewFileDiff(newIns)
+            
+            // First, try dropping extra patches if there are multiple patches in the batch
+            if (batch.length > 1) {
+              const keepCount = Math.max(1, Math.floor(batch.length * excessRatio))
+              const truncatedPatches = batchIns.patches
+                .split('\n---end_change_section---\n')
+                .slice(0, keepCount)
+                .join('\n---end_change_section---\n')
+              const newIns = ins.clone()
+              newIns.patches = truncatedPatches
+              newIns.staticAnalysis = ins.staticAnalysis
+              actualPrompt = prompts.renderReviewFileDiff(newIns)
+            }
+
+            // Re-evaluate tokens. If it still exceeds, perform a string-level truncation on patches
+            const finalTokens = getTokenCount(actualPrompt)
+            if (finalTokens > MAX_TOTAL_PROMPT_TOKENS) {
+              info(`Patch is still too large (${finalTokens} tokens) for ${filename}, performing string-level truncation`)
+              // Standard cl100k_base has ~3.5 characters per token. Let's calculate exact char budget
+              const estimatedCharBudget = Math.floor(MAX_TOTAL_PROMPT_TOKENS * 3.5)
+              if (batchIns.patches.length > estimatedCharBudget) {
+                batchIns.patches = batchIns.patches.substring(0, estimatedCharBudget) + '\n... [Patch truncated to fit token budget] ...\n'
+                const newIns = ins.clone()
+                newIns.patches = batchIns.patches
+                newIns.staticAnalysis = ins.staticAnalysis
+                actualPrompt = prompts.renderReviewFileDiff(newIns)
+              }
+            }
+
             actualPrompt += `\n\n[Prompt truncated from ${promptTokens} to ${MAX_TOTAL_PROMPT_TOKENS} token budget]`
           }
 
