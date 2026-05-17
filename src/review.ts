@@ -30,6 +30,7 @@ const debug: (...args: any[]) => void =
 
 import pLimit from 'p-limit'
 import {Bot, Ids} from './bot'
+import {TokenLimits} from './limits'
 import {getAiLimit} from './concurrency'
 import {Commenter, setCommenterContext, startReviewTimer} from './commenter'
 import {
@@ -1393,13 +1394,17 @@ ${previewLines}${truncatedNote}
         try {
           let actualPrompt = prompts.renderReviewFileDiff(batchIns)
 
-          // Token budget enforcement: truncate patches if prompt exceeds budget
+          // Token budget enforcement: truncate patches dynamically based on model limits
+          const modelLimits = new TokenLimits(selectedBot.getCurrentModel())
+          // Safely scale target budget to 90% of maximum model request tokens, capped at 60,000 tokens for safety
+          const dynamicLimit = Math.min(Math.floor(modelLimits.requestTokens * 0.9), 60000)
+
           const promptTokens = getTokenCount(actualPrompt)
-          if (promptTokens > MAX_TOTAL_PROMPT_TOKENS) {
+          if (promptTokens > dynamicLimit) {
             info(
               `Token budget exceeded: ${promptTokens} tokens for ${filename}, truncating patches`
             )
-            const excessRatio = MAX_TOTAL_PROMPT_TOKENS / promptTokens
+            const excessRatio = dynamicLimit / promptTokens
             
             // First, try dropping extra patches if there are multiple patches in the batch
             if (batch.length > 1) {
@@ -1416,10 +1421,10 @@ ${previewLines}${truncatedNote}
 
             // Re-evaluate tokens. If it still exceeds, perform a string-level truncation on patches
             const finalTokens = getTokenCount(actualPrompt)
-            if (finalTokens > MAX_TOTAL_PROMPT_TOKENS) {
+            if (finalTokens > dynamicLimit) {
               info(`Patch is still too large (${finalTokens} tokens) for ${filename}, performing string-level truncation`)
               // Standard cl100k_base has ~3.5 characters per token. Let's calculate exact char budget
-              const estimatedCharBudget = Math.floor(MAX_TOTAL_PROMPT_TOKENS * 3.5)
+              const estimatedCharBudget = Math.floor(dynamicLimit * 3.5)
               if (batchIns.patches.length > estimatedCharBudget) {
                 batchIns.patches = batchIns.patches.substring(0, estimatedCharBudget) + '\n... [Patch truncated to fit token budget] ...\n'
                 const newIns = ins.clone()
@@ -1429,7 +1434,7 @@ ${previewLines}${truncatedNote}
               }
             }
 
-            actualPrompt += `\n\n[Prompt truncated from ${promptTokens} to ${MAX_TOTAL_PROMPT_TOKENS} token budget]`
+            actualPrompt += `\n\n[Prompt truncated from ${promptTokens} to ${dynamicLimit} token budget]`
           }
 
           const [response, newIds] = await selectedBot.chat(
