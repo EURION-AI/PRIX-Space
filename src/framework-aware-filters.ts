@@ -158,7 +158,7 @@ const suppressionRules: SuppressionRule[] = [
       titleMatch: /type assertion|as keyword/i
     },
     contentMatch: /\s+as\s+/,
-    action: 'suppress'
+    action: 'collapse'
   },
   {
     id: 'general-input-validation',
@@ -185,7 +185,7 @@ const suppressionRules: SuppressionRule[] = [
       titleMatch: /typo|console warning/i
     },
     contentMatch: /console\.(log|warn|error)/,
-    action: 'suppress'
+    action: 'collapse'
   },
   {
     id: 'autofix-category-limit',
