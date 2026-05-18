@@ -29,7 +29,6 @@
     "p-retry": "^5.1.2",
     "pg": "^8.11.0",
     "probot": "^12.4.0",
-    "redis": "^4.6.0",
     "tree-sitter-javascript": "^0.20.0",
     "tree-sitter-typescript": "^0.20.0",
     "ts-morph": "^20.0.0",
@@ -37,6 +36,7 @@
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
+    "@types/jest": "^30.0.0",
     "@types/node": "^20.1.0",
     "@types/pg": "^8.11.0",
     "@typescript-eslint/eslint-plugin": "^8.59.2",

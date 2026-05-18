@@ -371,6 +371,9 @@ export const generateFileSummary = async (
           }
         })
       })
+
+      // Dispose ts-morph project to prevent memory leak
+      try { project.removeSourceFile(sourceFile) } catch {}
     }
   } catch (error) {
     // Fallback to regex-based extraction if ts-morph fails
@@ -1375,7 +1378,7 @@ export const expandContext = async (
   }
 
   // Try to resolve and retrieve imported files with safety limits
-  for (const importPath of Array.from(importedPaths).slice(0, 5)) {
+  for (const importPath of Array.from(importedPaths).slice(0, 2)) {
     if (expandedFiles.length >= limits.maxFiles) break
 
     // Check if adding more files would exceed expanded token budget

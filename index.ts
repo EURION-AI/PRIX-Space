@@ -7,11 +7,11 @@ import {Prompts} from './src/prompts'
 import {run as runAudit} from './src/review'
 import {run as runChat} from './src/review-comment'
 import {als, getCurrentContext} from './src/context'
-import {setOctokit} from './src/octokit'
+import {octokit, setOctokit} from './src/octokit'
 import {recordPROutcome, type VerifiedSuggestion} from './src/review'
 import {checkoutRepo} from './src/checkout'
 import {rmSync} from 'fs'
-import {join} from 'path'
+import {join, basename} from 'path'
 import {tmpdir} from 'os'
 import {initSentry, Sentry} from './src/monitoring/sentry'
 import {trackEvent, trackError} from './src/analytics/events'
@@ -45,7 +45,7 @@ import {
 } from './src/command-parser'
 
 import {enqueueTask, getQueueLength} from './src/queue'
-import {getRedisClient} from './src/redis-client'
+
 import {
   getAiLimit,
   getAiLimitHits,
@@ -372,7 +372,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       res.status(200).json({
         ready: true,
         checks: {
-          redis: getRedisClient().isConnected() ? 'ok' : 'unavailable',
           queueDepth: getQueueLength(),
           aiConcurrencyHits: getAiLimitHits()
         },
@@ -1084,7 +1083,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         body: `> [!WARNING]
 > Only the repository owner can generate implementation plans.
 >
-> [Get your own Prix AI →](https://prix.xyz)`
+> [Get your own Prix AI →](https://prixai.xyz)`
       })
       return
     }
@@ -1099,7 +1098,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         body: `> [!NOTE]
 > A plan has already been generated for this issue. Duplicate planning is not allowed.
 >
-> [Get Prix AI →](https://prix.xyz)`
+> [Get Prix AI →](https://prixai.xyz)`
       })
       return
     }
@@ -1688,14 +1687,25 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 token = tokenResp.data.token
 
                 // Create temp directory
-                const {mkdirSync, existsSync} = await import('fs')
+                const {mkdirSync, existsSync, writeFileSync} = await import('fs')
                 if (existsSync(tempDir)) {
                   rmSync(tempDir, {recursive: true, force: true})
                 }
                 mkdirSync(tempDir, {recursive: true})
 
-                // Clone repo with token auth
-                const cloneUrl = `https://x-access-token:${token}@github.com/${repo.owner}/${repo.repo}.git`
+                // SECURITY: Use GIT_ASKPASS instead of embedding token in clone URL
+                const askpassPath = join(tempDir, '.git-askpass')
+                const isWin = process.platform === 'win32'
+                writeFileSync(
+                  askpassPath,
+                  isWin
+                    ? `@echo off\r\necho ${token}\r\n`
+                    : `#!/bin/sh\necho "${token}"\n`,
+                  isWin ? {} : {mode: 0o700}
+                )
+                const askpassEnv = {GIT_ASKPASS: askpassPath}
+
+                const cloneUrl = `https://github.com/${repo.owner}/${repo.repo}.git`
                 console.log(
                   `[ISSUE COMMAND] Cloning ${repo.owner}/${repo.repo}...`
                 )
@@ -1710,18 +1720,18 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     cloneUrl,
                     '.'
                   ],
-                  {cwd: tempDir}
+                  {cwd: tempDir, env: askpassEnv}
                 )
                 if (cloneResult.status !== 0) {
                   throw new Error(`Git clone failed: ${cloneResult.stderr}`)
                 }
 
                 // Fetch and checkout the specific commit from the HEAD repo (could be a fork)
-                const headCloneUrl = `https://x-access-token:${token}@github.com/${prData.head.repo.full_name}.git`
+                const headCloneUrl = `https://github.com/${prData.head.repo.full_name}.git`
                 const fetchResult = prixSpawn(
                   'git',
                   ['fetch', '--depth=1', headCloneUrl, prData.head.sha],
-                  {cwd: tempDir}
+                  {cwd: tempDir, env: askpassEnv}
                 )
                 if (fetchResult.status !== 0) {
                   throw new Error(`Git fetch failed: ${fetchResult.stderr}`)
@@ -1737,6 +1747,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     `Git checkout failed: ${checkoutResult.stderr}`
                   )
                 }
+
+                // Clean up askpass script
+                try { rmSync(askpassPath, {force: true}) } catch {}
 
                 // Configure git user for commits
                 prixSpawn(
@@ -1994,10 +2007,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   baseBranch: prData.base.ref,
                   headSHA: prData.head.sha,
                   owner: repo.owner,
-                  repo: repo.repo,
-                  headCloneUrl: token
-                    ? `https://x-access-token:${token}@github.com/${prData.head.repo.full_name}.git`
-                    : undefined
+                  repo: repo.repo
                 }
               })
               console.log(
@@ -2250,7 +2260,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
 ---
 
-> [Get Prix AI →](https://prix.xyz)
+> [Get Prix AI →](https://prixai.xyz)
 `
 
     await context.octokit.issues.createComment({

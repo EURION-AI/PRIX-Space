@@ -1,8 +1,4 @@
-/**
- * Auto-Fix Quota Management System
- *
- * Tracks auto-fix usage per repository and enforces plan-based limits.
- */
+import {db} from './supabase'
 
 export type PlanTier = 'free' | 'base' | 'pro'
 
@@ -15,116 +11,102 @@ export interface AutoFixQuota {
 
 export interface AutoFixUsageRecord {
   repoFullName: string
-  month: string // YYYY-MM format
+  month: string
   used: number
 }
 
-// Plan limits
 export const AUTO_FIX_LIMITS: Record<PlanTier, number> = {
   free: 5,
   base: 75,
   pro: 200
 }
 
-// In-memory storage for quota tracking (in production, this would be a database)
-const quotaCache = new Map<string, AutoFixUsageRecord>()
-
-/**
- * Get the current month in YYYY-MM format
- */
 function getCurrentMonth(): string {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 }
 
-/**
- * Get or create usage record for a repository
- */
-function getUsageRecord(repoFullName: string): AutoFixUsageRecord {
-  const month = getCurrentMonth()
-  const key = `${repoFullName}:${month}`
-
-  if (!quotaCache.has(key)) {
-    quotaCache.set(key, {
-      repoFullName,
-      month,
-      used: 0
-    })
-  }
-
-  return quotaCache.get(key)!
+function nextMonthResetDate(): string {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString()
 }
 
-/**
- * Get quota information for a repository
- */
-export const getAutoFixQuota = (
+export const getAutoFixQuota = async (
   repoFullName: string,
   tier: PlanTier = 'base'
-): AutoFixQuota => {
-  const record = getUsageRecord(repoFullName)
+): Promise<AutoFixQuota> => {
+  const month = getCurrentMonth()
   const limit = AUTO_FIX_LIMITS[tier]
-  const remaining = Math.max(0, limit - record.used)
 
-  // Calculate reset date (first day of next month)
-  const now = new Date()
-  const resetDate = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+  const result = await db.query(
+    `SELECT used FROM quota_usage
+     WHERE repo_full_name = $1 AND month = $2`,
+    [repoFullName, month]
+  )
+
+  const used = result.rows[0]?.used ?? 0
+  const remaining = Math.max(0, limit - used)
 
   return {
-    used: record.used,
+    used,
     limit,
     remaining,
-    resetDate: resetDate.toISOString()
+    resetDate: nextMonthResetDate()
   }
 }
 
-/**
- * Check if a repository has remaining auto-fix quota
- */
-export const hasAutoFixQuota = (
+export const hasAutoFixQuota = async (
   repoFullName: string,
   tier: PlanTier = 'base'
-): boolean => {
-  const quota = getAutoFixQuota(repoFullName, tier)
+): Promise<boolean> => {
+  const quota = await getAutoFixQuota(repoFullName, tier)
   return quota.remaining > 0
 }
 
-/**
- * Increment auto-fix usage for a repository
- */
-export const incrementAutoFixUsage = (
+export const incrementAutoFixUsage = async (
   repoFullName: string,
   tier: PlanTier = 'base'
-): {success: boolean; quota: AutoFixQuota} => {
-  const record = getUsageRecord(repoFullName)
+): Promise<{success: boolean; quota: AutoFixQuota}> => {
+  const month = getCurrentMonth()
   const limit = AUTO_FIX_LIMITS[tier]
 
-  if (record.used >= limit) {
+  const current = await db.query(
+    `SELECT used FROM quota_usage
+     WHERE repo_full_name = $1 AND month = $2`,
+    [repoFullName, month]
+  )
+
+  const used = current.rows[0]?.used ?? 0
+
+  if (used >= limit) {
     return {
       success: false,
-      quota: getAutoFixQuota(repoFullName, tier)
+      quota: await getAutoFixQuota(repoFullName, tier)
     }
   }
 
-  record.used++
+  await db.query(
+    `INSERT INTO quota_usage (repo_full_name, month, used)
+     VALUES ($1, $2, 1)
+     ON CONFLICT (repo_full_name, month)
+     DO UPDATE SET used = quota_usage.used + 1`,
+    [repoFullName, month]
+  )
+
   return {
     success: true,
-    quota: getAutoFixQuota(repoFullName, tier)
+    quota: await getAutoFixQuota(repoFullName, tier)
   }
 }
 
-/**
- * Reset quota (for testing or manual override)
- */
-export const resetAutoFixQuota = (repoFullName: string): void => {
+export const resetAutoFixQuota = async (repoFullName: string): Promise<void> => {
   const month = getCurrentMonth()
-  const key = `${repoFullName}:${month}`
-  quotaCache.delete(key)
+  await db.query(
+    `DELETE FROM quota_usage WHERE repo_full_name = $1 AND month = $2`,
+    [repoFullName, month]
+  )
 }
 
-/**
- * Get upgrade message when quota is exceeded
- */
 export const getUpgradeMessage = (tier: PlanTier): string => {
   const nextTier = tier === 'free' ? 'base' : tier === 'base' ? 'pro' : null
   const nextLimit = nextTier ? AUTO_FIX_LIMITS[nextTier as PlanTier] : null

@@ -12,9 +12,7 @@ import {extractIssueContextAPI, IssueLocation} from './api-context-extractor'
 import {ApiCheckout} from '../api-checkout'
 import {
   buildAutofixPrompt,
-  isAutofixable,
-  IssueDetails,
-  AUTOFIXABLE_CATEGORIES
+  IssueDetails
 } from './prompt-builder'
 import {applyPatchAPI, PatchResult, PatchRequest} from './api-patch-applicator'
 
@@ -23,7 +21,7 @@ import {getCurrentContext} from '../context'
 
 // Re-export types
 export {ExtractedContext} from './api-context-extractor'
-export {IssueDetails, AutofixPrompt, isAutofixable} from './prompt-builder'
+export {IssueDetails, AutofixPrompt} from './prompt-builder'
 export {PatchResult, PatchRequest} from './api-patch-applicator'
 
 export interface AutofixOptions {
@@ -67,18 +65,7 @@ export async function processIssueForAutofix(
     `[AUTOFIX] Processing ${issue.category}/${issue.severity} issue in ${location.filename}:${location.startLine}`
   )
 
-  // Step 1: Check if issue is autofixable (Filters REMOVED by user request)
-  // All issues are now forcefully applied
-  if (false) {
-    return {
-      success: false,
-      issue,
-      location,
-      fixable: false,
-      category: issue.category,
-      error: `Not autofixable: ${issue.category} category or ${issue.severity} severity`
-    }
-  }
+  // Step 1: Check if issue is autofixable (all issues accepted per user request)
 
   // Step 2: Extract localized context
   const context = await extractIssueContextAPI(options.apiCheckout, location)
@@ -175,33 +162,6 @@ export async function processIssueForAutofix(
     llmResponse: generatedCode,
     patchResult
   }
-}
-
-/**
- * Process multiple issues in batch
- * Returns results for all issues, including non-fixable ones
- */
-export async function batchProcessIssues(
-  issues: Array<{issue: IssueDetails; location: IssueLocation}>,
-  options: AutofixOptions,
-  llmClient: any
-): Promise<AutofixResult[]> {
-  const results: AutofixResult[] = []
-
-  for (const {issue, location} of issues) {
-    const result = await processIssueForAutofix(
-      issue,
-      location,
-      options,
-      llmClient
-    )
-    results.push(result)
-
-    // Small delay to avoid rate limits
-    await new Promise(r => setTimeout(r, 500))
-  }
-
-  return results
 }
 
 /**

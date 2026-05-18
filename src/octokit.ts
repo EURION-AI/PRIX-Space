@@ -15,7 +15,5 @@ export const octokit = new Proxy({} as Octokit, {
   }
 })
 
-/**
- * Legacy shim for setting octokit. No-op since we use ALS now.
- */
-export function setOctokit(newOctokit: any) {}
+// No-op kept for backward compatibility - ALS proxy is the only pattern used
+export function setOctokit(_newOctokit: any) {}

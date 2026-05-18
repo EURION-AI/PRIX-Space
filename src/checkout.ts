@@ -1,6 +1,8 @@
 import {prixSpawn} from './utils'
-import {mkdirSync, existsSync, rmSync} from 'fs'
+import {mkdirSync, existsSync, rmSync, writeFileSync} from 'fs'
 import {getCurrentContext} from './context'
+import * as path from 'path'
+import {BRANDING} from './url-config'
 
 /**
  * Retry a function with exponential backoff
@@ -55,7 +57,6 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
     })
   const token = tokenResp.data.token
 
-  const cloneUrl = `https://x-access-token:${token}@github.com/${owner}/${repo}.git`
   const headBranch = ctx.probotContext.payload.pull_request.head.ref
   const headSha = ctx.probotContext.payload.pull_request.head.sha
 
@@ -64,18 +65,30 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   }
   mkdirSync(tempDir, {recursive: true})
 
-  // SECURITY: Never log cloneUrl as it contains the installation token
+  // SECURITY: Use GIT_ASKPASS instead of embedding token in clone URL
+  const askpassPath = path.join(tempDir, '.git-askpass')
+  const isWin = process.platform === 'win32'
+  writeFileSync(
+    askpassPath,
+    isWin
+      ? `@echo off\r\necho ${token}\r\n`
+      : `#!/bin/sh\necho "${token}"\n`,
+    isWin ? {} : {mode: 0o700}
+  )
+
+  const cloneUrl = `https://github.com/${owner}/${repo}.git`
+  const askpassEnv = {GIT_ASKPASS: askpassPath}
+
   console.log(`Cloning ${owner}/${repo} (shallow)...`)
 
   // SAFETY: Use prixSpawn with argument array to prevent shell injection
-  // SECURITY: use --quiet to prevent token leakage in output
   // PERFORMANCE: --depth=1 for shallow clone (much faster)
   const cloneResult = await retryWithBackoff(
     async () => {
       const result = prixSpawn(
         'git',
         ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'],
-        {cwd: tempDir}
+        {cwd: tempDir, env: askpassEnv}
       )
       if (result.status !== 0) {
         throw new Error(`Git clone failed: ${result.stderr}`)
@@ -92,7 +105,7 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
       const result = prixSpawn(
         'git',
         ['fetch', '--depth=1', 'origin', headSha],
-        {cwd: tempDir}
+        {cwd: tempDir, env: askpassEnv}
       )
       if (result.status !== 0) {
         throw new Error(`Git fetch failed: ${result.stderr}`)
@@ -108,9 +121,12 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
     throw new Error(`Git checkout failed: ${checkoutResult.stderr}`)
   }
 
+  // Clean up askpass script
+  try { rmSync(askpassPath, {force: true}) } catch {}
+
   // Configure git user for Remedy PRs
-  prixSpawn('git', ['config', 'user.name', 'PRIX AI Auditor'], {cwd: tempDir})
-  prixSpawn('git', ['config', 'user.email', 'bot@prix.ai'], {cwd: tempDir})
+  prixSpawn('git', ['config', 'user.name', BRANDING.BOT_NAME], {cwd: tempDir})
+  prixSpawn('git', ['config', 'user.email', BRANDING.BOT_EMAIL], {cwd: tempDir})
 
   return tempDir
 }

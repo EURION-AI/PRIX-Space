@@ -1,5 +1,5 @@
-import {prixExec, quote} from './utils'
-import {Project, SyntaxKind} from 'ts-morph'
+import { prixExec, quote } from './utils'
+import { Project, SyntaxKind } from 'ts-morph'
 import * as fs from 'fs'
 import * as path from 'path'
 import {
@@ -15,8 +15,8 @@ import {
   isDiffTooLarge,
   DIFF_LIMITS
 } from './generated-filter'
-import {cleanupRateLimits} from './rate-limiter'
-import {ApiCheckout} from './api-checkout'
+import { cleanupRateLimits } from './rate-limiter'
+import { ApiCheckout } from './api-checkout'
 
 // Escape special regex characters in a string for safe interpolation into regex/shell
 const escapeRegex = (s: string): string =>
@@ -26,13 +26,13 @@ let error: (msg: string) => void = console.error
 let info: (msg: string) => void = console.log
 let warning: (msg: string) => void = console.warn
 const debug: (...args: any[]) => void =
-  process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => {}
+  process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => { }
 
 import pLimit from 'p-limit'
-import {Bot, Ids} from './bot'
-import {TokenLimits} from './limits'
-import {getAiLimit} from './concurrency'
-import {Commenter, setCommenterContext, startReviewTimer} from './commenter'
+import { Bot, Ids } from './bot'
+import { TokenLimits } from './limits'
+import { getAiLimit } from './concurrency'
+import { Commenter, setCommenterContext, startReviewTimer } from './commenter'
 import {
   COMMENT_REPLY_TAG,
   RAW_SUMMARY_END_TAG,
@@ -46,17 +46,17 @@ import {
   renderReviewComment,
   type ReviewIssue
 } from './schemas'
-import {isDuplicateIssue, registerIssue, clearDedupCache} from './dedup'
-import {Inputs} from './inputs'
-import {analyzeStatic, formatStaticAnalysisFindings} from './static-analyzer'
-import {Options, AIOptions} from './options'
-import {octokit, setOctokit} from './octokit'
-import {Prompts} from './prompts'
-import {getTokenCount} from './tokenizer'
-import {buildParserFailedMsg, buildNoIssuesMsg} from './templates'
+import { isDuplicateIssue, registerIssue, clearDedupCache } from './dedup'
+import { Inputs } from './inputs'
+import { analyzeStatic, formatStaticAnalysisFindings } from './static-analyzer'
+import { Options, AIOptions } from './options'
+import { octokit } from './octokit'
+import { Prompts } from './prompts'
+import { getTokenCount } from './tokenizer'
+import { buildParserFailedMsg, buildNoIssuesMsg } from './templates'
 import Parser from 'web-tree-sitter'
-import {als} from './context'
-import {trackEvent, trackError} from './analytics/events'
+import { als } from './context'
+import { trackEvent, trackError } from './analytics/events'
 import {
   hasAutoFixQuota,
   getAutoFixQuota,
@@ -241,7 +241,7 @@ const saveLearningStats = (stats: LearningStats): void => {
  * Adjust confidence weights based on historical success data
  */
 const adjustWeights = (metrics: LearningStats): void => {
-  const originalWeights = {...confidenceWeights}
+  const originalWeights = { ...confidenceWeights }
 
   // If auto-PR success rate is low, increase AST validation weight
   if (metrics.autoPRSuccessRate < 0.7 && metrics.acceptedPRs > 5) {
@@ -434,12 +434,12 @@ const learningStats = loadLearningStats()
 const failedFixCache = new Map<string, number>()
 
 // Response cache: hash(filename+diff) -> {response, timestamp}
-const responseCache = new Map<string, {response: string; timestamp: number}>()
+const responseCache = new Map<string, { response: string; timestamp: number }>()
 
 // Validation cache: hash(filename+remedy) -> {valid, error, timestamp}
 const validationCache = new Map<
   string,
-  {valid: boolean; error?: string; timestamp: number}
+  { valid: boolean; error?: string; timestamp: number }
 >()
 
 // Duplicate processing prevention: Set of processed diff hashes per PR
@@ -503,15 +503,23 @@ const shouldSkipDiff = (diff: string): boolean => {
 /**
  * Get cached review response if available and not expired
  */
-const getCachedResponse = (_cacheKey: string): string | null => {
-  return null
+const getCachedResponse = (cacheKey: string): string | null => {
+  const cached = responseCache.get(cacheKey)
+  if (!cached) return null
+
+  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
+    responseCache.delete(cacheKey)
+    return null
+  }
+
+  return cached.response
 }
 
 /**
  * Cache a review response
  */
 const setCachedResponse = (cacheKey: string, response: string): void => {
-  responseCache.set(cacheKey, {response, timestamp: Date.now()})
+  responseCache.set(cacheKey, { response, timestamp: Date.now() })
 
   // Evict old entries if cache grows too large (>1000 entries)
   if (responseCache.size > 1000) {
@@ -529,7 +537,7 @@ const setCachedResponse = (cacheKey: string, response: string): void => {
  */
 const getCachedValidation = (
   cacheKey: string
-): {valid: boolean; error?: string} | null => {
+): { valid: boolean; error?: string } | null => {
   const cached = validationCache.get(cacheKey)
   if (!cached) return null
 
@@ -538,7 +546,7 @@ const getCachedValidation = (
     return null
   }
 
-  return {valid: cached.valid, error: cached.error}
+  return { valid: cached.valid, error: cached.error }
 }
 
 /**
@@ -549,7 +557,7 @@ const setCachedValidation = (
   valid: boolean,
   error?: string
 ): void => {
-  validationCache.set(cacheKey, {valid, error, timestamp: Date.now()})
+  validationCache.set(cacheKey, { valid, error, timestamp: Date.now() })
 }
 
 /**
@@ -574,9 +582,14 @@ const selectBotForDiff = (
   lightBot: Bot,
   heavyBot: Bot,
   patches: Array<[number, number, string]>
-): {bot: Bot; reason: string} => {
-  // ALWAYS use heavy bot to ensure consistent model usage across session
-  return {bot: heavyBot, reason: 'consistent_model'}
+): { bot: Bot; reason: string } => {
+  const totalLines = patches.reduce((sum, [, , content]) => {
+    return sum + content.split('\n').length
+  }, 0)
+  if (totalLines <= SMALL_DIFF_THRESHOLD_LINES) {
+    return { bot: lightBot, reason: 'small_diff' }
+  }
+  return { bot: heavyBot, reason: 'normal_diff' }
 }
 
 // Helper to generate cache key for a fix attempt
@@ -619,7 +632,7 @@ export const codeReview = async (
   prompts: Prompts,
   plan?: string,
   forceOversizeReview?: boolean
-): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
+): Promise<{ verifiedSuggestions: VerifiedSuggestion[] }> => {
   const commenter: Commenter = new Commenter()
   commenter.strictMode = options.strictMode
   const project = new Project()
@@ -667,7 +680,7 @@ export const codeReview = async (
     warning(
       `Skipped: current event is ${context.name}, only support pull_request event`
     )
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // For issue_comment events with explicit review request, fetch PR data manually
@@ -679,12 +692,12 @@ export const codeReview = async (
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       warning('Cannot determine PR number from issue_comment context')
-      return {verifiedSuggestions: []}
+      return { verifiedSuggestions: [] }
     }
 
     // Fetch PR details manually since context.payload.pull_request is missing
     try {
-      const {data: prData} = await octokit!.rest.pulls.get({
+      const { data: prData } = await octokit!.rest.pulls.get({
         owner: context.payload.repository.owner.login,
         repo: context.payload.repository.name,
         pull_number: prNumber
@@ -697,12 +710,12 @@ export const codeReview = async (
       )
     } catch (fetchErr: any) {
       warning(`Failed to fetch PR data: ${fetchErr.message}`)
-      return {verifiedSuggestions: []}
+      return { verifiedSuggestions: [] }
     }
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // Prevent self-recursive audits: skip PRs created by the bot
@@ -719,7 +732,7 @@ export const codeReview = async (
     info(
       `Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`
     )
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   const inputs: Inputs = new Inputs()
@@ -733,7 +746,7 @@ export const codeReview = async (
   // if the description contains ignore_keyword, skip
   if (inputs.description && inputs.description.includes(ignoreKeyword)) {
     info('Skipped: description contains ignore_keyword')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // ensure system message is included in inputs
@@ -743,7 +756,7 @@ export const codeReview = async (
   const prNumber = getSafePRNumber(context)
   if (prNumber === null) {
     error('Cannot determine PR number from context')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   const existingSummarizeCmt = await commenter.findCommentWithTag(
@@ -776,8 +789,7 @@ export const codeReview = async (
     highestReviewedCommitId === context.payload.pull_request.head.sha
   ) {
     info(
-      `Will review from the base commit: ${
-        context.payload.pull_request.base.sha as string
+      `Will review from the base commit: ${context.payload.pull_request.base.sha as string
       }`
     )
     highestReviewedCommitId = context.payload.pull_request.base.sha
@@ -804,9 +816,9 @@ export const codeReview = async (
   // Calculate total lines changed
   const totalLinesChanged = targetBranchDiff.data.files
     ? targetBranchDiff.data.files.reduce(
-        (sum: number, f: any) => sum + (f.changes || 0),
-        0
-      )
+      (sum: number, f: any) => sum + (f.changes || 0),
+      0
+    )
     : 0
 
   // Plan-based line limit enforcement
@@ -817,12 +829,12 @@ export const codeReview = async (
       )
       await commenter.comment(
         '❌ **PR Too Large for Free Tier**\n\nThis PR has **' +
-          totalLinesChanged +
-          ' lines** changed, which exceeds the free tier limit of **1,000 lines**.\n\n🚀 **Upgrade to Starter or Pro** → https://www.prixai.xyz/dashboard/settings/billing\n🎁 **Get PRIX Free Forever** through our Affiliate Program → https://www.prixai.xyz/affiliate',
+        totalLinesChanged +
+        ' lines** changed, which exceeds the free tier limit of **1,000 lines**.\n\n🚀 **Upgrade to Starter or Pro** → https://www.prixai.xyz/dashboard/settings/billing\n🎁 **Get PRIX Free Forever** through our Affiliate Program → https://www.prixai.xyz/affiliate',
         'PR_TOO_LARGE',
         'create'
       )
-      return {verifiedSuggestions: []}
+      return { verifiedSuggestions: [] }
     }
 
     if (plan === 'starter' && totalLinesChanged > 30000) {
@@ -831,12 +843,12 @@ export const codeReview = async (
       )
       await commenter.comment(
         '❌ **PR Too Large for Starter Tier**\n\nThis PR has **' +
-          totalLinesChanged +
-          ' lines** changed, which exceeds the Starter tier limit of **30,000 lines**.\n\n🚀 **Upgrade to Pro** at just **$2.99/mo** → https://www.prixai.xyz/dashboard/settings/billing',
+        totalLinesChanged +
+        ' lines** changed, which exceeds the Starter tier limit of **30,000 lines**.\n\n🚀 **Upgrade to Pro** at just **$2.99/mo** → https://www.prixai.xyz/dashboard/settings/billing',
         'PR_TOO_LARGE',
         'create'
       )
-      return {verifiedSuggestions: []}
+      return { verifiedSuggestions: [] }
     }
 
     if (
@@ -849,12 +861,12 @@ export const codeReview = async (
       )
       await commenter.comment(
         '⚠️ **Large PR Detected**\n\nThis PR has **' +
-          totalLinesChanged +
-          ' lines** changed. Very large PRs are often vibe-coded and harder to review thoroughly. We recommend splitting into multiple smaller PRs.\n\nIf you still want to proceed, comment `!prix review` on this PR to force review.',
+        totalLinesChanged +
+        ' lines** changed. Very large PRs are often vibe-coded and harder to review thoroughly. We recommend splitting into multiple smaller PRs.\n\nIf you still want to proceed, comment `!prix review` on this PR to force review.',
         'PR_TOO_LARGE',
         'create'
       )
-      return {verifiedSuggestions: []}
+      return { verifiedSuggestions: [] }
     }
   }
 
@@ -865,12 +877,12 @@ export const codeReview = async (
     )
     await commenter.comment(
       '❌ **PR Exceeds Maximum Size**\n\nThis PR has **' +
-        totalLinesChanged +
-        ' lines** changed, which exceeds our maximum review capacity of **60,000 lines**. This PR was likely vibe-coded — please split it into multiple smaller PRs for better review quality.\n\nIf you believe this is a mistake, contact us at support@prixai.xyz or visit https://www.prixai.xyz/feedback',
+      totalLinesChanged +
+      ' lines** changed, which exceeds our maximum review capacity of **60,000 lines**. This PR was likely vibe-coded — please split it into multiple smaller PRs for better review quality.\n\nIf you believe this is a mistake, contact us at support@prixai.xyz or visit https://www.prixai.xyz/feedback',
       'PR_TOO_LARGE',
       'create'
     )
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // Paid tier: select review model based on total lines changed
@@ -889,7 +901,7 @@ export const codeReview = async (
 
   if (incrementalFiles == null || targetBranchFiles == null) {
     warning('Skipped: files data is missing')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // Filter out any file that is changed compared to the incremental changes
@@ -924,7 +936,7 @@ export const codeReview = async (
 
   if (filteredFilesForProcessing.length === 0) {
     warning('Skipped: all files are generated or filtered out')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // =============================================================================
@@ -936,7 +948,7 @@ export const codeReview = async (
   try {
     // Apply intelligent file classification BEFORE any LLM processing to save tokens
     const filenames = filteredFilesForProcessing.map((f: any) => f.filename)
-    const {classifications: cls, metrics} = classifyFiles(filenames)
+    const { classifications: cls, metrics } = classifyFiles(filenames)
 
     classifications = cls
 
@@ -995,14 +1007,14 @@ export const codeReview = async (
 
   if (filterSelectedFiles.length === 0) {
     warning('Skipped: filterSelectedFiles is null')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   const commits = incrementalDiff.data.commits
 
   if (commits.length === 0) {
     warning('Skipped: commits is null')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // find hunks to review
@@ -1179,7 +1191,7 @@ ${previewLines}${truncatedNote}
 
   if (filesAndChanges.length === 0) {
     error('Skipped: no files to review')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   // OPTIMIZATION: Simple status message - no summarization overhead
@@ -1259,7 +1271,7 @@ ${previewLines}${truncatedNote}
       if (cachedResponse) {
         info(`Cache hit for ${filename}: using cached review`)
         // Parse and apply cached response
-        const {reviews: cachedReviews} = parseReview(
+        const { reviews: cachedReviews } = parseReview(
           cachedResponse,
           patches,
           options.debug,
@@ -1307,7 +1319,7 @@ ${previewLines}${truncatedNote}
       // =============================================================================
       // OPTIMIZATION 4: MODEL ROUTING
       // =============================================================================
-      const {bot: selectedBot, reason: routingReason} = selectBotForDiff(
+      const { bot: selectedBot, reason: routingReason } = selectBotForDiff(
         lightBot,
         heavyBot,
         patches
@@ -1325,10 +1337,9 @@ ${previewLines}${truncatedNote}
 
       for (const patch of patches) {
         const patchTokens = getTokenCount(patch[2])
-        // If a single patch is too big, we still try to review it (it will be truncated by Bot)
+        const maxBatchTokens = Math.min(40000, options.heavyTokenLimits.requestTokens - baseTokens)
         if (
-          currentBatchTokens + patchTokens >
-            options.heavyTokenLimits.requestTokens - baseTokens &&
+          currentBatchTokens + patchTokens > maxBatchTokens &&
           currentBatch.length > 0
         ) {
           batches.push(currentBatch)
@@ -1343,17 +1354,18 @@ ${previewLines}${truncatedNote}
       }
 
       let lastIds: Ids = {}
+      let previousFindings = ''
       for (const [batchIndex, batch] of batches.entries()) {
         if (batches.length > 1) {
           info(
-            `Reviewing batch ${batchIndex + 1} / ${
-              batches.length
+            `Reviewing batch ${batchIndex + 1} / ${batches.length
             } for ${filename}`
           )
         }
 
         const batchIns = ins.clone()
         batchIns.patches = ''
+        batchIns.previousFindings = previousFindings
         if (!batchIns.staticAnalysis && ins.staticAnalysis) {
           batchIns.staticAnalysis = ins.staticAnalysis
         }
@@ -1376,7 +1388,7 @@ ${previewLines}${truncatedNote}
               endLine,
               COMMENT_REPLY_TAG
             )
-          } catch (e) {}
+          } catch (e) { }
 
           batchIns.patches += `\n${patch}\n`
           if (commentChain !== '') {
@@ -1400,7 +1412,7 @@ ${previewLines}${truncatedNote}
               `Token budget exceeded: ${promptTokens} tokens for ${filename}, truncating patches`
             )
             const excessRatio = dynamicLimit / promptTokens
-            
+
             // First, try dropping extra patches if there are multiple patches in the batch
             if (batch.length > 1) {
               const keepCount = Math.max(1, Math.floor(batch.length * excessRatio))
@@ -1434,14 +1446,14 @@ ${previewLines}${truncatedNote}
 
           const [response, newIds] = await selectedBot.chat(
             actualPrompt,
-            lastIds
+            {} // Stateless review - no conversation history to save tokens
           )
 
           // Log review-specific token usage
           debug(
             `Token usage: ${getTokenCount(actualPrompt)} prompt tokens for ${filename}`
           )
-          lastIds = newIds // Maintain conversation context between batches
+          // lastIds = newIds // Maintain conversation context between batches
 
           if (response === '') {
             info(`review: nothing obtained from AI for batch ${batchIndex + 1}`)
@@ -1453,7 +1465,7 @@ ${previewLines}${truncatedNote}
             setCachedResponse(cacheKey, response)
           }
 
-          const {reviews, parserFailed} = parseReview(
+          const { reviews, parserFailed } = parseReview(
             response,
             batch,
             options.debug,
@@ -1471,17 +1483,17 @@ ${previewLines}${truncatedNote}
           const filteredReviews =
             staticTsSyntaxLines.size > 0
               ? reviews.filter(r => {
-                  if (!r.type || r.type !== 'syntax') return true
-                  if (!r.startLine) return true
-                  for (
-                    let line = r.startLine;
-                    line <= (r.endLine || r.startLine);
-                    line++
-                  ) {
-                    if (staticTsSyntaxLines.has(line)) return false
-                  }
-                  return true
-                })
+                if (!r.type || r.type !== 'syntax') return true
+                if (!r.startLine) return true
+                for (
+                  let line = r.startLine;
+                  line <= (r.endLine || r.startLine);
+                  line++
+                ) {
+                  if (staticTsSyntaxLines.has(line)) return false
+                }
+                return true
+              })
               : reviews
           if (filteredReviews.length < reviews.length) {
             info(
@@ -1592,10 +1604,10 @@ ${previewLines}${truncatedNote}
                   info(
                     `[AUTOFIX] Successfully generated patch for ${filename}:${review.startLine}`
                   )
-                  ;(review as any).remedy =
-                    changedContent || 'Full function replacement'
-                  ;(review as any).validationConfidence = 'partial'
-                  ;(review as any).autoPREligible = true
+                    ; (review as any).remedy =
+                      changedContent || 'Full function replacement'
+                    ; (review as any).validationConfidence = 'partial'
+                    ; (review as any).autoPREligible = true
 
                   // Collect for verified suggestions
                   const hasCollision = verifiedSuggestions.some(
@@ -1621,7 +1633,7 @@ ${previewLines}${truncatedNote}
                   warning(
                     `[AUTOFIX] Could not extract changed content or new code from patch for ${filename}`
                   )
-                  ;(review as any).remedyUnverified = true
+                    ; (review as any).remedyUnverified = true
                 }
               } else {
                 info(
@@ -1629,13 +1641,13 @@ ${previewLines}${truncatedNote}
                 )
                 // Keep the original remedy if it exists, but mark as unverified
                 if ((review as any).remedy) {
-                  ;(review as any).remedyUnverified = true
+                  ; (review as any).remedyUnverified = true
                 }
               }
             } else if ((review as any).remedy) {
               // Existing remedy path for non-autofixable issues - keep original behavior
               // Mark as unverified since we're not validating it now
-              ;(review as any).remedyUnverified = true
+              ; (review as any).remedyUnverified = true
             }
 
             // =============================================================================
@@ -1674,8 +1686,8 @@ ${previewLines}${truncatedNote}
               review.label = '⚪ Low Confidence Suggestion'
               review.confidence = 'low'
 
-              // Do NOT mark as auto-PR eligible
-              ;(review as any).autoPREligible = false
+                // Do NOT mark as auto-PR eligible
+                ; (review as any).autoPREligible = false
             } else {
               // CONFIDENCE-BASED ACTION: Check auto-PR eligibility with size guard
               let eligibleForAutoPR = isAutoPREligible(
@@ -1732,15 +1744,13 @@ ${previewLines}${truncatedNote}
             // Add remedy status
             if (hasRemedy) {
               if ((review as any).remedyUnverified) {
-                enhancedComment += `\n\n> ⚠️ **Suggested fix requires manual review** (AST validation failed: ${
-                  (review as any).remedyError || 'Unknown error'
-                })`
+                enhancedComment += `\n\n> ⚠️ **Suggested fix requires manual review** (AST validation failed: ${(review as any).remedyError || 'Unknown error'
+                  })`
               } else if (astValid) {
-                enhancedComment += `\n\n> ✅ **Verified fix available** (${
-                  review.autoPREligible
+                enhancedComment += `\n\n> ✅ **Verified fix available** (${review.autoPREligible
                     ? 'Eligible for auto-PR'
                     : 'Apply manually'
-                })`
+                  })`
               }
             }
 
@@ -1850,11 +1860,11 @@ ${previewLines}${truncatedNote}
                     review.title &&
                     review.description
                     ? {
-                        severity: review.severity,
-                        type: review.type,
-                        title: review.title,
-                        description: review.description
-                      }
+                      severity: review.severity,
+                      type: review.type,
+                      title: review.title,
+                      description: review.description
+                    }
                     : undefined
                 )
               } else {
@@ -1873,11 +1883,11 @@ ${previewLines}${truncatedNote}
                     review.title &&
                     review.description
                     ? {
-                        severity: review.severity,
-                        type: review.type,
-                        title: review.title,
-                        description: review.description
-                      }
+                      severity: review.severity,
+                      type: review.type,
+                      title: review.title,
+                      description: review.description
+                    }
                     : undefined
                 )
               }
@@ -1885,10 +1895,19 @@ ${previewLines}${truncatedNote}
               reviewsFailed.push(`${filename} comment failed (${e as string})`)
             }
           }
+
+          const newFindings = filteredReviews
+            .filter(r => r.severity && r.title)
+            .map(r => `- [${r.severity}] ${r.title}${r.type ? ` (${r.type})` : ''}`)
+            .join('\n')
+          if (newFindings) {
+            previousFindings = previousFindings
+              ? previousFindings + '\n' + newFindings
+              : newFindings
+          }
         } catch (e: any) {
           warning(
-            `Failed to review: ${e as string}, skipping. backtrace: ${
-              e.stack as string
+            `Failed to review: ${e as string}, skipping. backtrace: ${e.stack as string
             }`
           )
           reviewsFailed.push(`${filename} (${e as string})`)
@@ -1922,60 +1941,54 @@ ${previewLines}${truncatedNote}
     // See: https://github.com/.../prix-ai/issues/XXX
 
     statusMsg += `
-${
-  reviewsFailed.length > 0
-    ? `<details>
+${reviewsFailed.length > 0
+        ? `<details>
 <summary>Files not reviewed due to errors (${reviewsFailed.length})</summary>
 
 * ${reviewsFailed.join('\n* ')}
 
 </details>
 `
-    : ''
-}
-${
-  reviewsSkipped.length > 0
-    ? `<details>
-<summary>Files skipped from review due to trivial changes (${
-        reviewsSkipped.length
-      })</summary>
+        : ''
+      }
+${reviewsSkipped.length > 0
+        ? `<details>
+<summary>Files skipped from review due to trivial changes (${reviewsSkipped.length
+        })</summary>
 
 * ${reviewsSkipped.join('\n* ')}
 
 </details>
 `
-    : ''
-}
+        : ''
+      }
 ### ⚠️ Issues detected: ${issueCount > 0 ? issueCount : 'None'}
 
-${
-  issueCount > 0
-    ? `- ${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} need attention`
-    : '- No issues found'
-}
-${
-  lgtmCount > 0
-    ? `- ${lgtmCount} file${lgtmCount === 1 ? '' : 's'} look good`
-    : ''
-}
+${issueCount > 0
+        ? `- ${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} need attention`
+        : '- No issues found'
+      }
+${lgtmCount > 0
+        ? `- ${lgtmCount} file${lgtmCount === 1 ? '' : 's'} look good`
+        : ''
+      }
 
 ---
 
-${
-  reviewCount > 0
-    ? `### 🛠 Fix all issues instantly
+${reviewCount > 0
+        ? `### 🛠 Fix all issues instantly
 
 ${filesAndChanges
-  .slice(0, 5)
-  .map(([filename]) => `- \`${filename}\``)
-  .join('\n')}
+          .slice(0, 5)
+          .map(([filename]) => `- \`${filename}\``)
+          .join('\n')}
 
 
 ---
 
 `
-    : ''
-}### 📂 Files affected
+        : ''
+      }### 📂 Files affected
 ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
 
 ---
@@ -1991,7 +2004,7 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     const repoFullName = `${context.payload.repository.owner.login}/${context.payload.repository.name}`
     const tier: AutoFixTier = 'base' // Default tier, will be fetched from DB in production
 
-    if (hasAutoFixQuota(repoFullName, tier)) {
+    if (await hasAutoFixQuota(repoFullName, tier)) {
       statusMsg += `\n\n---\n\n💡 Use \`!prix fix\` to automatically generate fixes for the issues above.`
     } else {
       statusMsg += `\n\n---\n\n⚡ Auto fix limit reached. Upgrade your plan to continue using automated PR fixes.`
@@ -2000,7 +2013,7 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       error('Cannot determine PR number for review submission')
-      return {verifiedSuggestions}
+      return { verifiedSuggestions }
     }
 
     if (issueCount === 0) {
@@ -2036,7 +2049,7 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
         )
       }
 
-      return {verifiedSuggestions}
+      return { verifiedSuggestions }
     }
 
     await commenter.submitReview(
@@ -2059,11 +2072,11 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
       )
     }
 
-    return {verifiedSuggestions}
+    return { verifiedSuggestions }
   }
 
   // Safety return for any code paths that don't reach the above returns
-  return {verifiedSuggestions}
+  return { verifiedSuggestions }
 }
 
 const splitPatch = (patch: string | null | undefined): string[] => {
@@ -2132,7 +2145,7 @@ const cleanAndCondenseHunk = (patch: string): string | null => {
 
     if (prefix === '+' || prefix === ' ') {
       // It's a line that will exist in the new hunk (with line number)
-      
+
       // Multi-line comment state tracking
       let cleanContent = contentLine
       if (inMultiLineComment) {
@@ -2241,8 +2254,8 @@ const cleanAndCondenseHunk = (patch: string): string | null => {
 const patchStartEndLine = (
   patch: string
 ): {
-  oldHunk: {startLine: number; endLine: number}
-  newHunk: {startLine: number; endLine: number}
+  oldHunk: { startLine: number; endLine: number }
+  newHunk: { startLine: number; endLine: number }
 } | null => {
   const pattern = /(^@@ -(\d+),(\d+) \+(\d+),(\d+) @@)/gm
   const match = pattern.exec(patch)
@@ -2268,7 +2281,7 @@ const patchStartEndLine = (
 
 const parsePatch = (
   patch: string
-): {oldHunk: string; newHunk: string} | null => {
+): { oldHunk: string; newHunk: string } | null => {
   const hunkInfo = patchStartEndLine(patch)
   if (hunkInfo == null) {
     return null
@@ -2359,7 +2372,7 @@ interface Review {
   label?: string
   autoPREligible?: boolean
   reason?: string
-  relatedToOriginalLines?: {start: number; end: number}
+  relatedToOriginalLines?: { start: number; end: number }
   delivery?: DeliveryAction
   suppressionRuleId?: string
   framework?: string
@@ -2398,17 +2411,16 @@ function parseReview(
   patches: Array<[number, number, string]>,
   _debug = false,
   filename = ''
-): {reviews: Review[]; parserFailed: boolean} {
+): { reviews: Review[]; parserFailed: boolean } {
   // CRITICAL: Add null check to prevent substring error
   if (!response) {
     warning('Parser: Null response received')
-    return {reviews: [], parserFailed: false}
+    return { reviews: [], parserFailed: false }
   }
 
   // DEBUG: Log raw response at debug level (enable with LOG_LEVEL=debug)
   debug(
-    `RAW AI RESPONSE:\n${response.substring(0, 2000)}${
-      response.length > 2000 ? '...' : ''
+    `RAW AI RESPONSE:\n${response.substring(0, 2000)}${response.length > 2000 ? '...' : ''
     }`
   )
 
@@ -2423,7 +2435,7 @@ function parseReview(
   ) {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')
-    return {reviews: [], parserFailed: false}
+    return { reviews: [], parserFailed: false }
   }
 
   // Try structured JSON parsing first
@@ -2526,7 +2538,7 @@ function parseReview(
       }
 
       if (issue.fix) {
-        ;(review as Review & {remedy?: string}).remedy = issue.fix
+        ; (review as Review & { remedy?: string }).remedy = issue.fix
       }
 
       reviews.push(review)
@@ -2535,12 +2547,12 @@ function parseReview(
 
     const summary = `Parser: Extracted ${reviews.length} structured review(s)`
     info(summary)
-    return {reviews, parserFailed: false}
+    return { reviews, parserFailed: false }
   }
 
   // FAIL FAST: No more legacy regex fallback for review diffs
   info('Parser: Structured parsing failed or returned no data')
-  return {reviews: [], parserFailed: structuredResult.parserFailed ?? true}
+  return { reviews: [], parserFailed: structuredResult.parserFailed ?? true }
 }
 
 /**
@@ -2660,14 +2672,6 @@ const validateRemedyAST = (
   return validateSnippetAST(filename, remedyCode, project)
 }
 
-/**
- * Full-file validation with ts-morph - HIGHEST CONFIDENCE
- *
- * QUICK WORKAROUND: Skip validation entirely for the autofix pipeline
- * since the git commit + PR review process will catch real issues anyway.
- * This addresses the issue where getPreEmitDiagnostics() returns BOTH
- * syntax errors AND type errors, causing valid patches to be rejected.
- */
 const validateFullFileAST = (
   filename: string,
   remedyCode: string,
@@ -2681,8 +2685,6 @@ const validateFullFileAST = (
   mergedContent?: string
   confidence: 'strong' | 'partial' | 'failed'
 } => {
-  // QUICK WORKAROUND: Skip validation entirely for autofix pipeline
-  // The git commit + PR review process will catch real issues anyway
   const mergedContent = applyFixToFile(
     originalContent,
     remedyCode,
@@ -2690,7 +2692,35 @@ const validateFullFileAST = (
     endLine
   )
 
-  return {valid: true, mergedContent, confidence: 'strong'}
+  try {
+    const tempFile = `__val_ast_${Date.now()}_${path.basename(filename)}`
+    const sourceFile = project.createSourceFile(tempFile, mergedContent, {
+      overwrite: true
+    })
+    const diagnostics = sourceFile.getPreEmitDiagnostics()
+    project.removeSourceFile(sourceFile)
+
+    if (Array.isArray(diagnostics)) {
+      const syntaxErrors: string[] = []
+      const syntaxCodes = [
+        1002, 1005, 1009, 1014, 1110, 1126, 1160, 1161, 1185, 1434, 1704, 1803
+      ]
+      for (const d of diagnostics) {
+        const code = typeof d.getCode === 'function' ? d.getCode() : null
+        if (code !== null && syntaxCodes.includes(code)) {
+          const msg = typeof d.getMessageText === 'function' ? d.getMessageText().toString() : ''
+          if (msg) syntaxErrors.push(msg)
+        }
+      }
+      if (syntaxErrors.length > 0) {
+        return { valid: false, mergedContent, error: `Syntax errors: ${syntaxErrors.join('; ')}`, confidence: 'failed' }
+      }
+    }
+    return { valid: true, mergedContent, confidence: 'strong' }
+  } catch (e: any) {
+    info(`AST validation fell back to basic: ${e.message}`)
+    return { valid: true, mergedContent, confidence: 'partial' }
+  }
 }
 
 /**
@@ -2724,7 +2754,7 @@ const validateSnippetAST = (
     const diagnostics = sourceFile.getPreEmitDiagnostics()
 
     if (!Array.isArray(diagnostics)) {
-      return {valid: true, confidence: 'partial'} // Lower confidence without full context
+      return { valid: true, confidence: 'partial' } // Lower confidence without full context
     }
 
     // Only fail on syntax errors
@@ -2751,7 +2781,7 @@ const validateSnippetAST = (
       }
     }
 
-    return {valid: true, confidence: 'partial'} // Partial confidence without full context
+    return { valid: true, confidence: 'partial' } // Partial confidence without full context
   } catch (e: any) {
     warning(`Snippet validation exception (guarded): ${e.message}`)
     return {
@@ -2763,7 +2793,7 @@ const validateSnippetAST = (
     if (sourceFile) {
       try {
         project.removeSourceFile(sourceFile)
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 }
@@ -2821,9 +2851,8 @@ const validatePythonRemedy = (
         if (!startsBlock) {
           return {
             valid: false,
-            error: `Line ${
-              i + 1
-            }: Invalid indentation increase without block starter`,
+            error: `Line ${i + 1
+              }: Invalid indentation increase without block starter`,
             confidence: 'failed'
           }
         }
@@ -2839,9 +2868,8 @@ const validatePythonRemedy = (
         if (indentStack[indentStack.length - 1] !== currentIndent) {
           return {
             valid: false,
-            error: `Line ${
-              i + 1
-            }: Inconsistent indentation (dedent doesn't match any outer level)`,
+            error: `Line ${i + 1
+              }: Inconsistent indentation (dedent doesn't match any outer level)`,
             confidence: 'failed'
           }
         }
@@ -2851,9 +2879,8 @@ const validatePythonRemedy = (
       if (/\bdef\s+\d/.test(stripped)) {
         return {
           valid: false,
-          error: `Line ${
-            i + 1
-          }: Invalid function name (cannot start with number)`,
+          error: `Line ${i + 1
+            }: Invalid function name (cannot start with number)`,
           confidence: 'failed'
         }
       }
@@ -2867,7 +2894,7 @@ const validatePythonRemedy = (
     }
 
     // Check bracket matching
-    const brackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'}
+    const brackets: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
     const stack: string[] = []
     let inString: string | null = null
 
@@ -2918,10 +2945,10 @@ const validatePythonRemedy = (
         startLine,
         endLine
       )
-      return {valid: true, mergedContent, confidence: 'strong'}
+      return { valid: true, mergedContent, confidence: 'strong' }
     }
 
-    return {valid: true, confidence: 'partial'}
+    return { valid: true, confidence: 'partial' }
   } catch (e: any) {
     return {
       valid: false,
@@ -2980,10 +3007,10 @@ const validateGenericRemedy = (
       startLine,
       endLine
     )
-    return {valid: true, mergedContent, confidence: 'partial'}
+    return { valid: true, mergedContent, confidence: 'partial' }
   }
 
-  return {valid: true, confidence: 'partial'}
+  return { valid: true, confidence: 'partial' }
 }
 
 const generateImpactMap = async (
@@ -2992,7 +3019,7 @@ const generateImpactMap = async (
   >,
   project: Project
 ): Promise<string> => {
-  const impactedModules: Record<string, {usages: string[]; type: string}> = {}
+  const impactedModules: Record<string, { usages: string[]; type: string }> = {}
 
   for (const [filename, content] of filesAndChanges) {
     const exports = findExports(filename, content, project)
@@ -3002,7 +3029,7 @@ const generateImpactMap = async (
         if (filename.endsWith('.ts') || filename.endsWith('.js')) {
           const sourceFile =
             project.getSourceFile(filename) ||
-            project.createSourceFile(filename, content, {overwrite: true})
+            project.createSourceFile(filename, content, { overwrite: true })
           const declarations = sourceFile
             .getDescendantsOfKind(SyntaxKind.Identifier)
             .filter(id => id.getText() === exp)
@@ -3039,7 +3066,7 @@ const generateImpactMap = async (
             `git grep -lE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ${quote(
               `:(exclude)${filename}`
             )}`,
-            {encoding: 'utf8'}
+            { encoding: 'utf8' }
           )
           const usages = grepResult.split('\n').filter(f => f.trim() !== '')
           if (usages.length > 0) {
@@ -3053,7 +3080,7 @@ const generateImpactMap = async (
             ]
           }
         }
-      } catch (e) {}
+      } catch (e) { }
     }
   }
 
@@ -3159,70 +3186,6 @@ const findExports = (
   }
 }
 
-const findUsages = async (
-  filename: string,
-  content: string,
-  project: Project
-): Promise<string> => {
-  const exports = findExports(filename, content, project)
-  let usagesSummary = ''
-  for (const exp of exports) {
-    try {
-      // B2 Fix: escape special regex/shell chars in export name
-      const safeExp = escapeRegex(exp)
-      const grepResult = prixExec(
-        `git grep -nE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ${quote(
-          `:(exclude)${filename}`
-        )}`,
-        {encoding: 'utf8'}
-      )
-      const lines = grepResult.split('\n').filter(l => l.trim() !== '')
-      if (lines.length > 0) {
-        usagesSummary += `\nUsages of ${exp} in codebase (Potential breakages): \n`
-        lines.slice(0, 5).forEach(l => {
-          usagesSummary += `  - ${l}\n`
-        })
-        if (lines.length > 5) {
-          usagesSummary += `  - ... and ${
-            lines.length - 5
-          } more potential usages.\n`
-        }
-      }
-    } catch (e) {
-      info(`No usages found for ${exp} in codebase or error during grep.`)
-    }
-  }
-  return usagesSummary.trim()
-}
-
-const checkIfDocumentationOnly = (diff: string): boolean => {
-  const lines = diff.split('\n')
-  let hasLogicChange = false
-
-  for (const line of lines) {
-    if (line.startsWith('+') || line.startsWith('-')) {
-      const content = line.substring(1).trim()
-      // Skip empty or purely comment/doc lines
-      if (content === '') continue
-      if (
-        content.startsWith('//') ||
-        content.startsWith('/*') ||
-        content.startsWith('*') ||
-        content.startsWith('#') ||
-        content.startsWith('"""') ||
-        content.startsWith("'''")
-      ) {
-        continue
-      }
-      // If it's not a comment, it might be logic
-      hasLogicChange = true
-      break
-    }
-  }
-
-  return !hasLogicChange
-}
-
 /**
  * Safe validation - only AST analysis, NO code execution.
  * Replaces runCIFeedback which executed LLM-generated code (RCE risk).
@@ -3280,7 +3243,7 @@ const runCIFeedback = async (
       if (sourceFile) {
         try {
           project.removeSourceFile(sourceFile)
-        } catch (_) {}
+        } catch (_) { }
       }
     }
   } catch (e: any) {
@@ -3298,7 +3261,7 @@ const findExistingBotPR = async (
 ): Promise<any | null> => {
   try {
     const branchName = `prix/fix/pr-${prNumber}`
-    const {data: prs} = await octokit.pulls.list({
+    const { data: prs } = await octokit.pulls.list({
       owner: repo.owner,
       repo: repo.repo,
       state: 'open',
@@ -3385,8 +3348,8 @@ const updateExistingPR = async (
         
 ### Latest Summary of Changes:
 ${suggestions
-  .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
-  .join('\n')}
+        .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
+        .join('\n')}
 
 **Updated:** ${new Date().toISOString()}
 
@@ -3451,7 +3414,7 @@ const createNewPR = async (
     }
 
     // Create DRAFT PR
-    const {data: newPR} = await octokit.pulls.create({
+    const { data: newPR } = await octokit.pulls.create({
       owner: repo.owner,
       repo: repo.repo,
       title: `[PRIX AUTO-FIX] Verified Fixes for PR #${prNumber}`,
@@ -3462,8 +3425,8 @@ const createNewPR = async (
         
 ### Summary of Changes:
 ${suggestions
-  .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
-  .join('\n')}
+          .map(s => `- **${s.filename}**: lines ${s.startLine}-${s.endLine}`)
+          .join('\n')}
 
 These suggestions have been validated via AST analysis. Please review carefully before merging.`
     })
@@ -3534,7 +3497,7 @@ const isAlreadyProcessed = (repo: string, sha: string): boolean => {
 
 const markProcessed = (repo: string, sha: string): void => {
   const data = loadProcessedCommits()
-  data.push({repo, sha, timestamp: Date.now()})
+  data.push({ repo, sha, timestamp: Date.now() })
   saveProcessedCommits(data)
 }
 
@@ -3561,10 +3524,10 @@ const findPRByBranch = async (
   owner: string,
   repo: string,
   branchName: string
-): Promise<{number: number; html_url: string; state: string} | null> => {
+): Promise<{ number: number; html_url: string; state: string } | null> => {
   try {
     // Check open PRs first
-    const {data: openPRs} = await octokit.pulls.list({
+    const { data: openPRs } = await octokit.pulls.list({
       owner,
       repo,
       head: `${owner}:${branchName}`,
@@ -3580,7 +3543,7 @@ const findPRByBranch = async (
     }
 
     // Check closed PRs (for idempotency)
-    const {data: closedPRs} = await octokit.pulls.list({
+    const { data: closedPRs } = await octokit.pulls.list({
       owner,
       repo,
       head: `${owner}:${branchName}`,
@@ -3676,7 +3639,7 @@ export const createRemedyPR = async ({
   // If only generated files were changed, skip auto-fix entirely
   if (nonGeneratedSuggestions.length === 0) {
     warning('AUTO_FIX_SKIPPED: All suggestions target generated files')
-    return {success: false, error: 'All suggestions target generated files'}
+    return { success: false, error: 'All suggestions target generated files' }
   }
 
   // Use filtered suggestions for auto-fix
@@ -3700,7 +3663,7 @@ export const createRemedyPR = async ({
         7
       )} for ${repoFullName}, skipping duplicate work`
     )
-    return {success: false, error: 'Already processed this commit'}
+    return { success: false, error: 'Already processed this commit' }
   }
 
   // UNIQUE BRANCH: Add short SHA to prevent collisions
@@ -3947,7 +3910,7 @@ export const createRemedyPR = async ({
         prNumber,
         '⚠️ **No changes applied**\n\nCould not apply any fixes. Files may not exist or changes already present.'
       )
-      return {success: false, error: 'No files were modified'}
+      return { success: false, error: 'No files were modified' }
     }
 
     // ============================================================
@@ -4110,13 +4073,12 @@ ${buildFixPreview(validSuggestions)}
 | ⚠️ Partially Verified | ${partialFixes.length} |
 | **Total Applied** | **${totalFixes}** |
 
-${
-  confidenceTier === 'high'
-    ? 'All fixes passed validation. Review and merge when ready.'
-    : confidenceTier === 'medium'
-      ? 'Most fixes passed validation. Please review and run tests before merging.'
-      : 'Validation incomplete — review changes and run tests before merging.'
-}
+${confidenceTier === 'high'
+        ? 'All fixes passed validation. Review and merge when ready.'
+        : confidenceTier === 'medium'
+          ? 'Most fixes passed validation. Please review and run tests before merging.'
+          : 'Validation incomplete — review changes and run tests before merging.'
+      }
 
 ### 📋 Next Steps
 1. Review changes in each file
@@ -4175,7 +4137,7 @@ ${
         info(
           `🔄 GITHUB_MUTATION: Creating new PR with title "${prTitle}" on branch "${branchName}"...`
         )
-        const {data: newPR} = await octokit.pulls.create({
+        const { data: newPR } = await octokit.pulls.create({
           owner,
           repo: repoName,
           title: prTitle,
@@ -4259,7 +4221,7 @@ ${
     info('✅ Auto-PR pipeline completed successfully')
 
     // Return failure if we reach here without a PR being created/updated
-    return {success: false, error: 'PR creation did not complete successfully'}
+    return { success: false, error: 'PR creation did not complete successfully' }
   } catch (e: any) {
     warning(`❌ Auto-PR failed: ${e.message}`)
     await postAutoPRFeedback(
@@ -4272,7 +4234,7 @@ ${
   }
 }
 
-export {recordPROutcome}
+export { recordPROutcome }
 
 export const run = async (
   probotContext: any,
@@ -4280,7 +4242,7 @@ export const run = async (
   prompts: Prompts,
   plan?: string,
   forceOversizeReview?: boolean
-): Promise<{verifiedSuggestions: VerifiedSuggestion[]}> => {
+): Promise<{ verifiedSuggestions: VerifiedSuggestion[] }> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
   warning = (msg: string) => probotContext.log.warn(msg)
@@ -4291,9 +4253,6 @@ export const run = async (
 
   // global 'context' and 'repo' are now Proxy objects linked to ALS
   setCommenterContext(probotContext)
-
-  // Legacy shim
-  setOctokit(probotContext.octokit)
 
   // Initialize bots
   const lightAIOptions = new AIOptions(
@@ -4311,7 +4270,7 @@ export const run = async (
   const prNumber = getSafePRNumber(probotContext)
   if (prNumber === null) {
     probotContext.log.error('Cannot determine PR number for audit')
-    return {verifiedSuggestions: []}
+    return { verifiedSuggestions: [] }
   }
 
   probotContext.log.info(`PRIX Audit starting for PR #${prNumber}`)
@@ -4334,7 +4293,7 @@ export const run = async (
 }
 
 // Fallback return for error cases
-const emptyResult = {verifiedSuggestions: []}
+const emptyResult = { verifiedSuggestions: [] }
 
 /**
  * Smart Context Extraction: Extracts only the relevant parts of a large file.
@@ -4383,7 +4342,7 @@ const getFileContext = (
     if (ext === 'ts' || ext === 'js' || ext === 'tsx' || ext === 'jsx') {
       const sourceFile =
         project.getSourceFile(filename) ||
-        project.createSourceFile(filename, fileContent, {overwrite: true})
+        project.createSourceFile(filename, fileContent, { overwrite: true })
 
       for (const [start, end] of patches) {
         const node = sourceFile.getDescendantAtPos(

@@ -18,7 +18,7 @@ class Database {
         connectionString,
         // Supabase requires SSL for external connections
         ssl: {
-          rejectUnauthorized: false
+          rejectUnauthorized: true
         }
       })
 

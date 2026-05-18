@@ -28,27 +28,17 @@ File: $filename
 $patches
 
 $static_analysis
+<!-- $previous_findings -->
 
-## Severity Guidelines:
-- **critical**: Only for major security vulnerabilities (e.g., SQL injection, authorization bypass, major data leaks, access control logic inversion) or severe runtime-blocking crashes / syntax errors (e.g., compilation failures, unclosed stream memory leaks) that will definitely block production.
-- **major**: For major functional bugs, API mismatches, data loss / race conditions, and broken business logic that affect core functionality but do not immediately halt the entire application.
-- **minor**: For minor performance warnings, code quality suggestions, untrustworthy input validations, standard TypeScript type assertions, and stylistic array copies.
-- **info**: For stylistic changes, console logging details, minor spelling mistakes or typos inside console logs/warnings, naming improvements, or generic best-practice recommendations.
+## Severity:
+- **critical**: Security vulns, data leaks, crashes, syntax errors — blocks production
+- **major**: Functional bugs, API mismatches, data loss, race conditions, broken logic
+- **minor**: Performance warnings, code quality, input validation, type assertions
+- **info**: Style, logs, typos, naming, best practices
 
-## Rules:
-Output ONE JSON object per line — no markdown, no arrays, no extra text.
-{"startLine":1,"endLine":3,"severity":"critical|major|minor|info","type":"syntax|security|logic|performance","title":"Short title","description":"What's wrong","impact":"Why it matters","confidence":0.95}
-
-## Priority:
-Syntax errors, runtime failures, security vulns, missing imports, null errors, race conditions. Then logic errors, performance issues.
-
-## Do NOT flag:
-- \`alternates.types\` in metadata exports — this is standard Next.js metadata API, not a bug
-- \`request.url\` usage in middleware files — Next.js middleware requires request.url for routing
-- \`await params\` without try-catch — Next.js 14+ requires awaiting dynamic params; this is by-design
-- \`text/plain\` Content-Type for \`llms.txt\` files — per llms.txt spec, plain text is correct
-- Single-line functions without braces — valid modern JS style
-- Trailing commas — standard Prettier formatting
+## Format:
+Output ONE JSON object per line:
+{"startLine":1,"endLine":3,"severity":"critical|major|minor|info","type":"syntax|security|logic|performance","title":"","description":"","impact":"","confidence":0.95}
 
 If no issues: "LGTM"`
 
@@ -149,7 +139,16 @@ $diff
     const sanitized = inputs.clone()
     sanitized.title = sanitizeForPrompt(sanitized.title || '')
     sanitized.description = sanitizeForPrompt(sanitized.description || '')
-    return sanitized.render(this.reviewFileDiff)
+    let prompt = this.reviewFileDiff
+    if (inputs.previousFindings) {
+      prompt = prompt.replace(
+        '<!-- $previous_findings -->',
+        `\n## Previously identified (avoid duplicates):\n${inputs.previousFindings}\n`
+      )
+    } else {
+      sanitized.previousFindings = ''
+    }
+    return sanitized.render(prompt)
   }
 
   fixSuggestion = `The code suggestion for \`$filename\` failed CI:

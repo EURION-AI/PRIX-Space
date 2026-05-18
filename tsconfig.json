@@ -1,33 +1,25 @@
 {
   "compilerOptions": {
-    /* Base Options */
     "target": "ES2022",
     "module": "CommonJS",
     "lib": ["ESNext", "DOM"],
-
-    /* Strict Type-Checking Options */
     "strict": true,
     "noImplicitAny": true,
     "strictNullChecks": true,
     "strictFunctionTypes": true,
     "noImplicitThis": true,
-
-    /* Source Map Options */
     "sourceMap": true,
     "outDir": "lib",
     "rootDir": "./",
     "ignoreDeprecations": "6.0",
-
-    /* Module Resolution Options */
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-
-    /* Advanced Options */
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": true
+    "emitDecoratorMetadata": true,
+    "types": ["node", "jest"]
   },
   "include": ["index.ts", "src/**/*"],
-  "exclude": ["node_modules", "lib", "tests/**/*"]
+  "exclude": ["node_modules", "lib"]
 }

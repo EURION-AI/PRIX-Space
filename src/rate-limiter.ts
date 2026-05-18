@@ -3,10 +3,8 @@
  *
  * Prevents token abuse, spam reviews, and intentional burn attacks.
  * Enforces per-user, per-repo, per-hour, and per-PR limits.
- * Uses Redis for distributed rate limiting with in-memory fallback.
+ * Uses in-memory storage (suitable for single-instance serverless).
  */
-
-import {getRedisClient} from './redis-client'
 
 interface RateLimitConfig {
   maxReviewsPerHour: number
@@ -38,14 +36,14 @@ const DEFAULT_LIMITS: RateLimitConfig = {
 class RateLimiter {
   private config: RateLimitConfig
   private readonly HOUR_MS = 60 * 60 * 1000
-  private redis = getRedisClient()
+  private store = new Map<string, string>()
 
   constructor(config: Partial<RateLimitConfig> = {}) {
     this.config = {...DEFAULT_LIMITS, ...config}
   }
 
   private async getRecord(key: string): Promise<UsageRecord | null> {
-    const data = await this.redis.get(key)
+    const data = this.store.get(key)
     if (!data) return null
     try {
       return JSON.parse(data)
@@ -55,7 +53,7 @@ class RateLimiter {
   }
 
   private async setRecord(key: string, record: UsageRecord): Promise<void> {
-    await this.redis.set(key, JSON.stringify(record), this.HOUR_MS / 1000)
+    this.store.set(key, JSON.stringify(record))
   }
 
   /**
@@ -213,19 +211,27 @@ class RateLimiter {
   }
 
   /**
-   * Clear expired records (no-op with Redis - TTL handles expiration)
+   * Clear expired records
    */
   async cleanup(): Promise<void> {
-    // Redis handles expiration via TTL, no cleanup needed
+    const now = Date.now()
+    for (const [key, value] of this.store) {
+      try {
+        const record: UsageRecord = JSON.parse(value)
+        if (now > record.resetTime) {
+          this.store.delete(key)
+        }
+      } catch {
+        this.store.delete(key)
+      }
+    }
   }
 
   /**
    * Clear all limits (for testing)
    */
   async clear(): Promise<void> {
-    // Clear all rate limit keys
-    // Note: This is expensive in production, use sparingly
-    // In production, rely on TTL
+    this.store.clear()
   }
 
   /**
