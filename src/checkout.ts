@@ -85,6 +85,19 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   // PERFORMANCE: --depth=1 for shallow clone (much faster)
   const cloneResult = await retryWithBackoff(
     async () => {
+      // Clean and recreate temp dir before each attempt to avoid partial-checkout conflicts
+      if (existsSync(tempDir)) {
+        rmSync(tempDir, {recursive: true, force: true})
+      }
+      mkdirSync(tempDir, {recursive: true})
+      writeFileSync(
+        askpassPath,
+        isWin
+          ? `@echo off\r\necho ${token}\r\n`
+          : `#!/bin/sh\necho "${token}"\n`,
+        isWin ? {} : {mode: 0o700}
+      )
+
       const result = prixSpawn(
         'git',
         ['clone', '--quiet', '--depth=1', '--no-checkout', cloneUrl, '.'],
