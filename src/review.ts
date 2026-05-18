@@ -1325,10 +1325,9 @@ ${previewLines}${truncatedNote}
 
       for (const patch of patches) {
         const patchTokens = getTokenCount(patch[2])
-        // If a single patch is too big, we still try to review it (it will be truncated by Bot)
+        const maxBatchTokens = Math.min(15000, options.heavyTokenLimits.requestTokens - baseTokens)
         if (
-          currentBatchTokens + patchTokens >
-            options.heavyTokenLimits.requestTokens - baseTokens &&
+          currentBatchTokens + patchTokens > maxBatchTokens &&
           currentBatch.length > 0
         ) {
           batches.push(currentBatch)
@@ -1434,14 +1433,14 @@ ${previewLines}${truncatedNote}
 
           const [response, newIds] = await selectedBot.chat(
             actualPrompt,
-            lastIds
+            {} // Stateless review - no conversation history to save tokens
           )
 
           // Log review-specific token usage
           debug(
             `Token usage: ${getTokenCount(actualPrompt)} prompt tokens for ${filename}`
           )
-          lastIds = newIds // Maintain conversation context between batches
+          // lastIds = newIds // Maintain conversation context between batches
 
           if (response === '') {
             info(`review: nothing obtained from AI for batch ${batchIndex + 1}`)
