@@ -16,11 +16,12 @@ class Database {
 
       Database.instance = new Pool({
         connectionString,
-        // Supabase requires SSL for external connections
-        // Disable cert validation in environments with self-signed proxies (e.g., Hugging Face Spaces)
-        ssl: process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0'
-          ? {rejectUnauthorized: false}
-          : {rejectUnauthorized: true}
+        // Supabase requires SSL for external connections.
+        // Cert validation disabled by default for Hugging Face Spaces (internal proxy).
+        // Set SUPABASE_REJECT_UNAUTHORIZED=true to enforce cert validation in other environments.
+        ssl: process.env.SUPABASE_REJECT_UNAUTHORIZED === 'true'
+          ? {rejectUnauthorized: true}
+          : {rejectUnauthorized: false}
       })
 
       Database.instance.on('error', err => {
