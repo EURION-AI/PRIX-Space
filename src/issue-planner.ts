@@ -1375,7 +1375,7 @@ export const expandContext = async (
   }
 
   // Try to resolve and retrieve imported files with safety limits
-  for (const importPath of Array.from(importedPaths).slice(0, 2)) {
+  for (const importPath of Array.from(importedPaths).slice(0, 5)) {
     if (expandedFiles.length >= limits.maxFiles) break
 
     // Check if adding more files would exceed expanded token budget
