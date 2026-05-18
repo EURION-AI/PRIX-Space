@@ -1694,7 +1694,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 mkdirSync(tempDir, {recursive: true})
 
                 // SECURITY: Use GIT_ASKPASS instead of embedding token in clone URL
-                const askpassPath = join(tempDir, '.git-askpass')
+                // Write askpass outside tempDir so git clone '.' sees an empty target
+                const askpassPath = join(tmpdir(), '.git-askpass-' + Date.now())
                 const isWin = process.platform === 'win32'
                 writeFileSync(
                   askpassPath,

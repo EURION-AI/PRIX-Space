@@ -2,6 +2,7 @@ import {prixSpawn} from './utils'
 import {mkdirSync, existsSync, rmSync, writeFileSync} from 'fs'
 import {getCurrentContext} from './context'
 import * as path from 'path'
+import {tmpdir} from 'os'
 import {BRANDING} from './url-config'
 
 /**
@@ -66,7 +67,8 @@ export const checkoutRepo = async (tempDir: string): Promise<string> => {
   mkdirSync(tempDir, {recursive: true})
 
   // SECURITY: Use GIT_ASKPASS instead of embedding token in clone URL
-  const askpassPath = path.join(tempDir, '.git-askpass')
+  // Write askpass outside tempDir so git clone '.' sees an empty target
+  const askpassPath = path.join(tmpdir(), '.git-askpass-' + Date.now())
   const isWin = process.platform === 'win32'
   writeFileSync(
     askpassPath,
