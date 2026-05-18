@@ -645,28 +645,30 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                 try {
                   await checkoutRepo(tempDir)
                   setOctokit(context.octokit)
-                  await runAudit(context, options, prompts, userPlan)
+                  const auditResult = await runAudit(context, options, prompts, userPlan)
 
                   // Track reviewed SHA to skip redundant reviews on reopen
                   const prReviewKey = `${repo.owner}/${repo.repo}:${prNumber}`
                   reviewedPRs.set(prReviewKey, payload.pull_request.head.sha)
 
-                  trackEvent('PR_REVIEW_COMPLETED', {
-                    prNumber,
-                    repo: `${repo.owner}/${repo.repo}`
-                  })
+                  if (!auditResult.skipped) {
+                    trackEvent('PR_REVIEW_COMPLETED', {
+                      prNumber,
+                      repo: `${repo.owner}/${repo.repo}`
+                    })
 
-                  try {
-                    const githubId = payload.repository.owner.id
-                    const repoFullName = payload.repository.full_name
-                    await logAuditCompletion(githubId, repoFullName, prNumber)
-                    app.log.info(
-                      `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
-                    )
-                  } catch (logErr: any) {
-                    app.log.error(
-                      `Failed to log audit completion: ${logErr.message}`
-                    )
+                    try {
+                      const githubId = payload.repository.owner.id
+                      const repoFullName = payload.repository.full_name
+                      await logAuditCompletion(githubId, repoFullName, prNumber)
+                      app.log.info(
+                        `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
+                      )
+                    } catch (logErr: any) {
+                      app.log.error(
+                        `Failed to log audit completion: ${logErr.message}`
+                      )
+                    }
                   }
 
                   if (usageWarning) {

@@ -632,7 +632,7 @@ export const codeReview = async (
   prompts: Prompts,
   plan?: string,
   forceOversizeReview?: boolean
-): Promise<{ verifiedSuggestions: VerifiedSuggestion[] }> => {
+): Promise<{ verifiedSuggestions: VerifiedSuggestion[]; skipped?: boolean }> => {
   const commenter: Commenter = new Commenter()
   commenter.strictMode = options.strictMode
   const project = new Project()
@@ -834,7 +834,7 @@ export const codeReview = async (
         'PR_TOO_LARGE',
         'create'
       )
-      return { verifiedSuggestions: [] }
+      return { verifiedSuggestions: [], skipped: true }
     }
 
     if (plan === 'starter' && totalLinesChanged > 30000) {
@@ -848,7 +848,7 @@ export const codeReview = async (
         'PR_TOO_LARGE',
         'create'
       )
-      return { verifiedSuggestions: [] }
+      return { verifiedSuggestions: [], skipped: true }
     }
 
     if (
@@ -866,7 +866,7 @@ export const codeReview = async (
         'PR_TOO_LARGE',
         'create'
       )
-      return { verifiedSuggestions: [] }
+      return { verifiedSuggestions: [], skipped: true }
     }
   }
 
@@ -882,7 +882,7 @@ export const codeReview = async (
       'PR_TOO_LARGE',
       'create'
     )
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped: true }
   }
 
   // Paid tier: select review model based on total lines changed
@@ -4242,7 +4242,7 @@ export const run = async (
   prompts: Prompts,
   plan?: string,
   forceOversizeReview?: boolean
-): Promise<{ verifiedSuggestions: VerifiedSuggestion[] }> => {
+): Promise<{ verifiedSuggestions: VerifiedSuggestion[]; skipped?: boolean }> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
   warning = (msg: string) => probotContext.log.warn(msg)
