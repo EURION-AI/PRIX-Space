@@ -1594,6 +1594,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
           // Declare workingDir at top of scope for cleanup in finally block
           let workingDir: string | undefined
+          let askpassPath: string | undefined
+          let prevGitAskpass: string | undefined
 
           // Post loading comment
           const loadingComment = await context.octokit.issues.createComment({
@@ -1697,7 +1699,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
                 // SECURITY: Use GIT_ASKPASS instead of embedding token in clone URL
                 // Write askpass outside tempDir so git clone '.' sees an empty target
-                const askpassPath = join(tmpdir(), '.git-askpass-' + Date.now())
+                askpassPath = join(tmpdir(), '.git-askpass-' + Date.now())
                 const isWin = process.platform === 'win32'
                 writeFileSync(
                   askpassPath,
@@ -1751,8 +1753,8 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                   )
                 }
 
-                // Clean up askpass script
-                try { rmSync(askpassPath, {force: true}) } catch {}
+                prevGitAskpass = process.env.GIT_ASKPASS
+                process.env.GIT_ASKPASS = askpassPath
 
                 // Configure git user for commits
                 prixSpawn(
@@ -2078,6 +2080,21 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 
             throw fixErr
           } finally {
+            if (askpassPath) {
+              try {
+                if (process.env.GIT_ASKPASS === askpassPath) {
+                  process.env.GIT_ASKPASS = prevGitAskpass
+                }
+                rmSync(askpassPath, {force: true})
+                console.log(
+                  `[ISSUE COMMAND] Cleaned up GIT_ASKPASS script: ${askpassPath}`
+                )
+              } catch (cleanupErr: any) {
+                console.warn(
+                  `[ISSUE COMMAND] Failed to cleanup askpass: ${cleanupErr.message}`
+                )
+              }
+            }
             // CRITICAL: Cleanup temp directory to avoid disk space issues
             if (workingDir) {
               try {
