@@ -130,13 +130,14 @@ export class Commenter {
       tag = COMMENT_TAG
     }
 
+    const hiddenTag = tag.startsWith('<!--') ? tag : `<!-- ${tag} -->`
     const body = `${COMMENT_GREETING}
 
 ${message}
 
 ${PRIX_FOOTER}
 
-${tag}`
+${hiddenTag}`
 
     if (mode === 'create') {
       await this.create(body, target)

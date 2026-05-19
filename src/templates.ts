@@ -52,9 +52,7 @@ export function buildParserFailedMsg(
     reviewsSkipped.length > 0
       ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
       : ''
-  return `## 🤖 PRIX AI Review
-
-⚠️ **Review incomplete** — AI output could not be fully parsed
+  return `⚠️ **Review incomplete** — AI output could not be fully parsed
 
 The AI model detected issues but encoding corruption or formatting errors prevented extraction. This is a known issue with certain LLM providers.
 
@@ -62,14 +60,7 @@ The AI model detected issues but encoding corruption or formatting errors preven
 - Files with parser errors: ${parserFailureCount}
 
 Reviewed:
-${reviewedFiles}${skipped}
-
----
-
-> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
-
-💡 Fixed or reviewed by **PRIX AI**  
-🚀 [prixai.xyz](https://prixai.xyz)`
+${reviewedFiles}${skipped}`
 }
 
 export function buildNoIssuesMsg(
@@ -83,19 +74,10 @@ export function buildNoIssuesMsg(
     reviewsSkipped.length > 0
       ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
       : ''
-  return `## 🤖 PRIX AI Review
-
-✅ No significant issues detected in reviewed source files.
+  return `✅ No significant issues detected in reviewed source files.
 
 Reviewed:
 ${reviewedFiles}${skipped}
 
-The current changes appear safe and production-ready based on static analysis.
-
----
-
-> If you are facing any issues, report to us at [support@prixai.xyz](mailto:support@prixai.xyz) or [https://www.prixai.xyz/feedback](https://www.prixai.xyz/feedback)
-
-💡 Fixed or reviewed by **PRIX AI**  
-🚀 [prixai.xyz](https://prixai.xyz)`
+The current changes appear safe and production-ready based on static analysis.`
 }
