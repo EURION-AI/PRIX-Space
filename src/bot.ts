@@ -140,12 +140,18 @@ Language: ${this.options.language}`
         model: this.currentModel
       }
 
-      // Route paid OSS 120b through cheaper OpenRouter providers
+      // Route paid OSS 120b through Deallm (primary) → DeepInfra (fallback)
       if (this.currentModel === 'openai/gpt-oss-120b') {
         completionParams.provider = {order: ['deallm', 'deepinfra']}
       }
 
-      // Route qwen3 235b through DeepInfra (primary) with WandB as fallback
+      // Route free OSS 120b through DeepInfra only
+      if (this.currentModel === 'openai/gpt-oss-120b:free') {
+        completionParams.provider = {order: ['deepinfra']}
+      }
+
+      // Route qwen3 235b through DeepInfra (primary) with WandB as fallback.
+      // If BOTH providers fail, OpenRouter returns an error → we switch to next model (oss 120b)
       if (this.currentModel === 'qwen/qwen3-235b-a22b-2507') {
         completionParams.provider = {order: ['deepinfra', 'wandb']}
       }
