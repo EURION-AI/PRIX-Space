@@ -47,6 +47,7 @@ import {
 import {enqueueTask, getQueueLength} from './src/queue'
 
 import {
+  getPrLimit,
   getAiLimit,
   getAiLimitHits,
   incrementAiLimitHit
@@ -439,8 +440,21 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       next()
     })
 
+    // Optional shared-secret auth guard for mount / toggle-install routes
+    const requirePrixApiAuth = (req: any, res: any, next: any) => {
+      const secret = process.env.PRIX_API_SECRET
+      if (!secret) {
+        return next()
+      }
+      const authHeader = req.headers.authorization || ''
+      if (authHeader !== `Bearer ${secret}`) {
+        return res.status(401).json({success: false, error: 'Unauthorized'})
+      }
+      next()
+    }
+
     // Mount Endpoint
-    router.post('/github/mount', async (req: any, res: any) => {
+    router.post('/github/mount', requirePrixApiAuth, async (req: any, res: any) => {
       try {
         const result = await handleMount(req.body)
         res.status(result.success ? 200 : 400).json(result)
@@ -451,7 +465,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     })
 
     // Toggle Install Endpoint — add/remove a specific repo from the installation
-    router.post('/github/toggle-install', async (req: any, res: any) => {
+    router.post('/github/toggle-install', requirePrixApiAuth, async (req: any, res: any) => {
       try {
         const {installationId, repositoryId, action} = req.body
         if (
@@ -518,29 +532,31 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       .replace(/^"(.*)"$/, '$1') // Remove surrounding quotes
   }
 
-  // Helper to initialize options from environment variables
+  // Helper to initialize options from environment variables (100% plug-and-play)
   const getOptions = () => {
+    const primaryModel = Options.getEnvModel()
+    const lightModel = Options.getEnvLightModel()
     return new Options(
       process.env.LOG_LEVEL === 'debug', // DEBUG from env
-      false, // Hardcoded DISABLE_REVIEW
-      false, // Hardcoded DISABLE_RELEASE_NOTES
-      '0', // Hardcoded MAX_FILES
-      false, // Hardcoded REVIEW_SIMPLE_CHANGES
-      false, // Hardcoded REVIEW_COMMENT_LGTM
-      null, // Hardcoded PATH_FILTERS
-      '', // Hardcoded SYSTEM_MESSAGE
-      'openai/gpt-oss-120b:free', // Hardcoded LIGHT_MODEL
-      'openai/gpt-oss-120b:free', // Hardcoded HEAVY_MODEL
-      '0.0', // Hardcoded MODEL_TEMPERATURE
-      '3', // Hardcoded RETRIES
-      '120000', // Hardcoded TIMEOUT_MS
-      '6', // Hardcoded CONCURRENCY_LIMIT
-      '6', // Hardcoded GITHUB_CONCURRENCY_LIMIT
-      process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // Use API_BASE_URL from env
-      'en-US', // Hardcoded LANGUAGE
-      process.env.CREATE_REMEDY_PR === 'true', // Use CREATE_REMEDY_PR from env
-      process.env.ENABLE_AUTO_PR === 'true', // Use ENABLE_AUTO_PR from env
-      process.env.STRICT_MODE === 'true' // Use STRICT_MODE from env
+      false, // DISABLE_REVIEW
+      false, // DISABLE_RELEASE_NOTES
+      '0', // MAX_FILES
+      false, // REVIEW_SIMPLE_CHANGES
+      false, // REVIEW_COMMENT_LGTM
+      null, // PATH_FILTERS
+      '', // SYSTEM_MESSAGE
+      lightModel, // OPENROUTER_LIGHT_MODEL (defaults to OPENROUTER_MODEL)
+      primaryModel, // OPENROUTER_MODEL
+      process.env.MODEL_TEMPERATURE || '0.0',
+      process.env.RETRIES || '3',
+      process.env.TIMEOUT_MS || '120000',
+      process.env.CONCURRENCY_LIMIT || '6',
+      process.env.GITHUB_CONCURRENCY_LIMIT || '6',
+      process.env.API_BASE_URL || 'https://openrouter.ai/api/v1',
+      process.env.LANGUAGE || 'en-US',
+      process.env.CREATE_REMEDY_PR === 'true',
+      process.env.ENABLE_AUTO_PR === 'true',
+      process.env.STRICT_MODE === 'true'
     )
   }
 
@@ -553,8 +569,9 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     ],
     async context => {
       const {queued, error: queueError} = await enqueueTask(async () => {
-        const aiLimit = getAiLimit()
-        return aiLimit(async () => {
+        // Use separate outer PR limiter so inner LLM calls can never deadlock
+        const prLimit = getPrLimit()
+        return prLimit(async () => {
           const {payload} = context
           const prNumber = payload.pull_request.number
           const repo = context.repo()
@@ -643,7 +660,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               },
               async () => {
                 try {
-                  await checkoutRepo(tempDir)
+                  // Reviews fetch files via GitHub API; only clone locally when auto-remedy PRs require git
+                  if (options.createRemedyPR || options.enableAutoPR) {
+                    await checkoutRepo(tempDir)
+                  }
                   setOctokit(context.octokit)
                   const auditResult = await runAudit(context, options, prompts, userPlan)
 

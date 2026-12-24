@@ -184,8 +184,10 @@ export async function verifyEligibility(
 
 export async function incrementConsumption(
   githubId: number,
-  type: 'review' | 'fix' | 'plan'
+  type: 'review' | 'fix' | 'plan',
+  client?: {query: (text: string, params?: any[]) => Promise<any>}
 ): Promise<void> {
+  const executor = client || db
   const columnMap = {
     review: {monthly: 'prs_reviewed_monthly', total: 'prs_reviewed_total'},
     fix: {monthly: 'auto_prs_monthly', total: 'auto_prs_total'},
@@ -194,7 +196,7 @@ export async function incrementConsumption(
 
   const {monthly, total} = columnMap[type]
 
-  await db.query(
+  await executor.query(
     `UPDATE user_consumption 
      SET ${monthly} = ${monthly} + 1,
          ${total} = ${total} + 1,
@@ -206,7 +208,7 @@ export async function incrementConsumption(
   )
 
   if (type === 'review') {
-    await db.query(
+    await executor.query(
       'UPDATE users SET prs_reviewed = prs_reviewed + 1 WHERE github_id = $1',
       [githubId]
     )
@@ -233,7 +235,7 @@ export async function logAuditCompletion(
   const client = await db.getPool().connect()
   try {
     await client.query('BEGIN')
-    await incrementConsumption(githubId, 'review')
+    await incrementConsumption(githubId, 'review', client)
     await client.query(
       'INSERT INTO audit_logs (github_id, repo_name, pr_number) VALUES ($1, $2, $3)',
       [githubId, repoName, prNumber]

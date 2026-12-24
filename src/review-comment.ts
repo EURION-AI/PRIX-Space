@@ -24,7 +24,7 @@ export const repo: any = new Proxy({} as any, {
   }
 })
 
-const ASK_BOT = '@ai-pr-reviewer'
+const ASK_BOT = '@prix'
 
 export const handleReviewComment = async (
   heavyBot: Bot,

@@ -211,6 +211,18 @@ export interface FileSummary {
  * Generate semantic summary of a file using AST analysis with ts-morph
  * Extracts JSX tags, React hooks, exports, fetch calls, route handlers, state usage, props, API calls, context usage
  */
+let sharedTsMorphProject: any = null
+
+async function getSharedTsMorphProject() {
+  if (!sharedTsMorphProject) {
+    const tsMorph = await import('ts-morph')
+    sharedTsMorphProject = new tsMorph.Project({
+      useInMemoryFileSystem: true
+    })
+  }
+  return sharedTsMorphProject
+}
+
 export const generateFileSummary = async (
   content: string,
   path: string
@@ -233,14 +245,13 @@ export const generateFileSummary = async (
       path.endsWith('.jsx')
     ) {
       const tsMorph = await import('ts-morph')
-      const {Project, SyntaxKind} = tsMorph
+      const {SyntaxKind} = tsMorph
+      const project = await getSharedTsMorphProject()
 
-      const project = new Project({
-        useInMemoryFileSystem: true
+      // Create a temporary source file (overwrite if path already cached)
+      const sourceFile = project.createSourceFile(path, content, {
+        overwrite: true
       })
-
-      // Create a temporary source file
-      const sourceFile = project.createSourceFile(path, content)
 
       // Extract exports
       const exportDeclarations = sourceFile.getExportDeclarations()

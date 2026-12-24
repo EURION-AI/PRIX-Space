@@ -46,7 +46,14 @@ import {
   renderReviewComment,
   type ReviewIssue
 } from './schemas'
-import { isDuplicateIssue, registerIssue, clearDedupCache } from './dedup'
+import {
+  isDuplicateIssue,
+  registerIssue,
+  clearDedupCache,
+  createDedupCache
+} from './dedup'
+import {annotateDiffWithLineNumbers} from './diff-utils'
+import {verifyIssues} from './verifier'
 import { Inputs } from './inputs'
 import { analyzeStatic, formatStaticAnalysisFindings } from './static-analyzer'
 import { Options, AIOptions } from './options'
@@ -106,7 +113,7 @@ export const repo: any = new Proxy({} as any, {
   }
 })
 
-const ignoreKeyword = '@ai-pr-reviewer: ignore'
+const ignoreKeyword = '@prix: ignore'
 
 const MAX_PROMPT_TOKENS = 800
 const MAX_RESPONSE_TOKENS = 1800
@@ -567,7 +574,7 @@ const clearAllCaches = async (): Promise<void> => {
   failedFixCache.clear()
   // Don't clear response/validation caches - they're cross-PR beneficial
   processedDiffs.clear()
-  await clearDedupCache() // Clear dedup cache for new PR
+  // Global dedup cache is no longer wiped mid-flight to avoid cross-PR race conditions
   await cleanupRateLimits() // Clean up expired rate limit records
 }
 
@@ -797,21 +804,26 @@ export const codeReview = async (
     info(`Will review from commit: ${highestReviewedCommitId}`)
   }
 
-  // Fetch the diff between the highest reviewed commit and the latest commit of the PR branch
-  const incrementalDiff = await octokit.repos.compareCommits({
-    owner: repo.owner,
-    repo: repo.repo,
-    base: highestReviewedCommitId,
-    head: context.payload.pull_request.head.sha
-  })
+  const baseShaRef = context.payload.pull_request.base.sha
+  const headShaRef = context.payload.pull_request.head.sha
 
-  // Fetch the diff between the target branch's base commit and the latest commit of the PR branch
+  // Fetch target branch diff once, and reuse it when reviewing from base commit
   const targetBranchDiff = await octokit.repos.compareCommits({
     owner: repo.owner,
     repo: repo.repo,
-    base: context.payload.pull_request.base.sha,
-    head: context.payload.pull_request.head.sha
+    base: baseShaRef,
+    head: headShaRef
   })
+
+  const incrementalDiff =
+    highestReviewedCommitId === baseShaRef
+      ? targetBranchDiff
+      : await octokit.repos.compareCommits({
+          owner: repo.owner,
+          repo: repo.repo,
+          base: highestReviewedCommitId,
+          head: headShaRef
+        })
 
   // Calculate total lines changed
   const totalLinesChanged = targetBranchDiff.data.files
@@ -977,12 +989,19 @@ export const codeReview = async (
     }))
   }
 
-  // Now apply the existing path filter to the files that passed smart classification
+  // Index classifications by filename to avoid off-by-one mismatch after generated-file filtering
+  const classificationByFile = new Map<string, any>()
+  for (const cls of classifications) {
+    if (cls && cls.filename) {
+      classificationByFile.set(cls.filename, cls)
+    }
+  }
+
+  // Apply smart classification and path filter to non-generated files
   const filterSelectedFiles = []
   const filterIgnoredFiles = []
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i]
-    const classification = classifications[i] || {
+  for (const file of filteredFilesForProcessing) {
+    const classification = classificationByFile.get(file.filename) || {
       skipLLM: false,
       category: 'unknown'
     }
@@ -1465,13 +1484,42 @@ ${previewLines}${truncatedNote}
             setCachedResponse(cacheKey, response)
           }
 
-          const { reviews, parserFailed } = parseReview(
+          const { reviews: rawReviews, parserFailed } = parseReview(
             response,
             batch,
             options.debug,
             filename
           )
           if (parserFailed) parserFailureCount++
+
+          // Pass-2 PRIX verifier: cheap model cross-checks candidate issues against the diff
+          let reviews = rawReviews
+          if (rawReviews.length > 0 && process.env.OPENROUTER_ENABLE_VERIFIER !== 'false') {
+            const rawBatchPatch = batch.map(b => b[2]).join('\n')
+            const annotatedBatch = annotateDiffWithLineNumbers(rawBatchPatch)
+            const verifyCandidates = rawReviews.map(r => ({
+              severity: (r.severity || 'minor') as any,
+              type: (r.type || 'bug') as any,
+              title: r.title || 'Issue',
+              description: r.comment || '',
+              impact: r.impact || '',
+              confidence: typeof r.confidence === 'number' ? r.confidence : 0.7,
+              startLine: r.startLine || 1,
+              endLine: r.endLine || r.startLine || 1
+            }))
+            const verified = await verifyIssues(
+              verifyCandidates,
+              annotatedBatch,
+              rawBatchPatch,
+              filename,
+              lightBot
+            )
+            const keptKeys = new Set(verified.kept.map(k => "${k.startLine}:${k.title}"))
+            reviews = rawReviews.filter(r => keptKeys.has("${r.startLine || 1}:${r.title || 'Issue'}"))
+            if (verified.rejected.length > 0) {
+              info(`[VERIFIER] Rejected ${verified.rejected.length} false positive(s) in ${filename}`)
+            }
+          }
 
           // Dedup: filter out ts-syntax reviews that overlap with static analysis findings
           const staticTsSyntaxLines = new Set(

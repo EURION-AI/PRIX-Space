@@ -7,6 +7,11 @@
 
 import {ApiCheckout} from '../api-checkout'
 import {Project, DiagnosticCategory} from 'ts-morph'
+import {
+  hasSearchReplaceBlocks,
+  parseSearchReplaceBlocks,
+  applySearchReplaceBlocks
+} from './search-replace'
 
 function getIndentation(line: string): string {
   const match = line.match(/^(\s*)/)
@@ -79,7 +84,21 @@ export const applyPatchAPI = async (
     // Apply the patch
     let modifiedContent: string
 
-    if (request.functionStartLine && request.functionEndLine) {
+    if (hasSearchReplaceBlocks(request.newCode)) {
+      // Preferred path: targeted SEARCH/REPLACE edit blocks (preserves surrounding code & indentation)
+      const blocks = parseSearchReplaceBlocks(request.newCode)
+      const srResult = applySearchReplaceBlocks(currentFile.content, blocks)
+      if (!srResult.success) {
+        return {
+          success: false,
+          error: `SEARCH/REPLACE failed: ${srResult.failed.map(f => f.reason).join('; ')}`
+        }
+      }
+      console.log(
+        `[PATCH] Applied ${srResult.applied} SEARCH/REPLACE block(s) via [${srResult.strategyUsed.join(', ')}]`
+      )
+      modifiedContent = srResult.content
+    } else if (request.functionStartLine && request.functionEndLine) {
       // Function-level replacement
       const startIdx = Math.max(0, request.functionStartLine - 1)
       const endIdx = Math.min(originalLines.length, request.functionEndLine)

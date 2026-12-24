@@ -1,35 +1,50 @@
-// Node 20 includes native fetch support
+/**
+ * PRIX OpenRouter AI Client
+ *
+ * Native OpenRouter client built on the official `openai` SDK,
+ * tuned specifically for OpenRouter:
+ * - Native server-side `models` fallback array (single round-trip failover)
+ * - Sticky prompt caching prefix (static system prompt first)
+ * - Strict `json_schema` structured outputs with graceful fallback for new models
+ * - Real token & USD cost telemetry from OpenRouter's `usage` payload
+ * - Fixed mutex-safe TokenThrottler (no double-release)
+ * - Immediate abort on 413 payload-too-large errors
+ */
 
-// AI Client with Failover Support
-// Fallback shims for Probot runtime
+import OpenAI from 'openai'
+import pRetry, {AbortError} from 'p-retry'
+import {z} from 'zod'
+import {Mutex} from 'async-mutex'
+import {AIOptions, Options} from './options'
+import {TokenLimits} from './limits'
+import {getTokenCount} from './tokenizer'
+import {sleep} from './utils'
+
 const info = console.log
 const warning = console.warn
 const error = console.error
 const debug: (...args: any[]) => void =
   process.env.LOG_LEVEL === 'debug' ? console.log.bind(console) : () => {}
-const setFailed = (msg: string) => {
-  // Throw instead of process.exit to avoid killing the Probot server
-  throw new Error(msg)
-}
-
-import {
-  ChatGPTAPI as AIClient,
-  ChatGPTError as AIError,
-  ChatMessage,
-  SendMessageOptions
-} from 'chatgpt'
-import pRetry from 'p-retry'
-import {AIOptions, Options} from './options'
-import {TokenLimits} from './limits'
-import {getTokenCount} from './tokenizer'
-import {isGeneratedFile, logIgnoredFile} from './generated-filter'
-
-import {sleep} from './utils'
-import {Mutex} from 'async-mutex'
 
 export interface Ids {
   parentMessageId?: string
   conversationId?: string
+}
+
+export interface TokenUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  cachedTokens: number
+  costUsd: number
+  model: string
+}
+
+export class AllModelsFailedError extends Error {
+  constructor(message = 'All AI models failed after exhausting fallback chain') {
+    super(message)
+    this.name = 'AllModelsFailedError'
+  }
 }
 
 class TokenThrottler {
@@ -37,60 +52,79 @@ class TokenThrottler {
   private static readonly WINDOW_MS = 60000
   private static readonly mutex = new Mutex()
 
-  // Increased TPM limit to prevent self-throttling
-  // Previous limit of 30,000 was too conservative for actual usage
   private static get LIMIT(): number {
-    return 1000000 // 1M tokens per minute - much more realistic
+    return parseInt(process.env.OPENROUTER_TPM_LIMIT || '1000000', 10)
   }
 
   static async throttle(estimatedTokens: number): Promise<void> {
-    // CRITICAL: Wrap all state mutation in mutex to prevent race conditions
-    await this.mutex.runExclusive(async () => {
-      const now = Date.now()
-      this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
+    while (true) {
+      let waitMs = 0
 
-      const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
-      const limit = this.LIMIT
+      // Only hold the mutex for reading/mutating the sliding window array.
+      // NEVER call this.mutex.release() manually inside runExclusive().
+      await this.mutex.runExclusive(async () => {
+        const now = Date.now()
+        this.usage = this.usage.filter(u => now - u.timestamp < this.WINDOW_MS)
+        const currentTokens = this.usage.reduce((sum, u) => sum + u.tokens, 0)
 
-      if (currentTokens + estimatedTokens > limit) {
-        // Calculate wait time based on oldest entry
-        const oldestTimestamp =
-          this.usage.length > 0 ? this.usage[0].timestamp : now
-        const waitTime = this.WINDOW_MS - (now - oldestTimestamp) + 1000
-        info(
-          `TPM Limit approaching (${currentTokens}/${
-            limit
-          } tokens used). Throttling for ${Math.round(waitTime / 1000)}s...`
-        )
+        if (currentTokens + estimatedTokens > this.LIMIT) {
+          const oldestTimestamp =
+            this.usage.length > 0 ? this.usage[0].timestamp : now
+          waitMs = Math.max(this.WINDOW_MS - (now - oldestTimestamp) + 500, 500)
+          info(
+            `TPM limit approaching (${currentTokens}/${this.LIMIT}). Waiting ${Math.round(waitMs / 1000)}s...`
+          )
+        } else {
+          this.usage.push({timestamp: now, tokens: estimatedTokens})
+        }
+      })
 
-        // Release mutex while sleeping, then re-acquire
-        this.mutex.release()
-        await sleep(Math.max(waitTime, 1000))
-
-        // Recursive call to re-check limits after sleep
-        // No need to re-acquire as recursive call will acquire its own lock
-        await this.throttle(estimatedTokens)
-        return
-      }
-
-      this.usage.push({timestamp: Date.now(), tokens: estimatedTokens})
-    })
+      if (waitMs === 0) return
+      await sleep(waitMs)
+    }
   }
 }
 
-export class AllModelsFailedError extends Error {
-  constructor() {
-    super('All AI models failed after exhausting fallback chain')
-    this.name = 'AllModelsFailedError'
+export function buildFallbackChain(
+  primaryModel: string,
+  explicitFallbacks?: string[]
+): string[] {
+  const candidates =
+    explicitFallbacks && explicitFallbacks.length > 0
+      ? explicitFallbacks
+      : Options.getEnvFallbackModels()
+
+  const seen = new Set<string>([primaryModel])
+  const unique: string[] = []
+  for (const model of candidates) {
+    const trimmed = model.trim()
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed)
+      unique.push(trimmed)
+    }
   }
+  return unique
 }
 
 export class Bot {
-  private api: AIClient | null = null
+  private client: OpenAI
   private readonly options: Options
   private readonly aiOptions: AIOptions
   private currentModel: string
-  private fallbackModels: string[]
+  private readonly fallbackModels: string[]
+  private readonly conversationHistory = new Map<
+    string,
+    Array<{role: 'user' | 'assistant'; content: string}>
+  >()
+  private lastUsage: TokenUsage | null = null
+  private totalUsage: TokenUsage = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    cachedTokens: 0,
+    costUsd: 0,
+    model: ''
+  }
 
   constructor(
     options: Options,
@@ -100,91 +134,279 @@ export class Bot {
     this.options = options
     this.aiOptions = aiOptions
     this.currentModel = aiOptions.model
+    this.fallbackModels = buildFallbackChain(this.currentModel, fallbackModels)
+    this.totalUsage.model = this.currentModel
 
-    // Setup fallback chain based on tier
-    if (fallbackModels) {
-      this.fallbackModels = fallbackModels.filter(m => m !== this.currentModel)
-    } else if (Options.FREE_TIER_MODELS.includes(this.currentModel)) {
-      this.fallbackModels = Options.FREE_TIER_MODELS.filter(
-        m => m !== this.currentModel
-      )
-    } else if (Options.HEAVY_MODELS.includes(this.currentModel)) {
-      this.fallbackModels = Options.HEAVY_MODELS.filter(
-        m => m !== this.currentModel
-      )
-    } else {
-      this.fallbackModels = Options.LIGHT_MODELS.filter(
-        m => m !== this.currentModel
-      )
+    const apiKey = process.env.OPENROUTER_API_KEY || process.env.AI_API_KEY
+    if (!apiKey) {
+      throw new Error("Missing 'OPENROUTER_API_KEY' or 'AI_API_KEY'")
     }
 
-    this.initClient()
+    const defaultHeaders: Record<string, string> = {
+      'HTTP-Referer': process.env.OPENROUTER_SITE_URL || 'https://www.prixai.xyz',
+      'X-Title': process.env.OPENROUTER_APP_TITLE || 'PRIX AI Auditor'
+    }
+
+    this.client = new OpenAI({
+      apiKey,
+      baseURL: this.options.apiBaseUrl || 'https://openrouter.ai/api/v1',
+      timeout: this.options.timeoutMS,
+      defaultHeaders
+    })
+
+    info(
+      `Initialized PRIX OpenRouter client: model=${this.currentModel}` +
+        (this.fallbackModels.length > 0
+          ? ` fallbacks=[${this.fallbackModels.join(', ')}]`
+          : '')
+    )
   }
 
   getCurrentModel(): string {
     return this.currentModel
   }
 
-  private initClient(): void {
-    const apiKey = process.env.OPENROUTER_API_KEY || process.env.AI_API_KEY
-    if (apiKey) {
-      const currentDate = new Date().toISOString().split('T')[0]
-      const limits = new TokenLimits(this.currentModel)
-      const systemMessage = `${this.options.systemMessage}
-Cutoff: ${limits.knowledgeCutOff}
-Date: ${currentDate}
-Language: ${this.options.language}`
+  getLastUsage(): TokenUsage | null {
+    return this.lastUsage
+  }
 
-      const completionParams: Record<string, any> = {
-        temperature: this.options.modelTemperature,
-        model: this.currentModel
+  getCumulativeUsage(): TokenUsage {
+    return {...this.totalUsage}
+  }
+
+  private buildStaticSystemMessage(override?: string): string {
+    // Keep static content FIRST with zero dynamic timestamps so OpenRouter
+    // sticky prompt caching hits across files and PRs.
+    const base = (override ?? this.options.systemMessage ?? '').trim()
+    const languageLine = this.options.language
+      ? `Respond in language: ${this.options.language}.`
+      : ''
+    return [base, languageLine].filter(Boolean).join('\n\n')
+  }
+
+  private buildProviderConfig(requireParameters: boolean): Record<string, any> | undefined {
+    const sort = process.env.OPENROUTER_PROVIDER_SORT?.trim()
+    const cfg: Record<string, any> = {}
+    if (sort && ['throughput', 'price', 'latency'].includes(sort)) {
+      cfg.sort = sort
+    }
+    if (requireParameters) {
+      cfg.require_parameters = true
+    }
+    return Object.keys(cfg).length > 0 ? cfg : undefined
+  }
+
+  private recordUsage(response: any, fallbackInputText: string, outputText: string): void {
+    const usage = response?.usage
+    const promptTokens =
+      typeof usage?.prompt_tokens === 'number'
+        ? usage.prompt_tokens
+        : getTokenCount(fallbackInputText)
+    const completionTokens =
+      typeof usage?.completion_tokens === 'number'
+        ? usage.completion_tokens
+        : getTokenCount(outputText)
+    const totalTokens =
+      typeof usage?.total_tokens === 'number'
+        ? usage.total_tokens
+        : promptTokens + completionTokens
+    const cachedTokens =
+      typeof usage?.prompt_tokens_details?.cached_tokens === 'number'
+        ? usage.prompt_tokens_details.cached_tokens
+        : 0
+    const costUsd = typeof usage?.cost === 'number' ? usage.cost : 0
+    const model = response?.model || this.currentModel
+
+    this.lastUsage = {
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      cachedTokens,
+      costUsd,
+      model
+    }
+    this.totalUsage.promptTokens += promptTokens
+    this.totalUsage.completionTokens += completionTokens
+    this.totalUsage.totalTokens += totalTokens
+    this.totalUsage.cachedTokens += cachedTokens
+    this.totalUsage.costUsd += costUsd
+    this.totalUsage.model = model
+
+    info(
+      `Token usage: ${promptTokens}+${completionTokens}=${totalTokens}` +
+        (cachedTokens > 0 ? ` (cached: ${cachedTokens})` : '') +
+        (costUsd > 0 ? ` ($${costUsd.toFixed(6)})` : '') +
+        ` [${model}]`
+    )
+  }
+
+  private async requestCompletion(
+    messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}>,
+    opts?: {
+      responseFormat?: Record<string, unknown>
+      requireParameters?: boolean
+      maxTokens?: number
+    }
+  ): Promise<{text: string; response: any}> {
+    const limits = new TokenLimits(this.currentModel)
+    const maxTokens = Math.min(opts?.maxTokens ?? 1800, limits.responseTokens)
+    const allModels = [this.currentModel, ...this.fallbackModels]
+    const provider = this.buildProviderConfig(Boolean(opts?.requireParameters))
+
+    const payload: Record<string, any> = {
+      model: this.currentModel,
+      temperature: this.options.modelTemperature,
+      max_tokens: maxTokens,
+      messages
+    }
+
+    if (allModels.length > 1) {
+      payload.models = allModels
+    }
+    if (provider) {
+      payload.provider = provider
+    }
+    if (opts?.responseFormat) {
+      payload.response_format = opts.responseFormat
+    }
+
+    // Request usage metadata (including exact USD cost when available)
+    payload.usage = {include: true}
+
+    const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0)
+    const MAX_PAYLOAD_CHARS = 120000
+    if (totalChars > MAX_PAYLOAD_CHARS) {
+      throw new AbortError(
+        `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${totalChars} chars, limit is ${MAX_PAYLOAD_CHARS}`
+      )
+    }
+
+    await TokenThrottler.throttle(getTokenCount(messages.map(m => m.content).join('\n')) + maxTokens)
+
+    const response = await pRetry(
+      async () => {
+        try {
+          return await this.client.chat.completions.create(payload as any)
+        } catch (err: any) {
+          const status = err?.status || err?.response?.status
+          const msg = String(err?.message || '')
+
+          // Never retry 413 payload-too-large or auth errors
+          if (status === 413 || msg.includes('Request Entity Too Large')) {
+            throw new AbortError(`413 Payload Too Large (${totalChars} chars)`)
+          }
+          if (status === 401 || status === 403) {
+            throw new AbortError(`OpenRouter authentication error (${status}): ${msg}`)
+          }
+          throw err
+        }
+      },
+      {
+        retries: Math.max(0, this.options.retries),
+        onFailedAttempt: attemptErr => {
+          info(
+            `OpenRouter attempt ${attemptErr.attemptNumber} failed. ${attemptErr.retriesLeft} retries left.`
+          )
+        }
       }
+    )
 
-      // Route paid OSS 120b through Deallm (primary) → DeepInfra (fallback)
-      if (this.currentModel === 'openai/gpt-oss-120b') {
-        completionParams.provider = {order: ['deallm', 'deepinfra']}
+    const text = response?.choices?.[0]?.message?.content || ''
+    if (response?.model && response.model !== this.currentModel) {
+      debug(`OpenRouter routed request to model: ${response.model}`)
+    }
+    return {text, response}
+  }
+
+  /**
+   * Native structured output request using OpenRouter `json_schema` + Zod validation.
+   * Automatically falls back to plain JSON prompt mode if a cheap/new model or
+   * provider does not advertise strict `json_schema` support.
+   */
+  async chatStructured<T>(
+    systemPrompt: string,
+    userPrompt: string,
+    schema: z.ZodType<T>,
+    schemaName: string,
+    jsonSchema: Record<string, unknown>,
+    maxTokens: number = 1800
+  ): Promise<T | null> {
+    const start = Date.now()
+    const strictEnabled = process.env.OPENROUTER_STRICT_SCHEMA !== 'false'
+    const messages: Array<{role: 'system' | 'user'; content: string}> = []
+
+    const sys = this.buildStaticSystemMessage(systemPrompt)
+    if (sys) messages.push({role: 'system', content: sys})
+    messages.push({role: 'user', content: userPrompt})
+
+    const parseCandidate = (raw: string): T | null => {
+      if (!raw) return null
+      const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+      const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
+      const jsonText = fenced ? fenced[1] : cleaned
+      const firstBrace = jsonText.indexOf('{')
+      const lastBrace = jsonText.lastIndexOf('}')
+      if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+        return null
       }
+      const parsed = JSON.parse(jsonText.slice(firstBrace, lastBrace + 1))
+      const validated = schema.safeParse(parsed)
+      return validated.success ? validated.data : null
+    }
 
-      // Route free OSS 120b through DeepInfra only
-      if (this.currentModel === 'openai/gpt-oss-120b:free') {
-        completionParams.provider = {order: ['deepinfra']}
+    // Attempt 1: Strict JSON schema on OpenRouter
+    if (strictEnabled) {
+      try {
+        const {text, response} = await this.requestCompletion(messages, {
+          responseFormat: {
+            type: 'json_schema',
+            json_schema: {
+              name: schemaName,
+              strict: true,
+              schema: jsonSchema
+            }
+          },
+          requireParameters: true,
+          maxTokens
+        })
+        this.recordUsage(response, userPrompt, text)
+        info(`AI structured response time: ${Date.now() - start} ms`)
+        const parsed = parseCandidate(text)
+        if (parsed !== null) return parsed
+      } catch (err: any) {
+        warning(
+          `Strict json_schema failed on ${this.currentModel}, falling back to JSON mode: ${err?.message || err}`
+        )
       }
+    }
 
-      // Route qwen3 235b through DeepInfra (primary) with WandB as fallback.
-      // If BOTH providers fail, OpenRouter returns an error → we switch to next model (oss 120b)
-      if (this.currentModel === 'qwen/qwen3-235b-a22b-2507') {
-        completionParams.provider = {order: ['deepinfra', 'wandb']}
-      }
-
-      this.api = new AIClient({
-        apiBaseUrl: this.options.apiBaseUrl,
-        systemMessage,
-        apiKey,
-        apiOrg: process.env.AI_API_ORG || undefined,
-        debug: this.options.debug,
-        maxModelTokens: limits.maxTokens,
-        maxResponseTokens: Math.min(1800, limits.responseTokens),
-        completionParams
+    // Attempt 2: Plain JSON object mode (works on virtually every OpenRouter model)
+    try {
+      const {text, response} = await this.requestCompletion(messages, {
+        responseFormat: {type: 'json_object'},
+        requireParameters: false,
+        maxTokens
       })
-      info(`Initialized AI client with model: ${this.currentModel}`)
-    } else {
-      throw new Error("Missing 'OPENROUTER_API_KEY' or 'AI_API_KEY'")
+      this.recordUsage(response, userPrompt, text)
+      info(`AI JSON fallback response time: ${Date.now() - start} ms`)
+      return parseCandidate(text)
+    } catch (err: any) {
+      error(`Structured chat failed: ${err?.message || err}`)
+      return null
     }
   }
 
   chat = async (message: string, ids: Ids): Promise<[string, Ids]> => {
-    let res: [string, Ids] = ['', {}]
     try {
-      res = await this.chat_(message, ids)
-      return res
+      return await this.chat_(message, ids)
     } catch (e: unknown) {
-      if (e instanceof AIError) {
-        warning(`AI communication error: ${e.message}`)
-      }
       if (e instanceof AllModelsFailedError) {
         throw e
       }
-      return res
+      if (e instanceof Error) {
+        warning(`AI communication error: ${e.message}`)
+      }
+      return ['', {}]
     }
   }
 
@@ -195,154 +417,47 @@ Language: ${this.options.language}`
     const start = Date.now()
     if (!message) return ['', {}]
 
-    let response: ChatMessage | undefined
+    const convId = ids.conversationId || `conv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    const history = this.conversationHistory.get(convId) || []
 
-    if (this.api != null) {
-      const opts: SendMessageOptions = {
-        timeoutMs: this.options.timeoutMS
-      }
-      if (ids.parentMessageId) {
-        opts.parentMessageId = ids.parentMessageId
-      }
+    const messages: Array<{role: 'system' | 'user' | 'assistant'; content: string}> = []
+    const sys = this.buildStaticSystemMessage()
+    if (sys) messages.push({role: 'system', content: sys})
 
-      try {
-        // Bug #2 Fix: use known limits instead of accessing private library field
-        const limits = new TokenLimits(this.currentModel)
-        const estimatedTokens = getTokenCount(message) + limits.responseTokens
-        await TokenThrottler.throttle(estimatedTokens)
-
-        // Log payload size before request to detect hidden context
-        const messageSize = message.length
-        debug('MESSAGE_SIZE_CHARS', messageSize)
-        debug('MESSAGE_SIZE_KB', messageSize / 1024)
-        debug('HAS_PARENT_MESSAGE_ID', !!opts.parentMessageId)
-        debug('HAS_CONVERSATION_ID', !!ids.conversationId)
-        debug('MESSAGE_PREVIEW', message.substring(0, 500))
-
-        // CRITICAL: Detect if message contains generated file patterns (safety check)
-        const generatedPatterns = [
-          'node_modules/',
-          'package-lock.json',
-          'yarn.lock',
-          'pnpm-lock.yaml',
-          '.next/',
-          'dist/',
-          'build/',
-          '.git/'
-        ]
-        const hasGeneratedContent = generatedPatterns.some(pattern =>
-          message.includes(pattern)
-        )
-        if (hasGeneratedContent) {
-          console.warn(
-            'WARNING: Message may contain generated file content - upstream filtering should have removed this'
-          )
-          for (const pattern of generatedPatterns) {
-            if (message.includes(pattern)) {
-              console.warn(`  Found pattern: ${pattern}`)
-            }
-          }
-        }
-
-        // HARD PAYLOAD LIMIT - fail early before sending giant requests
-        const MAX_PAYLOAD_CHARS = 120000
-        if (messageSize > MAX_PAYLOAD_CHARS) {
-          error(
-            `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
-          )
-          throw new Error(
-            `PAYLOAD_TOO_LARGE_PREVENTED: Message is ${messageSize} chars, limit is ${MAX_PAYLOAD_CHARS}`
-          )
-        }
-
-        const controller = new AbortController()
-        const timeoutId = setTimeout(
-          () => controller.abort(),
-          this.options.timeoutMS
-        )
-        try {
-          response = await pRetry(
-            async () => {
-              if (controller.signal.aborted)
-                throw new Error('Request timed out')
-              try {
-                return await this.api!.sendMessage(message, opts)
-              } catch (e: any) {
-                // CRITICAL: 413 errors should NEVER retry - they waste tokens and time
-                if (
-                  e?.status === 413 ||
-                  e?.message?.includes('Request Entity Too Large')
-                ) {
-                  error(
-                    `413 Payload Too Large - NOT retrying. Message size: ${messageSize} chars`
-                  )
-                  throw e // Re-throw to fail immediately without retry
-                }
-
-                // Any error: try fallback model if available (cycles through chain)
-                if (this.fallbackModels.length > 0) {
-                  const nextModel = this.fallbackModels.shift()
-                  if (nextModel) {
-                    warning(
-                      `Model ${this.currentModel} failed (${e?.status || e?.message}). Switching to fallback: ${nextModel}`
-                    )
-                    this.currentModel = nextModel
-                    this.initClient()
-                    delete opts.parentMessageId
-                    throw new AllModelsFailedError()
-                  }
-                }
-                throw e
-              }
-            },
-            {
-              retries: this.options.retries,
-              onFailedAttempt: error => {
-                info(
-                  `Attempt ${error.attemptNumber} failed. ${error.retriesLeft} retries left.`
-                )
-              }
-            }
-          )
-        } finally {
-          clearTimeout(timeoutId)
-        }
-      } catch (e: unknown) {
-        if (e instanceof AIError) {
-          info(`AI Error: ${e.message} (Last model used: ${this.currentModel})`)
-        } else if (e instanceof Error) {
-          error(
-            `Non-AI error in chat: ${e.message} (Last model used: ${this.currentModel})`
-          )
-        }
-      }
-
-      const end = Date.now()
-      info(`AI response time: ${end - start} ms`)
-
-      // Token usage logging
-      if (response != null) {
-        const inputTokens = getTokenCount(message)
-        const outputTokens = getTokenCount(response.text)
-        const totalTokens = inputTokens + outputTokens
-
-        info(
-          `Token usage: ${inputTokens}+${outputTokens}=${totalTokens} tokens (${this.currentModel})`
-        )
-      }
-    } else {
-      setFailed('AI client is not initialized')
+    // Include bounded history for multi-turn follow-up threads
+    for (const turn of history.slice(-6)) {
+      messages.push(turn)
     }
+    messages.push({role: 'user', content: message})
 
-    let responseText = ''
-    if (response != null) {
-      responseText = response.text
-    }
+    try {
+      const {text, response} = await this.requestCompletion(messages)
+      this.recordUsage(response, message, text)
+      info(`AI response time: ${Date.now() - start} ms`)
 
-    const newIds: Ids = {
-      parentMessageId: response?.id,
-      conversationId: response?.conversationId
+      if (text) {
+        history.push({role: 'user', content: message})
+        history.push({role: 'assistant', content: text})
+        this.conversationHistory.set(convId, history.slice(-8))
+        // Prevent unbounded memory growth across long-running container uptime
+        if (this.conversationHistory.size > 200) {
+          const oldestKey = this.conversationHistory.keys().next().value
+          if (oldestKey) this.conversationHistory.delete(oldestKey)
+        }
+      }
+
+      return [
+        text,
+        {
+          parentMessageId: response?.id,
+          conversationId: convId
+        }
+      ]
+    } catch (e: any) {
+      error(
+        `PRIX OpenRouter error: ${e?.message || e} (Model: ${this.currentModel})`
+      )
+      return ['', {}]
     }
-    return [responseText, newIds]
   }
 }

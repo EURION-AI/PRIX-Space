@@ -1,19 +1,38 @@
 import pLimit from 'p-limit'
 
 /**
- * GLOBAL CONCURRENCY QUEUES
- * Shared across all PR audits and chat replies to satisfy provider limits (like OpenRouter free tier).
+ * PRIX CONCURRENCY QUEUES
+ *
+ * Separate limiters for outer PR jobs and inner LLM calls to prevent
+ * re-entrant p-limit deadlocks when concurrent PRs hit max capacity.
  */
 
+let prLimitInstance: ReturnType<typeof pLimit> | null = null
 let aiLimitInstance: ReturnType<typeof pLimit> | null = null
 let githubLimitInstance: ReturnType<typeof pLimit> | null = null
 
-/**
- * Get or initialize the global AI concurrency limiter
- */
+const DEFAULT_PR_LIMIT = 4
 const DEFAULT_AI_LIMIT = 6
 let aiLimitHits = 0
 
+/**
+ * Outer PR-level concurrency limiter (never used inside per-file LLM calls).
+ */
+export function getPrLimit(
+  limit: number = DEFAULT_PR_LIMIT
+): ReturnType<typeof pLimit> {
+  if (!prLimitInstance) {
+    prLimitInstance = pLimit(limit)
+    console.log(
+      `[CONCURRENCY] Initialized global PR queue with limit: ${limit}`
+    )
+  }
+  return prLimitInstance
+}
+
+/**
+ * Inner AI-call concurrency limiter (used strictly around LLM HTTP requests).
+ */
 export function getAiLimit(
   limit: number = DEFAULT_AI_LIMIT
 ): ReturnType<typeof pLimit> {
@@ -36,7 +55,7 @@ export function incrementAiLimitHit(): void {
 }
 
 /**
- * Get or initialize the global GitHub concurrency limiter
+ * Global GitHub API concurrency limiter.
  */
 export function getGithubLimit(limit: number = 20): ReturnType<typeof pLimit> {
   if (!githubLimitInstance) {
@@ -46,4 +65,14 @@ export function getGithubLimit(limit: number = 20): ReturnType<typeof pLimit> {
     )
   }
   return githubLimitInstance
+}
+
+/**
+ * Reset limiters (primarily for unit tests).
+ */
+export function resetConcurrencyLimits(): void {
+  prLimitInstance = null
+  aiLimitInstance = null
+  githubLimitInstance = null
+  aiLimitHits = 0
 }

@@ -1,150 +1,253 @@
 /**
- * Static Analysis Module
- * Runs deterministic static analysis before LLM review
- * Uses enhanced regex-based checks for syntax errors
- * Injects findings into LLM prompt for context
+ * PRIX Static Analysis Module
+ *
+ * Runs deterministic checks BEFORE any LLM call:
+ * 1. Built-in zero-latency secret/credential scanner
+ * 2. Optional auto-detected CLI engines (oxlint, ruff, semgrep)
+ * 3. Safe lightweight syntax/bug heuristics fallback
  */
 
-interface StaticAnalysisFinding {
+import {spawnSync} from 'child_process'
+import {mkdtempSync, writeFileSync, rmSync} from 'fs'
+import {tmpdir} from 'os'
+import * as path from 'path'
+
+export interface StaticAnalysisFinding {
   line?: number
   severity: 'error' | 'warning'
   message: string
   rule?: string
+  tool?: 'secrets' | 'oxlint' | 'ruff' | 'semgrep' | 'heuristic'
 }
 
-interface StaticAnalysisResult {
+export interface StaticAnalysisResult {
   filename: string
   findings: StaticAnalysisFinding[]
 }
 
+const SECRET_PATTERNS: Array<{rule: string; regex: RegExp; message: string}> = [
+  {
+    rule: 'secret-aws-key',
+    regex: /\bAKIA[0-9A-Z]{16}\b/,
+    message: 'Possible hardcoded AWS Access Key ID detected'
+  },
+  {
+    rule: 'secret-github-token',
+    regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/,
+    message: 'Possible hardcoded GitHub token detected'
+  },
+  {
+    rule: 'secret-openai-key',
+    regex: /\bsk-(?:proj-|or-v1-)?[A-Za-z0-9_-]{24,}\b/,
+    message: 'Possible hardcoded OpenAI / OpenRouter API key detected'
+  },
+  {
+    rule: 'secret-hf-token',
+    regex: /\bhf_[A-Za-z0-9]{30,}\b/,
+    message: 'Possible hardcoded Hugging Face token detected'
+  },
+  {
+    rule: 'secret-private-key',
+    regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/,
+    message: 'Private key material detected in source code'
+  },
+  {
+    rule: 'secret-groq-key',
+    regex: /\bgsk_[A-Za-z0-9]{24,}\b/,
+    message: 'Possible hardcoded Groq API key detected'
+  },
+  {
+    rule: 'secret-slack-token',
+    regex: /\bxox[baprs]-[A-Za-z0-9-]{16,}\b/,
+    message: 'Possible hardcoded Slack token detected'
+  },
+  {
+    rule: 'secret-stripe-key',
+    regex: /\bsk_(?:live|test)_[A-Za-z0-9]{24,}\b/,
+    message: 'Possible hardcoded Stripe secret key detected'
+  }
+]
+
+const cliAvailabilityCache = new Map<string, boolean>()
+
+function isCliAvailable(bin: string): boolean {
+  if (cliAvailabilityCache.has(bin)) {
+    return cliAvailabilityCache.get(bin)!
+  }
+  const res = spawnSync(bin, ['--version'], {
+    stdio: 'ignore',
+    timeout: 3000
+  })
+  const ok = res.status === 0
+  cliAvailabilityCache.set(bin, ok)
+  return ok
+}
+
 /**
- * Analyze Python for basic syntax issues
+ * Built-in secret leak scanner (runs in microseconds, zero external deps).
  */
-function analyzePythonBasic(content: string): StaticAnalysisFinding[] {
+export function scanForSecrets(content: string): StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = []
   const lines = content.split('\n')
 
-  // Check for common Python issues
   lines.forEach((line, idx) => {
-    const lineNum = idx + 1
+    const trimmed = line.trim()
+    // Ignore obvious placeholders / examples
+    if (/your_.*_here|example|placeholder|dummy|REDACTED/i.test(trimmed)) return
 
-    // Check for unmatched parentheses
-    const openBrackets = (line.match(/\(/g) || []).length
-    const closeBrackets = (line.match(/\)/g) || []).length
-    if (openBrackets !== closeBrackets) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched parentheses detected',
-        rule: 'syntax-balance'
-      })
-    }
-
-    // Check for unmatched braces
-    const openBraces = (line.match(/\{/g) || []).length
-    const closeBraces = (line.match(/\}/g) || []).length
-    if (openBraces !== closeBraces) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched braces detected',
-        rule: 'syntax-balance'
-      })
-    }
-
-    // Check for unmatched square brackets
-    const openSquare = (line.match(/\[/g) || []).length
-    const closeSquare = (line.match(/\]/g) || []).length
-    if (openSquare !== closeSquare) {
-      findings.push({
-        line: lineNum,
-        severity: 'error',
-        message: 'Unmatched square brackets detected',
-        rule: 'syntax-balance'
-      })
+    for (const pattern of SECRET_PATTERNS) {
+      if (pattern.regex.test(line)) {
+        findings.push({
+          line: idx + 1,
+          severity: 'error',
+          message: pattern.message,
+          rule: pattern.rule,
+          tool: 'secrets'
+        })
+      }
     }
   })
 
   return findings
 }
 
-/**
- * Analyze JavaScript/TypeScript for basic syntax issues
- */
-function analyzeJavaScriptBasic(_content: string): StaticAnalysisFinding[] {
-  return []
+function withTempFile<T>(filename: string, content: string, fn: (fullPath: string) => T): T {
+  const dir = mkdtempSync(path.join(tmpdir(), 'prix-scan-'))
+  const safeBase = path.basename(filename) || 'file.txt'
+  const fullPath = path.join(dir, safeBase)
+  writeFileSync(fullPath, content, 'utf8')
+  try {
+    return fn(fullPath)
+  } finally {
+    try {
+      rmSync(dir, {recursive: true, force: true})
+    } catch {}
+  }
 }
 
-function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
+function runOxlint(filePath: string): StaticAnalysisFinding[] {
+  if (!isCliAvailable('oxlint')) return []
+  try {
+    const res = spawnSync('oxlint', ['--format', 'json', filePath], {
+      encoding: 'utf8',
+      timeout: 8000
+    })
+    if (!res.stdout) return []
+    const parsed = JSON.parse(res.stdout)
+    const diagnostics = Array.isArray(parsed?.diagnostics) ? parsed.diagnostics : []
+    return diagnostics.slice(0, 25).map((d: any) => ({
+      line: d.labels?.[0]?.span?.line || d.line,
+      severity: d.severity === 'error' ? 'error' : 'warning',
+      message: d.message || 'Oxlint issue',
+      rule: d.code || 'oxlint',
+      tool: 'oxlint' as const
+    }))
+  } catch {
+    return []
+  }
+}
+
+function runRuff(filePath: string): StaticAnalysisFinding[] {
+  if (!isCliAvailable('ruff')) return []
+  try {
+    const res = spawnSync('ruff', ['check', '--output-format', 'json', filePath], {
+      encoding: 'utf8',
+      timeout: 8000
+    })
+    if (!res.stdout) return []
+    const parsed = JSON.parse(res.stdout)
+    if (!Array.isArray(parsed)) return []
+    return parsed.slice(0, 25).map((d: any) => ({
+      line: d.location?.row,
+      severity: 'warning',
+      message: d.message || 'Ruff issue',
+      rule: d.code || 'ruff',
+      tool: 'ruff' as const
+    }))
+  } catch {
+    return []
+  }
+}
+
+function runSemgrep(filePath: string): StaticAnalysisFinding[] {
+  if (!isCliAvailable('semgrep')) return []
+  try {
+    const res = spawnSync(
+      'semgrep',
+      ['scan', '--quiet', '--json', '--config', 'auto', filePath],
+      {encoding: 'utf8', timeout: 15000}
+    )
+    if (!res.stdout) return []
+    const parsed = JSON.parse(res.stdout)
+    const results = Array.isArray(parsed?.results) ? parsed.results : []
+    return results.slice(0, 25).map((r: any) => ({
+      line: r.start?.line,
+      severity: r.extra?.severity === 'ERROR' ? 'error' : 'warning',
+      message: r.extra?.message || r.check_id || 'Semgrep finding',
+      rule: r.check_id || 'semgrep',
+      tool: 'semgrep' as const
+    }))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Lightweight fallback heuristics for security/runtime footguns when CLI
+ * linters are not installed.
+ */
+function runLightHeuristics(content: string, ext: string): StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = []
   const lines = content.split('\n')
 
   lines.forEach((line, idx) => {
     const lineNum = idx + 1
     const trimmed = line.trim()
+    if (trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('*')) {
+      return
+    }
 
-    // Check for TypeScript syntax issues
-    if (trimmed.includes('interface') && !trimmed.includes('{')) {
+    if (/\beval\s*\(/.test(line)) {
       findings.push({
         line: lineNum,
         severity: 'error',
-        message: 'Interface declaration missing opening brace',
-        rule: 'ts-syntax'
+        message: 'Avoid eval() — potential code injection risk',
+        rule: 'no-eval',
+        tool: 'heuristic'
       })
     }
 
-    // Check for type assertion issues
-    if (trimmed.match(/<[^>]+>\s*[^=]/) && !trimmed.includes('extends')) {
-      findings.push({
-        line: lineNum,
-        severity: 'warning',
-        message: 'Potential type assertion - consider using as keyword',
-        rule: 'ts-style'
-      })
+    if (ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx') {
+      if (/dangerouslySetInnerHTML/.test(line)) {
+        findings.push({
+          line: lineNum,
+          severity: 'warning',
+          message: 'dangerouslySetInnerHTML used — ensure input is sanitized',
+          rule: 'xss-dangerously-set-html',
+          tool: 'heuristic'
+        })
+      }
+      if (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*\$\{/i.test(line)) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Possible SQL injection via string interpolation',
+          rule: 'sql-injection',
+          tool: 'heuristic'
+        })
+      }
     }
 
-    // Check for async/await without error handling
-    if (
-      trimmed.includes('await') &&
-      !trimmed.includes('try') &&
-      !trimmed.includes('catch') &&
-      !line.includes('.catch(') &&
-      !line.includes('await Promise.')
-    ) {
-      findings.push({
-        line: lineNum,
-        severity: 'warning',
-        message: 'Await without error handling',
-        rule: 'async-error'
-      })
-    }
-
-    // Check for console.log in production code
-    if (
-      trimmed.includes('console.log') ||
-      trimmed.includes('console.warn') ||
-      trimmed.includes('console.error')
-    ) {
-      findings.push({
-        line: lineNum,
-        severity: 'warning',
-        message: 'Console statement detected',
-        rule: 'no-console'
-      })
-    }
-
-    // Check for any type usage (warning)
-    if (
-      trimmed.includes(': any') ||
-      trimmed.includes('any[]') ||
-      trimmed.includes('any>')
-    ) {
-      findings.push({
-        line: lineNum,
-        severity: 'warning',
-        message: 'Using any type reduces type safety',
-        rule: 'no-any'
-      })
+    if (ext === 'py') {
+      if (/\b(?:pickle\.loads|yaml\.load\s*\((?!.*Loader=))/.test(line)) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Unsafe deserialization detected',
+          rule: 'unsafe-deserialization',
+          tool: 'heuristic'
+        })
+      }
     }
   })
 
@@ -152,53 +255,63 @@ function analyzeTypeScriptEnhanced(content: string): StaticAnalysisFinding[] {
 }
 
 /**
- * Main static analysis function
- * Analyzes file content and returns findings
+ * Main static analysis entrypoint.
+ * Always runs built-in secret scanning + auto-detected CLI analyzers + lightweight heuristics.
  */
 export async function analyzeStatic(
   content: string,
   filename: string
 ): Promise<StaticAnalysisResult> {
-  const ext = filename.split('.').pop()?.toLowerCase()
-  let findings: StaticAnalysisFinding[] = []
+  const ext = filename.split('.').pop()?.toLowerCase() || ''
+  const findings: StaticAnalysisFinding[] = [...scanForSecrets(content)]
 
-  switch (ext) {
-    case 'py':
-      findings = analyzePythonBasic(content)
-      break
-    case 'js':
-    case 'jsx':
-    case 'ts':
-    case 'tsx':
-      findings = analyzeTypeScriptEnhanced(content)
-      break
-    default:
-      // No static analysis for other file types
-      break
+  const isJsTs = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs'].includes(ext)
+  const isPy = ext === 'py'
+
+  if (isJsTs || isPy) {
+    const cliFindings = withTempFile(filename, content, fullPath => {
+      const collected: StaticAnalysisFinding[] = []
+      if (isJsTs) collected.push(...runOxlint(fullPath))
+      if (isPy) collected.push(...runRuff(fullPath))
+      collected.push(...runSemgrep(fullPath))
+      return collected
+    })
+    findings.push(...cliFindings)
   }
+
+  findings.push(...runLightHeuristics(content, ext))
+
+  // Deduplicate identical (line, rule) findings
+  const seen = new Set<string>()
+  const deduped = findings.filter(f => {
+    const key = `${f.line ?? 0}:${f.rule ?? ''}:${f.message}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 
   return {
     filename,
-    findings
+    findings: deduped
   }
 }
 
 /**
- * Format static analysis findings for injection into LLM prompt
- * Bug Fix #2: Always return content so LLM knows analysis was performed
+ * Format static analysis findings for injection into the LLM prompt.
  */
 export function formatStaticAnalysisFindings(
   findings: StaticAnalysisFinding[]
 ): string {
   if (findings.length === 0) {
-    return 'Static analysis: No syntax errors or common issues detected.'
+    return 'Static analysis: No secrets, syntax errors, or high-signal issues detected.'
   }
 
   const formatted = findings
     .map(f => {
-      const line = f.line ? ` line ${f.line}` : ''
-      const rule = f.rule ? ` [${f.rule}]` : ''
-      return `- ${f.severity.toUpperCase()}${line}${rule}: ${f.message}`
+      const tool = f.tool ? `[${f.tool}] ` : ''
+      const line = f.line ? `line ${f.line} ` : ''
+      const rule = f.rule ? `[${f.rule}]` : ''
+      return `- ${f.severity.toUpperCase()} ${tool}${line}${rule}: ${f.message}`
     })
     .join('\n')
 

@@ -51,34 +51,74 @@ export class Options {
 
   strictMode: boolean // When true, posts style/naming issues. When false, skips them to avoid "eslint bot syndrome"
 
+  static getEnvModel(): string {
+    return (
+      process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-oss-120b:free'
+    )
+  }
+
+  static getEnvLightModel(): string {
+    return (
+      process.env.OPENROUTER_LIGHT_MODEL?.trim() || Options.getEnvModel()
+    )
+  }
+
+  static getEnvPaidModel(): string {
+    return (
+      process.env.OPENROUTER_PAID_MODEL?.trim() || Options.getEnvModel()
+    )
+  }
+
+  static getEnvAutofixModel(): string {
+    return (
+      process.env.OPENROUTER_AUTOFIX_MODEL?.trim() || Options.getEnvPaidModel()
+    )
+  }
+
+  static getEnvPlanModel(): string {
+    return (
+      process.env.OPENROUTER_PLAN_MODEL?.trim() || Options.getEnvPaidModel()
+    )
+  }
+
+  static getEnvFallbackModels(): string[] {
+    const raw = process.env.OPENROUTER_FALLBACK_MODELS
+    if (raw && raw.trim().length > 0) {
+      return raw
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+    }
+    return Options.FREE_TIER_MODELS
+  }
+
   static readonly FREE_TIER_MODELS = [
     'openai/gpt-oss-120b:free',
     'openai/gpt-oss-20b',
     'qwen/qwen3-235b-a22b-2507'
   ]
 
-  // Primary model for paid tier: qwen for everything (review, autofix, plan)
-  static readonly PAID_PRIMARY_MODEL = 'qwen/qwen3-235b-a22b-2507'
-  // Paid fallback if qwen fails
+  // Primary model for paid tier (env-overridable)
+  static get PAID_PRIMARY_MODEL(): string {
+    return Options.getEnvPaidModel()
+  }
+  // Paid fallback if primary fails
   static readonly PAID_FALLBACK_MODEL = 'openai/gpt-oss-120b'
 
-  static readonly PAID_REVIEW_FALLBACKS = [
-    'qwen/qwen3-235b-a22b-2507',
-    'openai/gpt-oss-120b'
-  ]
+  static get PAID_REVIEW_FALLBACKS(): string[] {
+    return Options.getEnvFallbackModels()
+  }
 
-  static readonly PAID_AUTOFIX_FALLBACKS = [
-    'qwen/qwen3-235b-a22b-2507',
-    'openai/gpt-oss-120b'
-  ]
+  static get PAID_AUTOFIX_FALLBACKS(): string[] {
+    return Options.getEnvFallbackModels()
+  }
 
-  static readonly PAID_PLAN_FALLBACKS = [
-    'qwen/qwen3-235b-a22b-2507',
-    'openai/gpt-oss-120b'
-  ]
+  static get PAID_PLAN_FALLBACKS(): string[] {
+    return Options.getEnvFallbackModels()
+  }
 
-  static selectReviewModel(totalLinesChanged: number): string {
-    return 'qwen/qwen3-235b-a22b-2507'
+  static selectReviewModel(_totalLinesChanged: number): string {
+    return Options.getEnvPaidModel()
   }
 
   static readonly HEAVY_MODELS = [

@@ -50,17 +50,31 @@ function normalizeForDedup(description: string): string {
     .trim()
 }
 
-function extractSemanticKey(description: string, type: string): string {
+/**
+ * Includes normalized file path so identical issue patterns in DIFFERENT files
+ * are never falsely suppressed as duplicates.
+ */
+function extractSemanticKey(
+  path: string,
+  description: string,
+  type: string
+): string {
   const normalized = description
     .toLowerCase()
-    .replace(/\b(may|might|could|possible|possibly|perhaps|maybe|seems|appears|probably|usually|generally|mostly|sometimes|often)\b/g, '')
-    .replace(/\b(the|a|an|is|are|was|were|be|been|being|there|this|that|these|those|in|on|at|for|with|by|from|to|of|it|its|their|them|they|not|will|would|should|can|could|have|has|had|what|which|who|when|where|how|also|very|just|some|any|each|every|both|such)\b/g, '')
+    .replace(
+      /\b(may|might|could|possible|possibly|perhaps|maybe|seems|appears|probably|usually|generally|mostly|sometimes|often)\b/g,
+      ''
+    )
+    .replace(
+      /\b(the|a|an|is|are|was|were|be|been|being|there|this|that|these|those|in|on|at|for|with|by|from|to|of|it|its|their|them|they|not|will|would|should|can|could|have|has|had|what|which|who|when|where|how|also|very|just|some|any|each|every|both|such)\b/g,
+      ''
+    )
     .replace(/[^\w\s-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   const words = normalized.split(' ').filter(w => w.length > 3)
   const keyTerms = words.slice(0, 5).join(' ')
-  return `${normalizeType(type)}:${keyTerms}`
+  return `${normalizePath(path)}:${normalizeType(type)}:${keyTerms}`
 }
 
 function generateSemanticHash(
@@ -79,7 +93,10 @@ function generateSemanticHash(
   return simpleHash(sig)
 }
 
-class DedupCache {
+/**
+ * Scoped per-PR dedup cache to prevent concurrent PRs from wiping each other's state.
+ */
+export class DedupCache {
   private store = new Map<string, string>()
 
   async isDuplicate(key: string): Promise<boolean> {
@@ -101,8 +118,43 @@ class DedupCache {
   async cleanup(): Promise<void> {
     this.store.clear()
   }
+
+  async isDuplicateIssue(
+    path: string,
+    type: string,
+    startLine: number,
+    endLine: number,
+    description: string
+  ): Promise<boolean> {
+    const hash = generateSemanticHash(path, type, startLine, endLine, description)
+    if (await this.isDuplicate(hash)) return true
+
+    const semKey = simpleHash(extractSemanticKey(path, description, type))
+    if (await this.isDuplicate(`semantic:${semKey}`)) return true
+
+    return false
+  }
+
+  async registerIssue(
+    path: string,
+    type: string,
+    startLine: number,
+    endLine: number,
+    description: string
+  ): Promise<void> {
+    const hash = generateSemanticHash(path, type, startLine, endLine, description)
+    await this.add(hash)
+    await this.add(
+      `semantic:${simpleHash(extractSemanticKey(path, description, type))}`
+    )
+  }
 }
 
+export function createDedupCache(): DedupCache {
+  return new DedupCache()
+}
+
+// Default module-level cache retained for single-PR helpers and unit tests
 const dedupCache = new DedupCache()
 
 export async function isDuplicateIssue(
@@ -112,13 +164,7 @@ export async function isDuplicateIssue(
   endLine: number,
   description: string
 ): Promise<boolean> {
-  const hash = generateSemanticHash(path, type, startLine, endLine, description)
-  if (await dedupCache.isDuplicate(hash)) return true
-
-  const semKey = simpleHash(extractSemanticKey(description, type))
-  if (await dedupCache.isDuplicate(`semantic:${semKey}`)) return true
-
-  return false
+  return dedupCache.isDuplicateIssue(path, type, startLine, endLine, description)
 }
 
 export async function registerIssue(
@@ -128,9 +174,7 @@ export async function registerIssue(
   endLine: number,
   description: string
 ): Promise<void> {
-  const hash = generateSemanticHash(path, type, startLine, endLine, description)
-  await dedupCache.add(hash)
-  await dedupCache.add(`semantic:${simpleHash(extractSemanticKey(description, type))}`)
+  return dedupCache.registerIssue(path, type, startLine, endLine, description)
 }
 
 export async function clearDedupCache(): Promise<void> {
