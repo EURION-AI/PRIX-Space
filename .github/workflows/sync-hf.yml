@@ -1,0 +1,52 @@
+name: Deploy to Hugging Face Spaces
+
+on:
+  push:
+    branches:
+      - preview
+      - main
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Target Hugging Face Space"
+        required: true
+        type: choice
+        options:
+          - preview
+          - production
+        default: preview
+
+jobs:
+  deploy-preview:
+    name: Deploy to Prix-Preview
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/preview') || (github.event_name == 'workflow_dispatch' && inputs.target == 'preview')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Push to Prix-Preview Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          git push --force "https://Rachit-Tw:${HF_TOKEN}@huggingface.co/spaces/Rachit-Tw/Prix-Preview" HEAD:main
+
+  deploy-production:
+    name: Deploy to PRININIT (Production)
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.target == 'production')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: true
+
+      - name: Push to PRININIT Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          git push --force "https://Rachit-Tw:${HF_TOKEN}@huggingface.co/spaces/Rachit-Tw/PRININIT" HEAD:main
