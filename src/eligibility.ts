@@ -1,4 +1,5 @@
 import {db} from './supabase'
+import {evaluateBudgetMode, getUserSpentUsd, type BudgetEvaluation} from './budget'
 
 export type OperationType = 'review' | 'fix' | 'plan'
 
@@ -12,6 +13,7 @@ export interface EligibilityResult {
   dailyUsed?: number
   dailyLimit?: number
   warning?: string
+  budget?: BudgetEvaluation
 }
 
 const UPGRADE_LINK = 'https://www.prixai.xyz/dashboard/settings/billing'
@@ -160,7 +162,15 @@ export async function verifyEligibility(
     if (isPrivate) {
       return {eligible: false, reason: 'Private repositories require a Pro plan.', plan}
     }
-    return {eligible: true, plan, usageUsed: combined, usageLimit: 400}
+    const starterBudget = evaluateBudgetMode(plan, getUserSpentUsd(githubId), d.usage_limit_cap)
+    return {
+      eligible: true,
+      plan,
+      usageUsed: combined,
+      usageLimit: 400,
+      budget: starterBudget,
+      warning: starterBudget.warning
+    }
   }
 
   // ─── PRO TIER ────────────────────────────────────────────────
@@ -172,11 +182,19 @@ export async function verifyEligibility(
         usageUsed: monthly_grand_total, usageLimit: 1000
       }
     }
-    let warning: string | undefined
+    const proBudget = evaluateBudgetMode(plan, getUserSpentUsd(githubId), d.usage_limit_cap)
+    let warning: string | undefined = proBudget.warning
     if (monthly_grand_total >= 800) {
       warning = `⚠️ We are detecting very high usage from your account. Please prevent abuse to avoid getting rate limited.`
     }
-    return {eligible: true, plan, usageUsed: monthly_grand_total, usageLimit: 1000, warning}
+    return {
+      eligible: true,
+      plan,
+      usageUsed: monthly_grand_total,
+      usageLimit: 1000,
+      warning,
+      budget: proBudget
+    }
   }
 
   return {eligible: true, plan}
