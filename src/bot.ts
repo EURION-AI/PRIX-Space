@@ -40,6 +40,40 @@ export interface TokenUsage {
   model: string
 }
 
+export interface AgentToolDefinition {
+  type: 'function'
+  function: {
+    name: string
+    description: string
+    parameters: Record<string, unknown>
+  }
+}
+
+export interface AgentToolResult {
+  toolName: string
+  args: Record<string, unknown>
+  output: string
+  error?: boolean
+}
+
+export interface ChatWithToolsOptions {
+  systemPrompt: string
+  userPrompt: string
+  tools: AgentToolDefinition[]
+  executeTool: (name: string, args: Record<string, unknown>) => Promise<string>
+  maxTurns?: number
+  maxToolCalls?: number
+  maxTokens?: number
+  modelOverride?: string
+}
+
+export interface ChatWithToolsResult {
+  text: string
+  toolCalls: AgentToolResult[]
+  turnsUsed: number
+  hitBudget: boolean
+}
+
 export class AllModelsFailedError extends Error {
   constructor(message = 'All AI models failed after exhausting fallback chain') {
     super(message)
@@ -393,6 +427,169 @@ export class Bot {
     } catch (err: any) {
       error(`Structured chat failed: ${err?.message || err}`)
       return null
+    }
+  }
+
+  /**
+   * Bounded OpenRouter tool-calling loop for Tier 2 agentic investigation.
+   * Keeps the static system prompt first for OpenRouter sticky KV cache hits,
+   * enforces strict maxTurns & maxToolCalls caps, and records usage per turn.
+   */
+  async chatWithTools(opts: ChatWithToolsOptions): Promise<ChatWithToolsResult> {
+    const start = Date.now()
+    const maxTurns = Math.max(1, Math.min(opts.maxTurns ?? 4, 8))
+    const maxToolCalls = Math.max(1, Math.min(opts.maxToolCalls ?? 6, 16))
+    const targetModel = opts.modelOverride?.trim() || this.currentModel
+    const allModels = buildFallbackChain(targetModel, this.fallbackModels)
+    const provider = this.buildProviderConfig(true)
+
+    const messages: Array<Record<string, any>> = []
+    const sys = this.buildStaticSystemMessage(opts.systemPrompt)
+    if (sys) messages.push({role: 'system', content: sys})
+    messages.push({role: 'user', content: opts.userPrompt})
+
+    const recordedToolCalls: AgentToolResult[] = []
+    let turnsUsed = 0
+    let hitBudget = false
+
+    for (let turn = 0; turn < maxTurns; turn++) {
+      turnsUsed++
+      const payload: Record<string, any> = {
+        model: targetModel,
+        temperature: this.options.modelTemperature,
+        max_tokens: opts.maxTokens ?? 1200,
+        messages,
+        tools: opts.tools,
+        tool_choice: 'auto',
+        usage: {include: true}
+      }
+      if (allModels.length > 0) {
+        payload.models = [targetModel, ...allModels]
+      }
+      if (provider) {
+        payload.provider = provider
+      }
+
+      const estimatedTokens =
+        getTokenCount(JSON.stringify(messages)) + (opts.maxTokens ?? 1200)
+      await TokenThrottler.throttle(estimatedTokens)
+
+      let response: any
+      try {
+        response = await this.client.chat.completions.create(payload as any)
+      } catch (err: any) {
+        warning(
+          `chatWithTools turn ${turn + 1} failed on ${targetModel}: ${err?.message || err}`
+        )
+        return {
+          text: '',
+          toolCalls: recordedToolCalls,
+          turnsUsed,
+          hitBudget
+        }
+      }
+
+      const choice = response?.choices?.[0]?.message
+      const text = typeof choice?.content === 'string' ? choice.content : ''
+      const toolCalls = Array.isArray(choice?.tool_calls) ? choice.tool_calls : []
+
+      this.recordUsage(response, opts.userPrompt, text)
+
+      if (toolCalls.length === 0) {
+        info(
+          `AI agent loop completed in ${turnsUsed} turn(s), ${recordedToolCalls.length} tool call(s), ${Date.now() - start} ms`
+        )
+        return {
+          text,
+          toolCalls: recordedToolCalls,
+          turnsUsed,
+          hitBudget
+        }
+      }
+
+      // Append assistant message with tool_calls verbatim for next turn
+      messages.push({
+        role: 'assistant',
+        content: text || null,
+        tool_calls: toolCalls
+      })
+
+      for (const call of toolCalls) {
+        if (recordedToolCalls.length >= maxToolCalls) {
+          hitBudget = true
+          messages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: 'Tool call budget reached. Provide your final JSON verdict now.'
+          })
+          continue
+        }
+
+        const toolName = call?.function?.name || ''
+        let parsedArgs: Record<string, unknown> = {}
+        try {
+          parsedArgs = call?.function?.arguments
+            ? JSON.parse(call.function.arguments)
+            : {}
+        } catch {
+          parsedArgs = {}
+        }
+
+        let output = ''
+        let isError = false
+        try {
+          output = await opts.executeTool(toolName, parsedArgs)
+        } catch (err: any) {
+          isError = true
+          output = `Tool error (${toolName}): ${err?.message || err}`
+        }
+
+        recordedToolCalls.push({
+          toolName,
+          args: parsedArgs,
+          output,
+          error: isError
+        })
+
+        messages.push({
+          role: 'tool',
+          tool_call_id: call.id,
+          content: output
+        })
+      }
+
+      if (hitBudget) break
+    }
+
+    // Budget exhausted: request one final summary turn with no tools
+    hitBudget = true
+    try {
+      messages.push({
+        role: 'user',
+        content:
+          'Tool budget reached. Respond ONLY with your final JSON verdict based on the evidence gathered so far.'
+      })
+      const {text, response} = await this.requestCompletion(
+        messages.filter(m => m.role === 'system' || m.role === 'user' || m.role === 'assistant').map(m => ({
+          role: m.role as 'system' | 'user' | 'assistant',
+          content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '')
+        })),
+        {maxTokens: opts.maxTokens ?? 900}
+      )
+      this.recordUsage(response, opts.userPrompt, text)
+      return {
+        text,
+        toolCalls: recordedToolCalls,
+        turnsUsed,
+        hitBudget
+      }
+    } catch {
+      return {
+        text: '',
+        toolCalls: recordedToolCalls,
+        turnsUsed,
+        hitBudget
+      }
     }
   }
 

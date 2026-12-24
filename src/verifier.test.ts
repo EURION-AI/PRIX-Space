@@ -1,4 +1,10 @@
-import {verifyIssues, type VerifierClient} from './verifier'
+import {
+  verifyIssues,
+  detectAiAuthoredPR,
+  selectJudgeModel,
+  judgeAllIssues,
+  type VerifierClient
+} from './verifier'
 import type {ReviewIssue} from './schemas'
 
 const makeIssue = (overrides: Partial<ReviewIssue> = {}): ReviewIssue => ({
@@ -83,5 +89,66 @@ describe('verifier (Pass-2 critic)', () => {
     const res = await verifyIssues([makeIssue()], patch, patch, 'src/db.ts', client, false)
     expect(res.kept).toHaveLength(1)
     expect(chatStructured).not.toHaveBeenCalled()
+  })
+})
+
+describe('global judge & model inversion', () => {
+  const origJudge = process.env.OPENROUTER_JUDGE_MODEL
+
+  afterEach(() => {
+    if (origJudge) {
+      process.env.OPENROUTER_JUDGE_MODEL = origJudge
+    } else {
+      delete process.env.OPENROUTER_JUDGE_MODEL
+    }
+  })
+
+  test('detects AI-authored PRs from branch prefixes and commit trailers', () => {
+    expect(detectAiAuthoredPR(['feat: add login'], 'cursor/fix-auth').isAiAuthored).toBe(true)
+    expect(
+      detectAiAuthoredPR(['fix: bug\n\nCo-Authored-By: Claude <noreply@anthropic.com>'], 'feat/ui')
+        .detectedAuthor
+    ).toBe('anthropic')
+    expect(detectAiAuthoredPR(['feat: human commit'], 'feat/profile').isAiAuthored).toBe(false)
+  })
+
+  test('selects opposing OPENROUTER_JUDGE_MODEL when configured', () => {
+    process.env.OPENROUTER_JUDGE_MODEL = 'qwen/qwen3.7-flash'
+    expect(
+      selectJudgeModel('deepseek/deepseek-v4.1-flash', {
+        isAiAuthored: true,
+        detectedAuthor: 'anthropic',
+        reason: 'trailer'
+      })
+    ).toBe('qwen/qwen3.7-flash')
+  })
+
+  test('scores, deduplicates, and filters below minScore', async () => {
+    const client: VerifierClient = {
+      chatStructured: jest.fn().mockResolvedValue({
+        judgments: [
+          {index: 0, score: 9, keep: true},
+          {index: 1, score: 8, keep: true, duplicateOf: 0, reason: 'Same root cause'},
+          {index: 2, score: 5, keep: true, reason: 'Minor nitpick'}
+        ]
+      }),
+      chat: jest.fn()
+    }
+
+    const res = await judgeAllIssues(
+      [
+        {...makeIssue({title: 'SQLi main'}), filename: 'src/db.ts', agent: 'security'},
+        {...makeIssue({title: 'SQLi dup'}), filename: 'src/db.ts', agent: 'bug-logic'},
+        {...makeIssue({title: 'Minor hint'}), filename: 'src/util.ts', agent: 'perf-breaking'}
+      ],
+      client,
+      {minScore: 7, enabled: true}
+    )
+
+    expect(res.kept).toHaveLength(1)
+    expect(res.kept[0].title).toBe('SQLi main')
+    expect(res.kept[0].judgeScore).toBe(9)
+    expect(res.rejected).toHaveLength(2)
+    expect(res.rejected[0].reason).toContain('Duplicate of issue #0')
   })
 })

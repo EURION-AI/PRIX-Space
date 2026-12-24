@@ -180,3 +180,253 @@ export async function verifyIssues(
     return {kept: candidates, rejected}
   }
 }
+
+// ============================================================================
+// Global PR-Wide Judge & Model Inversion
+// ============================================================================
+
+export interface AiAuthoredDetection {
+  isAiAuthored: boolean
+  detectedAuthor: string | null
+  reason: string | null
+}
+
+const AI_BRANCH_PATTERNS: Array<{pattern: RegExp; author: string}> = [
+  {pattern: /^(?:cursor|copilot|codex|devin|claude|aider|sweep)\//i, author: 'ai-agent'},
+  {pattern: /^claude\//i, author: 'anthropic'},
+  {pattern: /^codex\//i, author: 'openai'},
+  {pattern: /^copilot\//i, author: 'openai'},
+  {pattern: /^cursor\//i, author: 'cursor'}
+]
+
+const AI_TRAILER_PATTERNS: Array<{pattern: RegExp; author: string}> = [
+  {pattern: /co-authored-by:\s*claude|generated\s+(?:with|by)\s+claude/i, author: 'anthropic'},
+  {pattern: /co-authored-by:\s*(?:openai|codex|chatgpt)|generated\s+by\s+codex/i, author: 'openai'},
+  {pattern: /co-authored-by:\s*copilot/i, author: 'openai'},
+  {pattern: /co-authored-by:\s*cursor|cursor-agent/i, author: 'cursor'},
+  {pattern: /co-authored-by:\s*devin|devin-ai-integration/i, author: 'devin'}
+]
+
+/**
+ * Detect whether a PR was likely authored by an AI coding agent so PRIX
+ * can apply model inversion (reviewing with a different model family).
+ */
+export function detectAiAuthoredPR(
+  commitMessages: string[],
+  branchName?: string
+): AiAuthoredDetection {
+  if (branchName) {
+    for (const rule of AI_BRANCH_PATTERNS) {
+      if (rule.pattern.test(branchName.trim())) {
+        return {
+          isAiAuthored: true,
+          detectedAuthor: rule.author,
+          reason: `branch prefix "${branchName}"`
+        }
+      }
+    }
+  }
+
+  for (const msg of commitMessages) {
+    for (const rule of AI_TRAILER_PATTERNS) {
+      if (rule.pattern.test(msg)) {
+        return {
+          isAiAuthored: true,
+          detectedAuthor: rule.author,
+          reason: `commit trailer matched ${rule.author}`
+        }
+      }
+    }
+  }
+
+  return {isAiAuthored: false, detectedAuthor: null, reason: null}
+}
+
+/**
+ * Choose judge model: uses OPENROUTER_JUDGE_MODEL when set (and always
+ * prefers a distinct model family when model inversion is triggered).
+ */
+export function selectJudgeModel(
+  primaryModel: string,
+  detection: AiAuthoredDetection
+): string {
+  const configuredJudge = process.env.OPENROUTER_JUDGE_MODEL?.trim()
+  if (configuredJudge && configuredJudge !== primaryModel) {
+    return configuredJudge
+  }
+  if (detection.isAiAuthored && configuredJudge) {
+    return configuredJudge
+  }
+  return primaryModel
+}
+
+export interface GlobalJudgeIssue extends ReviewIssue {
+  filename: string
+  agent?: string
+  evidence?: string
+}
+
+export interface GlobalJudgeResult {
+  kept: Array<GlobalJudgeIssue & {judgeScore: number}>
+  rejected: Array<{issue: GlobalJudgeIssue; judgeScore: number; reason: string}>
+}
+
+const GlobalJudgeSchema = z.object({
+  judgments: z.array(
+    z.object({
+      index: z.number().int().min(0),
+      score: z.number().min(0).max(10),
+      keep: z.boolean(),
+      duplicateOf: z.number().int().min(0).nullable().optional(),
+      reason: z.string().optional()
+    })
+  )
+})
+
+const GLOBAL_JUDGE_JSON_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['judgments'],
+  properties: {
+    judgments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['index', 'score', 'keep'],
+        properties: {
+          index: {type: 'integer', minimum: 0},
+          score: {type: 'number', minimum: 0, maximum: 10},
+          keep: {type: 'boolean'},
+          duplicateOf: {type: ['integer', 'null'], minimum: 0},
+          reason: {type: 'string'}
+        }
+      }
+    }
+  }
+}
+
+const GLOBAL_JUDGE_SYSTEM_PROMPT = `You are PRIX's Global Meta-Judge.
+You see ALL candidate review comments across the entire PR at once.
+Score each candidate 0–10 on (severity × confidence × actionability):
+- 9–10: Definite critical bug, security vulnerability, data loss, or production crash.
+- 7–8: Real bug, race condition, meaningful perf regression, or breaking API change.
+- 4–6: Minor/speculative/debatable observation — DROP.
+- 0–3: False positive, style nitpick, hallucination, or already handled — DROP.
+
+Also deduplicate overlapping comments describing the same root cause (keep the highest-quality one and set duplicateOf on the others).
+Return strict JSON matching the schema.`
+
+/**
+ * PR-wide Global Judge that scores, deduplicates, and filters candidate issues
+ * across all files and specialist agents in a single call.
+ */
+export async function judgeAllIssues(
+  candidates: GlobalJudgeIssue[],
+  client: VerifierClient,
+  opts?: {
+    minScore?: number
+    repoRulesSummary?: string
+    prSummary?: string
+    enabled?: boolean
+  }
+): Promise<GlobalJudgeResult> {
+  if (candidates.length === 0) return {kept: [], rejected: []}
+
+  const enabled = opts?.enabled ?? process.env.OPENROUTER_ENABLE_VERIFIER !== 'false'
+  const minScore =
+    opts?.minScore ?? parseFloat(process.env.PRIX_MIN_ISSUE_SCORE || '7')
+
+  if (!enabled) {
+    return {
+      kept: candidates.map(issue => ({...issue, judgeScore: 8})),
+      rejected: []
+    }
+  }
+
+  const compact = candidates.map((issue, index) => ({
+    index,
+    file: issue.filename,
+    lines: `${issue.startLine}-${issue.endLine}`,
+    agent: issue.agent || 'review',
+    severity: issue.severity,
+    type: issue.type,
+    confidence: issue.confidence,
+    title: issue.title,
+    description: issue.description.slice(0, 400),
+    evidence: issue.evidence?.slice(0, 240)
+  }))
+
+  const userPrompt = [
+    opts?.prSummary ? `PR Context: ${opts.prSummary.slice(0, 600)}\n` : '',
+    opts?.repoRulesSummary
+      ? `Repo Rules / Learned Constraints:\n${opts.repoRulesSummary.slice(0, 1200)}\n`
+      : '',
+    `Minimum score to keep: ${minScore}/10`,
+    '',
+    'Candidate Issues Across PR:',
+    JSON.stringify(compact, null, 2)
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  try {
+    let parsed: z.infer<typeof GlobalJudgeSchema> | null = null
+    if (typeof client.chatStructured === 'function') {
+      parsed = await client.chatStructured(
+        GLOBAL_JUDGE_SYSTEM_PROMPT,
+        userPrompt,
+        GlobalJudgeSchema,
+        'prix_global_judge',
+        GLOBAL_JUDGE_JSON_SCHEMA
+      )
+    } else {
+      const [raw] = await client.chat(`${GLOBAL_JUDGE_SYSTEM_PROMPT}\n\n${userPrompt}`, {})
+      const match = raw.match(/\{[\s\S]*\}/)
+      if (match) {
+        const res = GlobalJudgeSchema.safeParse(JSON.parse(match[0]))
+        if (res.success) parsed = res.data
+      }
+    }
+
+    if (!parsed) {
+      return {
+        kept: candidates.map(issue => ({...issue, judgeScore: minScore})),
+        rejected: []
+      }
+    }
+
+    const judgmentMap = new Map(parsed.judgments.map(j => [j.index, j]))
+    const kept: Array<GlobalJudgeIssue & {judgeScore: number}> = []
+    const rejected: Array<{issue: GlobalJudgeIssue; judgeScore: number; reason: string}> = []
+
+    candidates.forEach((issue, idx) => {
+      const j = judgmentMap.get(idx)
+      if (!j) {
+        kept.push({...issue, judgeScore: minScore})
+        return
+      }
+      const isDuplicate = typeof j.duplicateOf === 'number' && j.duplicateOf !== idx
+      if (j.keep && !isDuplicate && j.score >= minScore) {
+        kept.push({...issue, judgeScore: j.score})
+      } else {
+        rejected.push({
+          issue,
+          judgeScore: j.score,
+          reason: isDuplicate
+            ? `Duplicate of issue #${j.duplicateOf}`
+            : j.reason || `Score ${j.score}/10 below threshold ${minScore}`
+        })
+      }
+    })
+
+    // Highest-score issues surface first
+    kept.sort((a, b) => b.judgeScore - a.judgeScore)
+    return {kept, rejected}
+  } catch {
+    return {
+      kept: candidates.map(issue => ({...issue, judgeScore: minScore})),
+      rejected: []
+    }
+  }
+}

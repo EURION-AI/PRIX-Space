@@ -81,6 +81,17 @@ export class Options {
     )
   }
 
+  static getEnvJudgeModel(): string {
+    return (
+      process.env.OPENROUTER_JUDGE_MODEL?.trim() || Options.getEnvLightModel()
+    )
+  }
+
+  static getMinIssueScore(): number {
+    const parsed = parseFloat(process.env.PRIX_MIN_ISSUE_SCORE || '7')
+    return Number.isFinite(parsed) ? Math.max(0, Math.min(10, parsed)) : 7
+  }
+
   static getEnvFallbackModels(): string[] {
     const raw = process.env.OPENROUTER_FALLBACK_MODELS
     if (raw && raw.trim().length > 0) {
