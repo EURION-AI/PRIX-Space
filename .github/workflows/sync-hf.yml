@@ -30,7 +30,7 @@ jobs:
 
       - name: Push to Prix-Preview Space
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN_AUTODEPLOY }}
         run: |
           git push --force "https://Rachit-Tw:${HF_TOKEN}@huggingface.co/spaces/Rachit-Tw/Prix-Preview" HEAD:main
 
@@ -47,6 +47,6 @@ jobs:
 
       - name: Push to PRININIT Space
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN_AUTODEPLOY }}
         run: |
           git push --force "https://Rachit-Tw:${HF_TOKEN}@huggingface.co/spaces/Rachit-Tw/PRININIT" HEAD:main
