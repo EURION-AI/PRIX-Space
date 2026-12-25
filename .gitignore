@@ -5,6 +5,9 @@ coverage
 .env
 .env.*
 !.env.example
+env vars/
+env-frontend
+env-backend
 *.log
 logs.txt
 test.txt
