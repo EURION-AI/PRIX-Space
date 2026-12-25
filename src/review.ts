@@ -4290,13 +4290,24 @@ export const run = async (
   prompts: Prompts,
   plan?: string,
   forceOversizeReview?: boolean
-): Promise<{ verifiedSuggestions: VerifiedSuggestion[]; skipped?: boolean }> => {
+): Promise<{
+  verifiedSuggestions: VerifiedSuggestion[]
+  skipped?: boolean
+  metrics?: {
+    operationType: 'review'
+    modelUsed: string
+    tokensUsed: number
+    costUsd: number
+    durationMs: number
+  }
+}> => {
   // Setup logger shim using context.log
   info = (msg: string) => probotContext.log.info(msg)
   warning = (msg: string) => probotContext.log.warn(msg)
   error = (msg: string) => probotContext.log.error(msg)
 
   // ELITE: Start review timing
+  const runStartedAt = Date.now()
   startReviewTimer()
 
   // global 'context' and 'repo' are now Proxy objects linked to ALS
@@ -4332,8 +4343,29 @@ export const run = async (
       plan,
       forceOversizeReview
     )
-    probotContext.log.info(`PRIX Audit completed for PR #${prNumber}`)
-    return result
+    const lightUsage = lightBot.getCumulativeUsage()
+    const heavyUsage = heavyBot.getCumulativeUsage()
+    const tokensUsed = lightUsage.totalTokens + heavyUsage.totalTokens
+    const costUsd = lightUsage.costUsd + heavyUsage.costUsd
+    const modelUsed =
+      heavyUsage.totalTokens > 0
+        ? heavyUsage.model || heavyBot.getCurrentModel()
+        : lightUsage.model || lightBot.getCurrentModel()
+    const durationMs = Date.now() - runStartedAt
+
+    probotContext.log.info(
+      `PRIX Audit completed for PR #${prNumber} (tokens=${tokensUsed}, cost=${costUsd.toFixed(6)}, model=${modelUsed}, ${durationMs}ms)`
+    )
+    return {
+      ...result,
+      metrics: {
+        operationType: 'review',
+        modelUsed,
+        tokensUsed,
+        costUsd,
+        durationMs
+      }
+    }
   } catch (err: any) {
     probotContext.log.error(`PRIX Audit failed: ${err.message}`)
     throw err

@@ -365,7 +365,12 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     try {
                       const githubId = payload.repository.owner.id
                       const repoFullName = payload.repository.full_name
-                      await logAuditCompletion(githubId, repoFullName, prNumber)
+                      await logAuditCompletion(
+                        githubId,
+                        repoFullName,
+                        prNumber,
+                        auditResult.metrics
+                      )
                       app.log.info(
                         `Successfully logged audit completion for ${repoFullName} PR #${prNumber}`
                       )

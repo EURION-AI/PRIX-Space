@@ -1,7 +1,20 @@
 import {db} from './supabase'
-import {evaluateBudgetMode, getUserSpentUsd, type BudgetEvaluation} from './budget'
+import {
+  evaluateBudgetMode,
+  getUserSpentUsd,
+  recordUserSpend,
+  type BudgetEvaluation
+} from './budget'
 
 export type OperationType = 'review' | 'fix' | 'plan'
+
+export interface AuditMetrics {
+  operationType?: OperationType
+  modelUsed?: string | null
+  tokensUsed?: number
+  costUsd?: number
+  durationMs?: number
+}
 
 export interface EligibilityResult {
   eligible: boolean
@@ -207,7 +220,8 @@ export async function verifyEligibility(
 export async function incrementConsumption(
   githubId: number,
   type: 'review' | 'fix' | 'plan',
-  client?: {query: (text: string, params?: any[]) => Promise<any>}
+  client?: {query: (text: string, params?: any[]) => Promise<any>},
+  metrics?: AuditMetrics
 ): Promise<void> {
   const executor = client || db
   const columnMap = {
@@ -217,6 +231,8 @@ export async function incrementConsumption(
   }
 
   const {monthly, total} = columnMap[type]
+  const costUsd = Math.max(0, Number(metrics?.costUsd ?? 0))
+  const tokensUsed = Math.max(0, Math.round(Number(metrics?.tokensUsed ?? 0)))
 
   await executor.query(
     `UPDATE user_consumption 
@@ -224,10 +240,16 @@ export async function incrementConsumption(
          ${total} = ${total} + 1,
          monthly_grand_total = monthly_grand_total + 1,
          prs_reviewed_daily = prs_reviewed_daily + 1,
+         ai_spend_usd = COALESCE(ai_spend_usd, 0) + $2,
+         ai_tokens_monthly = COALESCE(ai_tokens_monthly, 0) + $3,
          updated_at = NOW()
      WHERE github_id = $1`,
-    [githubId]
+    [githubId, costUsd, tokensUsed]
   )
+
+  if (costUsd > 0) {
+    recordUserSpend(githubId, costUsd)
+  }
 }
 
 export async function resetUserConsumption(githubId: number): Promise<void> {
@@ -235,6 +257,7 @@ export async function resetUserConsumption(githubId: number): Promise<void> {
     `UPDATE user_consumption
      SET prs_reviewed_monthly = 0, auto_prs_monthly = 0, issues_planned_monthly = 0,
          monthly_grand_total = 0, prs_reviewed_daily = 0,
+         ai_spend_usd = 0, ai_tokens_monthly = 0,
          last_reset_at = NOW(), last_daily_reset = NOW(),
          updated_at = NOW()
      WHERE github_id = $1`,
@@ -245,15 +268,41 @@ export async function resetUserConsumption(githubId: number): Promise<void> {
 export async function logAuditCompletion(
   githubId: number,
   repoName: string,
-  prNumber: number
+  prNumber: number,
+  metrics?: AuditMetrics
 ): Promise<void> {
+  const operationType: OperationType = metrics?.operationType ?? 'review'
+  const modelUsed = metrics?.modelUsed ?? null
+  const tokensUsed = Math.max(0, Math.round(Number(metrics?.tokensUsed ?? 0)))
+  const costUsd = Math.max(0, Number(metrics?.costUsd ?? 0))
+  const durationMs =
+    metrics?.durationMs !== undefined
+      ? Math.max(0, Math.round(Number(metrics.durationMs)))
+      : null
+
   const client = await db.getPool().connect()
   try {
     await client.query('BEGIN')
-    await incrementConsumption(githubId, 'review', client)
+    await incrementConsumption(githubId, operationType, client, {
+      ...metrics,
+      costUsd,
+      tokensUsed
+    })
     await client.query(
-      'INSERT INTO audit_logs (github_id, repo_name, pr_number) VALUES ($1, $2, $3)',
-      [githubId, repoName, prNumber]
+      `INSERT INTO audit_logs (
+         github_id, repo_name, pr_number,
+         operation_type, model_used, tokens_used, cost_usd, duration_ms
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        githubId,
+        repoName,
+        prNumber,
+        operationType,
+        modelUsed,
+        tokensUsed,
+        costUsd,
+        durationMs
+      ]
     )
     await client.query('COMMIT')
   } catch (e) {
