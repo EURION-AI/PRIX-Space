@@ -26,6 +26,24 @@ export function verifyRazorpayPaymentSignature(
   return timingSafeCompare(expected, signature)
 }
 
+/**
+ * Verifies Razorpay one-time Order payment signature (`order_id|payment_id`).
+ * Distinct from subscription signature (`payment_id|subscription_id`).
+ */
+export function verifyRazorpayOrderPaymentSignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  secret: string
+): boolean {
+  if (!orderId || !paymentId || !signature || !secret) return false
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${orderId}|${paymentId}`, 'utf8')
+    .digest('hex')
+  return timingSafeCompare(expected, signature)
+}
+
 export function verifyRazorpayWebhookSignature(
   rawBody: string | Buffer,
   signature: string,

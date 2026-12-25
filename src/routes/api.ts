@@ -56,10 +56,11 @@ export function registerPrixApiRoutes(
       res.setHeader('Access-Control-Allow-Credentials', 'true')
     }
 
+    res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Prix-Session, X-CSRF-Token'
+      'Content-Type, Authorization, X-Prix-Session, X-CSRF-Token, X-Razorpay-Signature'
     )
 
     if (req.method === 'OPTIONS') {

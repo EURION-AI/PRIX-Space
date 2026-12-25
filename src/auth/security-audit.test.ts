@@ -48,6 +48,7 @@ import {
   assertSubscriptionOwnership,
   assertUpgradeEligible,
   verifyGithubWebhookSignature,
+  verifyRazorpayOrderPaymentSignature,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature
 } from '../billing/security'
@@ -151,6 +152,28 @@ describe('Payment, Webhook & Authorization Guards', () => {
     expect(verifyRazorpayPaymentSignature('pay_111', 'sub_333', valid, secret)).toBe(false)
     expect(verifyRazorpayPaymentSignature('pay_111', 'sub_222', 'bad_sig', secret)).toBe(false)
     expect(verifyRazorpayPaymentSignature('pay_111', 'sub_222', valid, '')).toBe(false)
+  })
+
+  it('verifies Razorpay one-time order upgrade signatures (order_id|payment_id)', () => {
+    const secret = 'rzp_test_secret_456'
+    const valid = crypto
+      .createHmac('sha256', secret)
+      .update('order_999|pay_888')
+      .digest('hex')
+    expect(verifyRazorpayOrderPaymentSignature('order_999', 'pay_888', valid, secret)).toBe(true)
+    // Wrong order of operands must fail
+    expect(verifyRazorpayOrderPaymentSignature('pay_888', 'order_999', valid, secret)).toBe(false)
+    expect(verifyRazorpayOrderPaymentSignature('order_999', 'pay_888', 'invalid', secret)).toBe(false)
+    expect(verifyRazorpayOrderPaymentSignature('order_999', 'pay_888', valid, '')).toBe(false)
+  })
+
+  it('recognizes all 4 paid tiers so webhook renewals never downgrade pro_plus or team', () => {
+    expect(isValidPaidPlan('starter')).toBe(true)
+    expect(isValidPaidPlan('pro')).toBe(true)
+    expect(isValidPaidPlan('pro_plus')).toBe(true)
+    expect(isValidPaidPlan('team')).toBe(true)
+    expect(isValidPaidPlan('free')).toBe(false)
+    expect(isValidPaidPlan('enterprise')).toBe(false)
   })
 
   it('verifies Razorpay webhook HMAC signatures', () => {

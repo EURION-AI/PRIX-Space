@@ -1,5 +1,11 @@
 /**
  * PRIX Auth Routes (GitHub OAuth + Signed Session Cookies)
+ *
+ * Concurrency & performance design:
+ *   - Zero shared mutable state — safe for unlimited simultaneous sign-ins.
+ *   - Atomic `INSERT ... ON CONFLICT (github_id) DO UPDATE ... RETURNING *, (xmax = 0) AS is_new`
+ *     eliminates the extra pre-SELECT round-trip AND the same-user double-tab race.
+ *   - `AbortSignal.timeout()` on all GitHub OAuth HTTP calls so upstream stalls fail fast.
  */
 
 import * as crypto from 'crypto'
@@ -24,6 +30,7 @@ import {
 import {PLAN_LIMITS, validateRedirectUrl} from '../billing/constants'
 
 export const GH_TOKEN_COOKIE_NAME = 'prix_gh_token'
+const OAUTH_TIMEOUT_MS = 8_000
 
 function getAppUrl(): string {
   return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.prixai.xyz').replace(/\/$/, '')
@@ -35,6 +42,104 @@ function getClientIp(req: any): string {
     return fwd.split(',')[0].trim()
   }
   return req.socket?.remoteAddress || 'unknown'
+}
+
+interface GitHubProfile {
+  githubId: number
+  username: string
+  email: string | null
+  avatarUrl: string | null
+}
+
+async function exchangeOAuthCode(code: string, clientId: string, clientSecret: string): Promise<string | null> {
+  const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+    body: JSON.stringify({client_id: clientId, client_secret: clientSecret, code}),
+    signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS)
+  })
+  const tokenData: any = await tokenRes.json().catch(() => ({}))
+  return typeof tokenData?.access_token === 'string' ? tokenData.access_token : null
+}
+
+async function fetchGitHubProfile(accessToken: string): Promise<GitHubProfile | null> {
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    Accept: 'application/vnd.github+json'
+  }
+  const userRes = await fetch('https://api.github.com/user', {
+    headers,
+    signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS)
+  })
+  if (!userRes.ok) return null
+
+  const ghUser: any = await userRes.json()
+  let email: string | null = typeof ghUser.email === 'string' ? ghUser.email : null
+  if (!email) {
+    try {
+      const emailsRes = await fetch('https://api.github.com/user/emails', {
+        headers,
+        signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS)
+      })
+      if (emailsRes.ok) {
+        const emails: any[] = await emailsRes.json()
+        const primary = emails.find(e => e.primary && e.verified) || emails.find(e => e.verified)
+        email = primary?.email || null
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  return {
+    githubId: Number(ghUser.id),
+    username: String(ghUser.login || '').substring(0, 100),
+    email,
+    avatarUrl: typeof ghUser.avatar_url === 'string' ? ghUser.avatar_url : null
+  }
+}
+
+async function attributeReferralIfNew(
+  incomingRef: string,
+  profile: GitHubProfile,
+  clientIp: string,
+  logger: {error: (msg: string) => void}
+): Promise<void> {
+  try {
+    const affRes = await db.query(
+      'SELECT id, github_id, affiliate_code FROM affiliate_users WHERE affiliate_code = $1',
+      [incomingRef]
+    )
+    if (!affRes.rowCount || Number(affRes.rows[0].github_id) === profile.githubId) return
+
+    const aff = affRes.rows[0]
+    const ipHash = process.env.IP_SALT ? hashIP(clientIp) : 'hashed_unavailable'
+    const dup = await db.query(
+      'SELECT id FROM referrals WHERE referred_github_id = $1 OR (referred_ip_hash = $2 AND referred_ip_hash != $3)',
+      [profile.githubId, ipHash, 'hashed_unavailable']
+    )
+    if (dup.rowCount && dup.rowCount > 0) return
+
+    const inserted = await db.query(
+      `INSERT INTO referrals (id, affiliate_id, referred_github_id, referred_username, referred_ip_hash)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT DO NOTHING
+       RETURNING id`,
+      [`ref_${crypto.randomUUID()}`, aff.id, profile.githubId, profile.username, ipHash]
+    )
+    if (inserted.rowCount === 0) return
+
+    await Promise.all([
+      db.query('UPDATE affiliate_users SET referral_count = referral_count + 1 WHERE id = $1', [aff.id]),
+      db.query(
+        `INSERT INTO affiliate_events (event_type, affiliate_id, affiliate_code, referrer_id, conversion_status, metadata)
+         VALUES ('conversion', $1, $2, $3, 'signed_up', $4)`,
+        [aff.id, aff.affiliate_code, profile.githubId, JSON.stringify({username: profile.username})]
+      )
+    ])
+  } catch (refErr: any) {
+    logger.error(`Referral attribution error: ${refErr.message}`)
+  }
 }
 
 export function formatUserResponse(row: any) {
@@ -69,8 +174,7 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
     }
 
     const state = generateOAuthState()
-    const redirectUri =
-      process.env.GITHUB_REDIRECT_URI || `${getAppUrl()}/api/auth/callback`
+    const redirectUri = process.env.GITHUB_REDIRECT_URI || `${getAppUrl()}/api/auth/callback`
 
     const url = new URL('https://github.com/login/oauth/authorize')
     url.searchParams.set('client_id', clientId)
@@ -124,66 +228,21 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
         return res.redirect(`${appUrl}/login?error=server_config`)
       }
 
-      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
-        method: 'POST',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          client_id: clientId,
-          client_secret: clientSecret,
-          code
-        })
-      })
-      const tokenData: any = await tokenRes.json()
-      const accessToken = tokenData?.access_token
+      const accessToken = await exchangeOAuthCode(code, clientId, clientSecret)
       if (!accessToken) {
         res.setHeader('Set-Cookie', clearStateCookie)
         return res.redirect(`${appUrl}/login?error=token_exchange_failed`)
       }
 
-      const userRes = await fetch('https://api.github.com/user', {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: 'application/vnd.github+json'
-        }
-      })
-      if (!userRes.ok) {
+      const profile = await fetchGitHubProfile(accessToken)
+      if (!profile || !Number.isFinite(profile.githubId) || profile.githubId <= 0) {
         res.setHeader('Set-Cookie', clearStateCookie)
         return res.redirect(`${appUrl}/login?error=github_user_failed`)
       }
-      const ghUser: any = await userRes.json()
-      const githubId = Number(ghUser.id)
-      const username = String(ghUser.login || '').substring(0, 100)
-      const avatarUrl = typeof ghUser.avatar_url === 'string' ? ghUser.avatar_url : null
 
-      let email: string | null = typeof ghUser.email === 'string' ? ghUser.email : null
-      if (!email) {
-        try {
-          const emailsRes = await fetch('https://api.github.com/user/emails', {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              Accept: 'application/vnd.github+json'
-            }
-          })
-          if (emailsRes.ok) {
-            const emails: any[] = await emailsRes.json()
-            const primary = emails.find(e => e.primary && e.verified) || emails.find(e => e.verified)
-            email = primary?.email || null
-          }
-        } catch {
-          // non-fatal
-        }
-      }
-
-      // Check if user already exists (for referral attribution)
-      const existing = await db.query('SELECT id, github_installation_id, installation_status FROM users WHERE github_id = $1', [githubId])
-      const isNewUser = existing.rowCount === 0
-      const userId = isNewUser
-        ? `user_${Date.now()}_${githubId}_${crypto.randomUUID().split('-')[0]}`
-        : existing.rows[0].id
-
+      // Single atomic upsert: `(xmax = 0)` accurately detects true INSERT vs UPDATE
+      // even if the same user double-clicks or completes OAuth in two tabs simultaneously.
+      const candidateUserId = `user_${Date.now()}_${profile.githubId}_${crypto.randomUUID().split('-')[0]}`
       const upserted = await db.query(
         `INSERT INTO users (id, github_id, username, email, avatar_url)
          VALUES ($1, $2, $3, $4, $5)
@@ -192,64 +251,37 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
            email = COALESCE(EXCLUDED.email, users.email),
            avatar_url = EXCLUDED.avatar_url,
            updated_at = NOW()
-         RETURNING *`,
-        [userId, githubId, username, email, avatarUrl]
+         RETURNING *, (xmax = 0) AS is_new`,
+        [candidateUserId, profile.githubId, profile.username, profile.email, profile.avatarUrl]
       )
+      const userRow = upserted.rows[0]
+      const isNewUser = userRow.is_new === true
 
-      // Ensure affiliate row exists
-      const affCode = generateAffiliateCode(username)
-      await db.query(
+      // Ensure affiliate row exists in parallel with referral attribution check
+      const affCode = generateAffiliateCode(profile.username)
+      const affUpsertPromise = db.query(
         `INSERT INTO affiliate_users (id, github_id, username, affiliate_code)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (github_id) DO NOTHING`,
-        [`aff_${githubId}_${crypto.randomUUID().split('-')[0]}`, githubId, username, affCode]
+        [`aff_${profile.githubId}_${crypto.randomUUID().split('-')[0]}`, profile.githubId, profile.username, affCode]
       )
 
-      // Attribute referral strictly for NEW users
       const incomingRef = cookies[AFFILIATE_COOKIE_NAME]
       let refMessage = ''
-      if (incomingRef) {
-        if (isNewUser) {
-          try {
-            const affRes = await db.query(
-              'SELECT id, github_id, affiliate_code FROM affiliate_users WHERE affiliate_code = $1',
-              [incomingRef]
-            )
-            if (affRes.rowCount && Number(affRes.rows[0].github_id) !== githubId) {
-              const aff = affRes.rows[0]
-              const ipHash = process.env.IP_SALT ? hashIP(getClientIp(req)) : 'hashed_unavailable'
-              const dup = await db.query(
-                'SELECT id FROM referrals WHERE referred_github_id = $1 OR (referred_ip_hash = $2 AND referred_ip_hash != $3)',
-                [githubId, ipHash, 'hashed_unavailable']
-              )
-              if (dup.rowCount === 0) {
-                await db.query(
-                  `INSERT INTO referrals (id, affiliate_id, referred_github_id, referred_username, referred_ip_hash)
-                   VALUES ($1, $2, $3, $4, $5)`,
-                  [`ref_${crypto.randomUUID()}`, aff.id, githubId, username, ipHash]
-                )
-                await db.query(
-                  'UPDATE affiliate_users SET referral_count = referral_count + 1 WHERE id = $1',
-                  [aff.id]
-                )
-                await db.query(
-                  `INSERT INTO affiliate_events (event_type, affiliate_id, affiliate_code, referrer_id, conversion_status, metadata)
-                   VALUES ('conversion', $1, $2, $3, 'signed_up', $4)`,
-                  [aff.id, aff.affiliate_code, githubId, JSON.stringify({username})]
-                )
-              }
-            }
-          } catch (refErr: any) {
-            logger.error(`Referral attribution error: ${refErr.message}`)
-          }
-        } else {
+      if (incomingRef && isNewUser) {
+        await Promise.all([
+          affUpsertPromise,
+          attributeReferralIfNew(incomingRef, profile, getClientIp(req), logger)
+        ])
+      } else {
+        await affUpsertPromise
+        if (incomingRef && !isNewUser) {
           refMessage = '&message=account_exists_no_referral'
         }
       }
 
-      const sessionToken = signSessionToken({githubId, username})
+      const sessionToken = signSessionToken({githubId: profile.githubId, username: profile.username})
       const encryptedGhToken = encryptSecretCookie(accessToken)
-      const userRow = upserted.rows[0]
       const hasInstall = Boolean(userRow.github_installation_id && userRow.installation_status === 'connected')
       const appName = process.env.GITHUB_APP_NAME || 'prix-ai-automation'
 
@@ -268,6 +300,16 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
           sameSite: 'Lax'
         })
       ]
+      if (incomingRef) {
+        setCookies.push(
+          serializeCookie(AFFILIATE_COOKIE_NAME, '', {
+            maxAge: 0,
+            httpOnly: true,
+            secure: isProd(),
+            sameSite: 'Lax'
+          })
+        )
+      }
       res.setHeader('Set-Cookie', setCookies)
 
       const target = hasInstall
