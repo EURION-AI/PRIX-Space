@@ -1,26 +1,33 @@
 /**
  * PRIX Express API Router
  *
- * Mounts custom HTTP routes under `/api` with CORS and optional shared-secret
- * authentication via `PRIX_API_SECRET`.
+ * Mounts all backend API routes under `/api` with:
+ *   - Strict CORS allowlist + credentials support
+ *   - Constant-time shared-secret verification (`PRIX_API_SECRET`)
+ *   - Raw body capture for exact webhook HMAC verification
+ *   - Hardened Auth, GitHub, Billing (Razorpay/PayPal), and Community sub-routers
  */
 
 import {json} from 'express'
 import {handleMount, createInstallationOctokit} from '../mount'
-
-const DEFAULT_ALLOWED_ORIGINS = [
-  'https://www.prixai.xyz',
-  'https://prixai.xyz',
-  'http://localhost:3000'
-]
+import {timingSafeCompare} from '../auth/session'
+import {getAllowedOrigins} from '../billing/constants'
+import {registerAuthRoutes} from './auth'
+import {registerGithubRoutes} from './github-routes'
+import {registerBillingRoutes} from './billing'
+import {registerCommunityRoutes} from './community'
 
 export function requirePrixApiAuth(req: any, res: any, next: any): void {
   const secret = process.env.PRIX_API_SECRET
   if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(503).json({success: false, error: 'API secret not configured'})
+    }
     return next()
   }
-  const authHeader = req.headers.authorization || ''
-  if (authHeader !== `Bearer ${secret}`) {
+  const authHeader = typeof req.headers?.authorization === 'string' ? req.headers.authorization : ''
+  const expected = `Bearer ${secret}`
+  if (!timingSafeCompare(authHeader, expected)) {
     return res.status(401).json({success: false, error: 'Unauthorized'})
   }
   next()
@@ -30,23 +37,30 @@ export function registerPrixApiRoutes(
   router: any,
   logger: {error: (msg: string) => void}
 ): void {
-  router.use(json())
+  router.use(
+    json({
+      limit: '1mb',
+      verify: (req: any, _res: any, buf: Buffer) => {
+        req.rawBody = buf
+      }
+    })
+  )
 
   // CORS configuration
   router.use((req: any, res: any, next: any) => {
     const origin = req.headers.origin
-    const extraOrigins = (process.env.PRIX_ALLOWED_ORIGINS || '')
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean)
-    const allowedOrigins = [...DEFAULT_ALLOWED_ORIGINS, ...extraOrigins]
+    const allowedOrigins = getAllowedOrigins()
 
     if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin)
+      res.setHeader('Access-Control-Allow-Credentials', 'true')
     }
 
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Prix-Session, X-CSRF-Token'
+    )
 
     if (req.method === 'OPTIONS') {
       res.sendStatus(200)
@@ -55,7 +69,12 @@ export function registerPrixApiRoutes(
     next()
   })
 
-  // Mount Endpoint
+  // Health Check
+  router.get('/health', (_req: any, res: any) => {
+    res.json({ok: true, service: 'prix-api'})
+  })
+
+  // Mount Endpoint (protected by PRIX_API_SECRET)
   router.post('/github/mount', requirePrixApiAuth, async (req: any, res: any) => {
     try {
       const result = await handleMount(req.body)
@@ -66,7 +85,7 @@ export function registerPrixApiRoutes(
     }
   })
 
-  // Toggle Install Endpoint — add/remove a specific repo from the installation
+  // Toggle Install Endpoint (protected by PRIX_API_SECRET)
   router.post(
     '/github/toggle-install',
     requirePrixApiAuth,
@@ -108,8 +127,14 @@ export function registerPrixApiRoutes(
         res.json({success: true})
       } catch (err: any) {
         logger.error(`Toggle Install Error: ${err.message}`)
-        res.status(500).json({success: false, error: err.message})
+        res.status(500).json({success: false, error: 'Failed to toggle repository installation'})
       }
     }
   )
+
+  // Modular Hardened Sub-Routers
+  registerAuthRoutes(router, logger)
+  registerGithubRoutes(router, logger)
+  registerBillingRoutes(router, logger)
+  registerCommunityRoutes(router, logger)
 }
