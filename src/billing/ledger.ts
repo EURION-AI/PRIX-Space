@@ -6,6 +6,7 @@
  */
 
 import {db} from '../supabase'
+import {getEffectiveBudgetCapUsd} from '../budget'
 import {getLimitForPlan, type PaidPlanTier} from './constants'
 
 export async function withTransaction<T>(fn: (client: any) => Promise<T>): Promise<T> {
@@ -72,9 +73,10 @@ export async function activatePaidPlanInTx(
      SET plan = $1, subscription_id = $2, subscription_provider = $3,
          plan_started_at = NOW(), plan_expires_at = NOW() + INTERVAL '30 days',
          billing_day = EXTRACT(DAY FROM NOW()),
-         usage_limit_cap = $4, queued_plan = NULL, updated_at = NOW()
-     WHERE github_id = $5`,
-    [plan, subscriptionId, provider, getLimitForPlan(plan), githubId]
+         usage_limit_cap = $4, ai_budget_cap_usd = $5,
+         queued_plan = NULL, updated_at = NOW()
+     WHERE github_id = $6`,
+    [plan, subscriptionId, provider, getLimitForPlan(plan), getEffectiveBudgetCapUsd(plan), githubId]
   )
   await client.query(
     `INSERT INTO revenue_events (event_type, amount, currency, github_id, subscription_tier, metadata)

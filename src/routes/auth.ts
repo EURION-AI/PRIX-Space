@@ -132,9 +132,10 @@ async function attributeReferralIfNew(
     await Promise.all([
       db.query('UPDATE affiliate_users SET referral_count = referral_count + 1 WHERE id = $1', [aff.id]),
       db.query(
-        `INSERT INTO affiliate_events (event_type, affiliate_id, affiliate_code, referrer_id, conversion_status, metadata)
-         VALUES ('conversion', $1, $2, $3, 'signed_up', $4)`,
-        [aff.id, aff.affiliate_code, profile.githubId, JSON.stringify({username: profile.username})]
+        `INSERT INTO daily_aggregates (date, metric_category, metric_name, total_value, count)
+         VALUES (CURRENT_DATE, 'affiliate', 'signups', 1, 1)
+         ON CONFLICT (date, metric_category, metric_name)
+         DO UPDATE SET total_value = daily_aggregates.total_value + 1, count = daily_aggregates.count + 1`
       )
     ])
   } catch (refErr: any) {
@@ -153,7 +154,7 @@ export function formatUserResponse(row: any) {
     selectedRepos: Array.isArray(row.selected_repos) ? row.selected_repos : [],
     githubInstallationId: row.github_installation_id ? Number(row.github_installation_id) : null,
     installationStatus: row.installation_status || 'disconnected',
-    prsReviewed: Number(row.prs_reviewed || 0),
+    prsReviewed: Number(row.prs_reviewed_total ?? row.prs_reviewed ?? 0),
     subscriptionId: row.subscription_id || null,
     subscriptionProvider: row.subscription_provider || null,
     queuedPlan: row.queued_plan || null,
@@ -161,6 +162,8 @@ export function formatUserResponse(row: any) {
     planExpiresAt: row.plan_expires_at ? new Date(row.plan_expires_at).toISOString() : null,
     billingDay: Number(row.billing_day || 1),
     usageLimitCap: row.usage_limit_cap != null ? Number(row.usage_limit_cap) : PLAN_LIMITS.free,
+    aiBudgetCapUsd: row.ai_budget_cap_usd != null ? Number(row.ai_budget_cap_usd) : 0,
+    aiSpendUsd: row.ai_spend_usd != null ? Number(row.ai_spend_usd) : 0,
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : null
   }
 }
@@ -342,7 +345,13 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
     }
 
     try {
-      const result = await db.query('SELECT * FROM users WHERE github_id = $1', [session.githubId])
+      const result = await db.query(
+        `SELECT u.*, c.prs_reviewed_total, c.ai_spend_usd
+         FROM users u
+         LEFT JOIN user_consumption c ON c.github_id = u.github_id
+         WHERE u.github_id = $1`,
+        [session.githubId]
+      )
       if (result.rowCount === 0) {
         return res.status(401).json({authenticated: false, user: null})
       }

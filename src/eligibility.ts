@@ -31,10 +31,11 @@ export async function verifyEligibility(
 
   const userRes = await db.query(
     `SELECT 
-      u.plan, u.selected_repos, u.billing_day, u.usage_limit_cap,
+      u.plan, u.selected_repos, u.billing_day, u.usage_limit_cap, u.ai_budget_cap_usd,
       c.monthly_grand_total, c.last_reset_at,
       c.prs_reviewed_daily, c.last_daily_reset,
-      c.prs_reviewed_monthly, c.auto_prs_monthly, c.issues_planned_monthly
+      c.prs_reviewed_monthly, c.auto_prs_monthly, c.issues_planned_monthly,
+      c.ai_spend_usd
      FROM users u
      LEFT JOIN user_consumption c ON u.github_id = c.github_id
      WHERE u.github_id = $1`,
@@ -68,6 +69,7 @@ export async function verifyEligibility(
       `UPDATE user_consumption 
        SET prs_reviewed_monthly = 0, auto_prs_monthly = 0, issues_planned_monthly = 0,
            monthly_grand_total = 0, prs_reviewed_daily = 0,
+           ai_spend_usd = 0, ai_tokens_monthly = 0,
            last_reset_at = NOW(), last_daily_reset = NOW()
        WHERE github_id = $1`,
       [githubId]
@@ -162,7 +164,8 @@ export async function verifyEligibility(
     if (isPrivate) {
       return {eligible: false, reason: 'Private repositories require a Pro plan.', plan}
     }
-    const starterBudget = evaluateBudgetMode(plan, getUserSpentUsd(githubId), d.usage_limit_cap)
+    const spentUsd = Math.max(Number(d.ai_spend_usd || 0), getUserSpentUsd(githubId))
+    const starterBudget = evaluateBudgetMode(plan, spentUsd, Number(d.ai_budget_cap_usd || 0) || null)
     return {
       eligible: true,
       plan,
@@ -182,7 +185,8 @@ export async function verifyEligibility(
         usageUsed: monthly_grand_total, usageLimit: 1000
       }
     }
-    const proBudget = evaluateBudgetMode(plan, getUserSpentUsd(githubId), d.usage_limit_cap)
+    const spentUsd = Math.max(Number(d.ai_spend_usd || 0), getUserSpentUsd(githubId))
+    const proBudget = evaluateBudgetMode(plan, spentUsd, Number(d.ai_budget_cap_usd || 0) || null)
     let warning: string | undefined = proBudget.warning
     if (monthly_grand_total >= 800) {
       warning = `⚠️ We are detecting very high usage from your account. Please prevent abuse to avoid getting rate limited.`
@@ -224,13 +228,6 @@ export async function incrementConsumption(
      WHERE github_id = $1`,
     [githubId]
   )
-
-  if (type === 'review') {
-    await executor.query(
-      'UPDATE users SET prs_reviewed = prs_reviewed + 1 WHERE github_id = $1',
-      [githubId]
-    )
-  }
 }
 
 export async function resetUserConsumption(githubId: number): Promise<void> {

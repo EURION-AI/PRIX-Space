@@ -25,7 +25,10 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
 
     try {
       const affRes = await db.query(
-        'SELECT id, affiliate_code FROM affiliate_users WHERE affiliate_code = $1',
+        `UPDATE affiliate_users
+         SET click_count = click_count + 1
+         WHERE affiliate_code = $1
+         RETURNING id, affiliate_code`,
         [code]
       )
       if (affRes.rowCount === 0) {
@@ -34,9 +37,10 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
 
       const aff = affRes.rows[0]
       await db.query(
-        `INSERT INTO affiliate_events (event_type, affiliate_id, affiliate_code, metadata)
-         VALUES ('click', $1, $2, $3)`,
-        [aff.id, aff.affiliate_code, JSON.stringify({ua: String(req.headers?.['user-agent'] || '').slice(0, 120)})]
+        `INSERT INTO daily_aggregates (date, metric_category, metric_name, total_value, count)
+         VALUES (CURRENT_DATE, 'affiliate', 'clicks', 1, 1)
+         ON CONFLICT (date, metric_category, metric_name)
+         DO UPDATE SET total_value = daily_aggregates.total_value + 1, count = daily_aggregates.count + 1`
       )
 
       res.setHeader(
