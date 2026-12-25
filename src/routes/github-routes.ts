@@ -11,6 +11,8 @@ import {decryptSecretCookie, getSessionFromRequest, parseCookies} from '../auth/
 import {FREE_MAX_REPOS} from '../billing/constants'
 import {GH_TOKEN_COOKIE_NAME} from './auth'
 
+const REPO_NAME_REGEX = /^[a-zA-Z0-9._-]{1,100}\/[a-zA-Z0-9._-]{1,100}$/
+
 function getGhToken(req: any): string | null {
   const cookies = parseCookies(req.headers?.cookie)
   return decryptSecretCookie(cookies[GH_TOKEN_COOKIE_NAME])
@@ -169,7 +171,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
 
     try {
       const {repo, action, repositoryId} = req.body || {}
-      if (!repo || typeof repo !== 'string' || !['add', 'remove'].includes(action)) {
+      if (!repo || typeof repo !== 'string' || !REPO_NAME_REGEX.test(repo) || !['add', 'remove'].includes(action)) {
         return res.status(400).json({error: 'Invalid repo or action'})
       }
 
@@ -197,12 +199,13 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
       // Verify ownership via GitHub App installation if connected
       if (installationId && repositoryId) {
         const ghToken = getGhToken(req)
-        if (ghToken) {
-          const installations = await fetchUserInstallations(ghToken)
-          const ownsInstallation = installations.some(i => Number(i.id) === installationId)
-          if (!ownsInstallation) {
-            return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
-          }
+        if (!ghToken) {
+          return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
+        }
+        const installations = await fetchUserInstallations(ghToken)
+        const ownsInstallation = installations.some(i => Number(i.id) === installationId)
+        if (!ownsInstallation) {
+          return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
         }
       }
 

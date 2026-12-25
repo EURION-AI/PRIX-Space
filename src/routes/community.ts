@@ -13,7 +13,7 @@ import {
   isProd,
   serializeCookie
 } from '../auth/session'
-import {AFFILIATE_TIERS, PLAN_LIMITS, getLimitForPlan} from '../billing/constants'
+import {AFFILIATE_TIERS, getLimitForPlan} from '../billing/constants'
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -134,10 +134,12 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
         [session.githubId]
       )
       const currentPlan = userRes.rows[0]?.plan || 'free'
-      const rank: Record<string, number> = {free: 0, starter: 1, pro: 2}
+      const rank: Record<string, number> = {free: 0, starter: 1, pro: 2, pro_plus: 3, team: 4}
+      const targetRank = rank[targetPlan] ?? 0
+      const currentRank = rank[currentPlan] ?? 0
       const cap = getLimitForPlan(targetPlan)
 
-      if (rank[targetPlan] < rank[currentPlan]) {
+      if (targetRank < currentRank) {
         await client.query(
           'UPDATE users SET queued_plan = $1, updated_at = NOW() WHERE github_id = $2',
           [targetPlan, session.githubId]
@@ -172,7 +174,6 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
       )
 
       await client.query('COMMIT')
-      void PLAN_LIMITS
       return res.json({success: true, claimedPlan: targetPlan, usageLimitCap: cap})
     } catch (err: any) {
       await client.query('ROLLBACK')
