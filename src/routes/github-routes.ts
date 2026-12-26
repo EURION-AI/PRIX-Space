@@ -30,8 +30,48 @@ async function fetchUserInstallations(ghToken: string): Promise<any[]> {
   return Array.isArray(data?.installations) ? data.installations : []
 }
 
+function getAppSlug(): string {
+  return process.env.GITHUB_APP_NAME || 'prix-ai-automation'
+}
+
+function getInstallUrl(installationId: number | null, appSlug: string): string {
+  return installationId
+    ? `https://github.com/settings/installations/${installationId}`
+    : `https://github.com/apps/${appSlug}/installations/new`
+}
+
+async function discoverAndSaveInstallation(ghToken: string, githubId: number): Promise<number | null> {
+  const appSlug = getAppSlug().toLowerCase()
+  const installations = await fetchUserInstallations(ghToken)
+  const match = installations.find(i => String(i?.app_slug || '').toLowerCase() === appSlug)
+  if (!match?.id) return null
+
+  const id = Number(match.id)
+  await db.query(
+    `UPDATE users SET github_installation_id = $1, installation_status = 'connected', updated_at = NOW()
+     WHERE github_id = $2`,
+    [id, githubId]
+  )
+  return id
+}
+
+async function fetchInstallationRepos(ghToken: string, installationId: number): Promise<{ok: boolean; status: number; repos: any[]}> {
+  const res = await fetch(
+    `https://api.github.com/user/installations/${installationId}/repositories?per_page=100`,
+    {
+      headers: {
+        Authorization: `Bearer ${ghToken}`,
+        Accept: 'application/vnd.github+json'
+      }
+    }
+  )
+  if (!res.ok) return {ok: false, status: res.status, repos: []}
+  const data: any = await res.json()
+  return {ok: true, status: res.status, repos: Array.isArray(data?.repositories) ? data.repositories : []}
+}
+
 export function registerGithubRoutes(router: any, logger: {error: (msg: string) => void}): void {
-  // GET /api/github/repos — lists accessible repos for the authenticated user
+  // GET /api/github/repos — auto-discovers installation and tags each repo with `appInstalled`
   router.get('/github/repos', async (req: any, res: any) => {
     const session = getSessionFromRequest(req)
     if (!session) return res.status(401).json({error: 'Unauthorized'})
@@ -39,46 +79,84 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
     if (!ghToken) return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
 
     try {
+      const appSlug = getAppSlug()
       const userRes = await db.query(
-        'SELECT github_installation_id, selected_repos FROM users WHERE github_id = $1',
+        'SELECT github_installation_id, installation_status, selected_repos FROM users WHERE github_id = $1',
         [session.githubId]
       )
-      const installationId = userRes.rows[0]?.github_installation_id
+      let installationId: number | null = userRes.rows[0]?.github_installation_id
+        ? Number(userRes.rows[0].github_installation_id)
+        : null
+      let installationStatus: string = userRes.rows[0]?.installation_status || 'disconnected'
       const selectedRepos: string[] = Array.isArray(userRes.rows[0]?.selected_repos)
         ? userRes.rows[0].selected_repos
         : []
 
-      let repos: any[] = []
+      // Auto-discover the user's GitHub App installation so no manual "Check" click is required
+      if (!installationId || installationStatus !== 'connected') {
+        const discovered = await discoverAndSaveInstallation(ghToken, session.githubId)
+        if (discovered) {
+          installationId = discovered
+          installationStatus = 'connected'
+        }
+      }
+
+      let installedRepos: any[] = []
       if (installationId) {
-        const instRes = await fetch(
-          `https://api.github.com/user/installations/${installationId}/repositories?per_page=100`,
-          {
-            headers: {
-              Authorization: `Bearer ${ghToken}`,
-              Accept: 'application/vnd.github+json'
-            }
+        const instResult = await fetchInstallationRepos(ghToken, installationId)
+        if (instResult.ok) {
+          installedRepos = instResult.repos
+          if (installationStatus !== 'connected') {
+            installationStatus = 'connected'
+            await db.query(
+              `UPDATE users SET installation_status = 'connected', updated_at = NOW() WHERE github_id = $1`,
+              [session.githubId]
+            )
           }
-        )
-        if (instRes.ok) {
-          const data: any = await instRes.json()
-          repos = Array.isArray(data?.repositories) ? data.repositories : []
+        } else if (instResult.status === 404 || instResult.status === 403) {
+          // Re-check once in case the user reinstalled the app with a new installation ID
+          const rediscovered = await discoverAndSaveInstallation(ghToken, session.githubId)
+          if (rediscovered) {
+            installationId = rediscovered
+            installationStatus = 'connected'
+            const retry = await fetchInstallationRepos(ghToken, rediscovered)
+            installedRepos = retry.ok ? retry.repos : []
+          } else {
+            installationId = null
+            installationStatus = 'disconnected'
+            await db.query(
+              `UPDATE users SET github_installation_id = NULL, installation_status = 'disconnected', updated_at = NOW()
+               WHERE github_id = $1`,
+              [session.githubId]
+            )
+          }
         }
       }
 
-      if (repos.length === 0) {
-        const fallbackRes = await fetch('https://api.github.com/user/repos?sort=updated&per_page=100', {
-          headers: {
-            Authorization: `Bearer ${ghToken}`,
-            Accept: 'application/vnd.github+json'
-          }
-        })
-        if (fallbackRes.ok) {
-          const data: any = await fallbackRes.json()
-          repos = Array.isArray(data) ? data : []
+      const installedSet = new Set(installedRepos.map(r => r.full_name))
+
+      let userRepos: any[] = []
+      const allRes = await fetch('https://api.github.com/user/repos?sort=updated&per_page=100', {
+        headers: {
+          Authorization: `Bearer ${ghToken}`,
+          Accept: 'application/vnd.github+json'
         }
+      })
+      if (allRes.ok) {
+        const data: any = await allRes.json()
+        userRepos = Array.isArray(data) ? data : []
       }
 
-      const formatted = repos.map(r => ({
+      // Merge installation repos + user repos (deduped) so repos missing the app can display a warning
+      const merged = new Map<string, any>()
+      for (const r of installedRepos) {
+        if (r?.full_name) merged.set(r.full_name, r)
+      }
+      for (const r of userRepos) {
+        if (r?.full_name && !merged.has(r.full_name)) merged.set(r.full_name, r)
+      }
+
+      const formatted = Array.from(merged.values()).map(r => ({
         id: r.id,
         name: r.name,
         full_name: r.full_name,
@@ -86,10 +164,18 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         updated_at: r.updated_at,
         default_branch: r.default_branch,
         html_url: r.html_url,
-        selected: selectedRepos.includes(r.full_name)
+        selected: selectedRepos.includes(r.full_name),
+        appInstalled: installedSet.has(r.full_name)
       }))
 
-      return res.json({repos: formatted, selectedRepos})
+      return res.json({
+        repos: formatted,
+        selectedRepos,
+        installationId,
+        installationStatus,
+        appSlug,
+        installUrl: getInstallUrl(installationId, appSlug)
+      })
     } catch (err: any) {
       logger.error(`GitHub Repos Error: ${err.message}`)
       return res.status(500).json({error: 'Failed to load repositories'})
@@ -104,20 +190,11 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
     if (!ghToken) return res.status(401).json({error: 'GitHub session expired'})
 
     try {
-      const appSlug = process.env.GITHUB_APP_NAME || 'prix-ai-automation'
-      const installations = await fetchUserInstallations(ghToken)
-      const match = installations.find(i => i.app_slug === appSlug)
-
-      if (!match) {
+      const id = await discoverAndSaveInstallation(ghToken, session.githubId)
+      if (!id) {
         return res.json({found: false, installationId: null})
       }
-
-      await db.query(
-        `UPDATE users SET github_installation_id = $1, installation_status = 'connected', updated_at = NOW()
-         WHERE github_id = $2`,
-        [match.id, session.githubId]
-      )
-      return res.json({found: true, installationId: match.id})
+      return res.json({found: true, installationId: id})
     } catch (err: any) {
       logger.error(`Discover Installation Error: ${err.message}`)
       return res.status(500).json({error: 'Failed to discover installation'})
@@ -196,8 +273,34 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         }
       }
 
-      // Verify ownership via GitHub App installation if connected
-      if (installationId && repositoryId) {
+      // Verify ownership and GitHub App repository access when adding a repo
+      if (action === 'add') {
+        const ghToken = getGhToken(req)
+        const appSlug = getAppSlug()
+        if (!installationId) {
+          return res.status(409).json({
+            error: 'Install the PRIX GitHub App on this repository before enabling it.',
+            code: 'app_not_installed',
+            installUrl: getInstallUrl(null, appSlug)
+          })
+        }
+        if (!ghToken) {
+          return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
+        }
+        const installations = await fetchUserInstallations(ghToken)
+        const ownsInstallation = installations.some(i => Number(i.id) === installationId)
+        if (!ownsInstallation) {
+          return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
+        }
+        const instResult = await fetchInstallationRepos(ghToken, installationId)
+        if (instResult.ok && !instResult.repos.some(r => r.full_name === repo)) {
+          return res.status(409).json({
+            error: `PRIX GitHub App does not have access to ${repo} yet.`,
+            code: 'app_not_installed',
+            installUrl: getInstallUrl(installationId, appSlug)
+          })
+        }
+      } else if (installationId && repositoryId) {
         const ghToken = getGhToken(req)
         if (!ghToken) {
           return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
