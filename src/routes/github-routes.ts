@@ -86,7 +86,11 @@ async function discoverAndSaveInstallation(
   if (!id && ghToken) {
     const appSlug = getAppSlug().toLowerCase()
     const installations = await fetchUserInstallations(ghToken)
-    const match = installations.find(i => String(i?.app_slug || '').toLowerCase() === appSlug)
+    const match = installations.find(
+      i =>
+        String(i?.app_slug || '').toLowerCase() === appSlug &&
+        Number(i?.account?.id) === githubId
+    )
     if (match?.id) id = Number(match.id)
   }
 
@@ -117,20 +121,7 @@ async function userOwnsInstallation(
       })
       const accountId = Number(inst?.data?.account?.id)
       if (accountId === githubId) return true
-      // For org installations, verify user membership/access via user token if available
-      const accountType = (inst?.data?.account as any)?.type
-      if (accountType === 'Organization' && ghToken) {
-        const orgsRes = await fetch('https://api.github.com/user/orgs?per_page=100', {
-          headers: {
-            Authorization: `Bearer ${ghToken}`,
-            Accept: 'application/vnd.github+json'
-          }
-        })
-        if (orgsRes.ok) {
-          const orgs: any = await orgsRes.json()
-          if (Array.isArray(orgs) && orgs.some(o => Number(o?.id) === accountId)) return true
-        }
-      }
+      // Verify stored account ownership strictly (prevents saving an org installation as a user's personal one)
       return false
     } catch {
       // Fall through to legacy check
@@ -202,6 +193,20 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
       const selectedRepos: string[] = Array.isArray(userRes.rows[0]?.selected_repos)
         ? userRes.rows[0].selected_repos
         : []
+
+      // Verify a previously stored installation actually belongs to this user's account
+      if (installationId && hasAppCredentials()) {
+        const ownsStored = await userOwnsInstallation(ghToken, installationId, session.githubId)
+        if (!ownsStored) {
+          installationId = null
+          installationStatus = 'disconnected'
+          await db.query(
+            `UPDATE users SET github_installation_id = NULL, installation_status = 'disconnected', updated_at = NOW()
+             WHERE github_id = $1`,
+            [session.githubId]
+          )
+        }
+      }
 
       // Auto-discover the user's GitHub App installation so no manual "Check" click is required
       if (!installationId || installationStatus !== 'connected') {
