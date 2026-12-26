@@ -330,6 +330,50 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
     }
   })
 
+  // POST /api/auth/test-login — STRICTLY PREVIEW/STAGING ONLY (disabled unless ALLOW_TEST_LOGIN=true)
+  router.post('/auth/test-login', async (_req: any, res: any) => {
+    const appUrl = getAppUrl().toLowerCase()
+    const isProductionDomain = appUrl.includes('prixai.xyz')
+    if (process.env.ALLOW_TEST_LOGIN !== 'true' || isProductionDomain) {
+      return res.status(404).json({error: 'Not found'})
+    }
+
+    try {
+      const testGithubId = 900000001
+      const testUsername = 'prix-test-user'
+      const testUserId = `gh_${testGithubId}`
+
+      const upsertRes = await db.query(
+        `INSERT INTO users (id, github_id, username, email, avatar_url, plan, selected_repos, installation_status)
+         VALUES ($1, $2, $3, $4, $5, 'free', '[]'::jsonb, 'disconnected')
+         ON CONFLICT (github_id) DO UPDATE SET username = EXCLUDED.username, updated_at = NOW()
+         RETURNING *`,
+        [testUserId, testGithubId, testUsername, 'test@preview.prixai.local', 'https://avatars.githubusercontent.com/u/9919?v=4']
+      )
+      await db.query(
+        `INSERT INTO user_consumption (github_id)
+         VALUES ($1)
+         ON CONFLICT (github_id) DO NOTHING`,
+        [testGithubId]
+      )
+
+      const sessionToken = signSessionToken({githubId: testGithubId, username: testUsername})
+      res.setHeader(
+        'Set-Cookie',
+        serializeCookie(SESSION_COOKIE_NAME, sessionToken, {
+          maxAge: SESSION_TTL_SECONDS,
+          httpOnly: true,
+          secure: isProd(),
+          sameSite: 'Lax'
+        })
+      )
+      return res.json({success: true, user: formatUserResponse(upsertRes.rows[0])})
+    } catch (err: any) {
+      logger.error(`Test Login Error: ${err.message}`)
+      return res.status(500).json({error: 'Failed to sign in as test user'})
+    }
+  })
+
   // POST /api/auth/logout
   router.post('/auth/logout', (_req: any, res: any) => {
     const expired = {maxAge: 0, httpOnly: true, secure: isProd(), sameSite: 'Lax' as const}
