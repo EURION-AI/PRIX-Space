@@ -6,7 +6,7 @@
  */
 
 import {db} from '../supabase'
-import {createInstallationOctokit} from '../mount'
+import {createAppOctokit, createInstallationOctokit} from '../mount'
 import {decryptSecretCookie, getSessionFromRequest, parseCookies} from '../auth/session'
 import {FREE_MAX_REPOS} from '../billing/constants'
 import {GH_TOKEN_COOKIE_NAME} from './auth'
@@ -16,6 +16,10 @@ const REPO_NAME_REGEX = /^[a-zA-Z0-9._-]{1,100}\/[a-zA-Z0-9._-]{1,100}$/
 function getGhToken(req: any): string | null {
   const cookies = parseCookies(req.headers?.cookie)
   return decryptSecretCookie(cookies[GH_TOKEN_COOKIE_NAME])
+}
+
+function hasAppCredentials(): boolean {
+  return Boolean(process.env.APP_ID && process.env.PRIVATE_KEY)
 }
 
 async function fetchUserInstallations(ghToken: string): Promise<any[]> {
@@ -40,13 +44,54 @@ function getInstallUrl(installationId: number | null, appSlug: string): string {
     : `https://github.com/apps/${appSlug}/installations/new`
 }
 
-async function discoverAndSaveInstallation(ghToken: string, githubId: number): Promise<number | null> {
-  const appSlug = getAppSlug().toLowerCase()
-  const installations = await fetchUserInstallations(ghToken)
-  const match = installations.find(i => String(i?.app_slug || '').toLowerCase() === appSlug)
-  if (!match?.id) return null
+/**
+ * Discovers the user's PRIX GitHub App installation ID.
+ * Uses the GitHub App JWT when APP_ID/PRIVATE_KEY are configured (works with
+ * classic OAuth App user tokens, unlike GET /user/installations which returns 403).
+ */
+async function discoverAndSaveInstallation(
+  ghToken: string,
+  githubId: number,
+  username?: string
+): Promise<number | null> {
+  let id: number | null = null
 
-  const id = Number(match.id)
+  if (hasAppCredentials()) {
+    try {
+      const appOctokit = await createAppOctokit()
+      if (username) {
+        try {
+          const userInst = await appOctokit.request('GET /users/{username}/installation', {username})
+          if (userInst?.data?.id && (!userInst.data.account?.id || Number(userInst.data.account.id) === githubId)) {
+            id = Number(userInst.data.id)
+          }
+        } catch (err: any) {
+          if (err?.status !== 404) {
+            // Fall through to full installations lookup
+          }
+        }
+      }
+
+      if (!id) {
+        const listRes = await appOctokit.request('GET /app/installations', {per_page: 100})
+        const installations = Array.isArray(listRes?.data) ? listRes.data : []
+        const match = installations.find((i: any) => Number(i?.account?.id) === githubId)
+        if (match?.id) id = Number(match.id)
+      }
+    } catch {
+      // Fall back to user token check below
+    }
+  }
+
+  if (!id && ghToken) {
+    const appSlug = getAppSlug().toLowerCase()
+    const installations = await fetchUserInstallations(ghToken)
+    const match = installations.find(i => String(i?.app_slug || '').toLowerCase() === appSlug)
+    if (match?.id) id = Number(match.id)
+  }
+
+  if (!id) return null
+
   await db.query(
     `UPDATE users SET github_installation_id = $1, installation_status = 'connected', updated_at = NOW()
      WHERE github_id = $2`,
@@ -55,7 +100,73 @@ async function discoverAndSaveInstallation(ghToken: string, githubId: number): P
   return id
 }
 
+/**
+ * Verifies that `installationId` belongs to the authenticated user.
+ * Prefers App JWT check (works with classic OAuth App tokens).
+ */
+async function userOwnsInstallation(
+  ghToken: string,
+  installationId: number,
+  githubId: number
+): Promise<boolean> {
+  if (hasAppCredentials()) {
+    try {
+      const appOctokit = await createAppOctokit()
+      const inst = await appOctokit.request('GET /app/installations/{installation_id}', {
+        installation_id: installationId
+      })
+      const accountId = Number(inst?.data?.account?.id)
+      if (accountId === githubId) return true
+      // For org installations, verify user membership/access via user token if available
+      const accountType = (inst?.data?.account as any)?.type
+      if (accountType === 'Organization' && ghToken) {
+        const orgsRes = await fetch('https://api.github.com/user/orgs?per_page=100', {
+          headers: {
+            Authorization: `Bearer ${ghToken}`,
+            Accept: 'application/vnd.github+json'
+          }
+        })
+        if (orgsRes.ok) {
+          const orgs: any = await orgsRes.json()
+          if (Array.isArray(orgs) && orgs.some(o => Number(o?.id) === accountId)) return true
+        }
+      }
+      return false
+    } catch {
+      // Fall through to legacy check
+    }
+  }
+
+  const installations = await fetchUserInstallations(ghToken)
+  return installations.some(i => Number(i.id) === installationId)
+}
+
 async function fetchInstallationRepos(ghToken: string, installationId: number): Promise<{ok: boolean; status: number; repos: any[]}> {
+  // Prefer Installation Access Token via APP_ID + PRIVATE_KEY (works with classic OAuth App tokens)
+  if (hasAppCredentials()) {
+    try {
+      const {octokit} = await createInstallationOctokit(installationId)
+      const repos: any[] = []
+      let page = 1
+      while (true) {
+        const response = await octokit.request('GET /installation/repositories', {
+          per_page: 100,
+          page
+        })
+        const batch = Array.isArray(response?.data?.repositories) ? response.data.repositories : []
+        repos.push(...batch)
+        if (batch.length < 100) break
+        page++
+      }
+      return {ok: true, status: 200, repos}
+    } catch (err: any) {
+      const status = Number(err?.status || 500)
+      if (status === 404 || status === 403 || status === 401) {
+        return {ok: false, status, repos: []}
+      }
+    }
+  }
+
   const res = await fetch(
     `https://api.github.com/user/installations/${installationId}/repositories?per_page=100`,
     {
@@ -94,7 +205,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
 
       // Auto-discover the user's GitHub App installation so no manual "Check" click is required
       if (!installationId || installationStatus !== 'connected') {
-        const discovered = await discoverAndSaveInstallation(ghToken, session.githubId)
+        const discovered = await discoverAndSaveInstallation(ghToken, session.githubId, session.username)
         if (discovered) {
           installationId = discovered
           installationStatus = 'connected'
@@ -115,7 +226,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
           }
         } else if (instResult.status === 404 || instResult.status === 403) {
           // Re-check once in case the user reinstalled the app with a new installation ID
-          const rediscovered = await discoverAndSaveInstallation(ghToken, session.githubId)
+          const rediscovered = await discoverAndSaveInstallation(ghToken, session.githubId, session.username)
           if (rediscovered) {
             installationId = rediscovered
             installationStatus = 'connected'
@@ -190,7 +301,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
     if (!ghToken) return res.status(401).json({error: 'GitHub session expired'})
 
     try {
-      const id = await discoverAndSaveInstallation(ghToken, session.githubId)
+      const id = await discoverAndSaveInstallation(ghToken, session.githubId, session.username)
       if (!id) {
         return res.json({found: false, installationId: null})
       }
@@ -287,8 +398,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         if (!ghToken) {
           return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
         }
-        const installations = await fetchUserInstallations(ghToken)
-        const ownsInstallation = installations.some(i => Number(i.id) === installationId)
+        const ownsInstallation = await userOwnsInstallation(ghToken, installationId, session.githubId)
         if (!ownsInstallation) {
           return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
         }
@@ -305,8 +415,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         if (!ghToken) {
           return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
         }
-        const installations = await fetchUserInstallations(ghToken)
-        const ownsInstallation = installations.some(i => Number(i.id) === installationId)
+        const ownsInstallation = await userOwnsInstallation(ghToken, installationId, session.githubId)
         if (!ownsInstallation) {
           return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
         }
