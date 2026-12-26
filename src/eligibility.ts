@@ -5,6 +5,7 @@ import {
   recordUserSpend,
   type BudgetEvaluation
 } from './budget'
+import {applyPlanExpiry} from './billing/ledger'
 
 export type OperationType = 'review' | 'fix' | 'plan'
 
@@ -45,6 +46,7 @@ export async function verifyEligibility(
   const userRes = await db.query(
     `SELECT 
       u.plan, u.selected_repos, u.billing_day, u.usage_limit_cap, u.ai_budget_cap_usd,
+      u.plan_expires_at, u.queued_plan, u.subscription_status,
       c.monthly_grand_total, c.last_reset_at,
       c.prs_reviewed_daily, c.last_daily_reset,
       c.prs_reviewed_monthly, c.auto_prs_monthly, c.issues_planned_monthly,
@@ -61,6 +63,13 @@ export async function verifyEligibility(
 
   const d = userRes.rows[0]
   let plan = d.plan || 'free'
+
+  // Enforce plan expiry even if the user never refreshes the web dashboard
+  if (d.plan_expires_at && new Date(d.plan_expires_at) <= now && plan !== 'free') {
+    const updated = await applyPlanExpiry(githubId, d.queued_plan)
+    plan = updated?.plan || 'free'
+    d.ai_budget_cap_usd = updated?.ai_budget_cap_usd ?? 0
+  }
   const selected_repos = d.selected_repos || []
   const billing_day = d.billing_day || 1
   let monthly_grand_total = d.monthly_grand_total || 0
@@ -211,6 +220,48 @@ export async function verifyEligibility(
       usageLimit: 1000,
       warning,
       budget: proBudget
+    }
+  }
+
+  // ─── PRO+ TIER ───────────────────────────────────────────────
+  if (plan === 'pro_plus') {
+    if (monthly_grand_total >= 1500) {
+      return {
+        eligible: false, plan,
+        reason: `❌ **Rate Limited**\n\nYou have reached your Pro+ monthly allowance of 1500 operations. Contact [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) or upgrade to Team.`,
+        usageUsed: monthly_grand_total, usageLimit: 1500
+      }
+    }
+    const spentUsd = Math.max(Number(d.ai_spend_usd || 0), getUserSpentUsd(githubId))
+    const proPlusBudget = evaluateBudgetMode(plan, spentUsd, Number(d.ai_budget_cap_usd || 0) || null)
+    return {
+      eligible: true,
+      plan,
+      usageUsed: monthly_grand_total,
+      usageLimit: 1500,
+      warning: proPlusBudget.warning,
+      budget: proPlusBudget
+    }
+  }
+
+  // ─── TEAM TIER ───────────────────────────────────────────────
+  if (plan === 'team') {
+    if (monthly_grand_total >= 3000) {
+      return {
+        eligible: false, plan,
+        reason: `❌ **Rate Limited**\n\nYou have reached your Team monthly allowance of 3000 operations. Contact [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) for custom capacity.`,
+        usageUsed: monthly_grand_total, usageLimit: 3000
+      }
+    }
+    const spentUsd = Math.max(Number(d.ai_spend_usd || 0), getUserSpentUsd(githubId))
+    const teamBudget = evaluateBudgetMode(plan, spentUsd, Number(d.ai_budget_cap_usd || 0) || null)
+    return {
+      eligible: true,
+      plan,
+      usageUsed: monthly_grand_total,
+      usageLimit: 3000,
+      warning: teamBudget.warning,
+      budget: teamBudget
     }
   }
 

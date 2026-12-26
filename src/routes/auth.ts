@@ -157,6 +157,10 @@ export function formatUserResponse(row: any) {
     prsReviewed: Number(row.prs_reviewed_total ?? row.prs_reviewed ?? 0),
     subscriptionId: row.subscription_id || null,
     subscriptionProvider: row.subscription_provider || null,
+    subscriptionStatus: row.subscription_status || 'none',
+    cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
+    pausedAt: row.paused_at ? new Date(row.paused_at).toISOString() : null,
+    lastPaymentError: row.last_payment_error || null,
     queuedPlan: row.queued_plan || null,
     planStartedAt: row.plan_started_at ? new Date(row.plan_started_at).toISOString() : null,
     planExpiresAt: row.plan_expires_at ? new Date(row.plan_expires_at).toISOString() : null,
@@ -365,7 +369,9 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
           const cap = PLAN_LIMITS[nextPlan as keyof typeof PLAN_LIMITS] ?? PLAN_LIMITS.free
           const promoted = await db.query(
             `UPDATE users
-             SET plan = $1, queued_plan = NULL, plan_started_at = NOW(),
+             SET plan = $1, queued_plan = NULL, subscription_status = 'active',
+                 cancel_at_period_end = FALSE, paused_at = NULL,
+                 plan_started_at = NOW(),
                  plan_expires_at = NOW() + INTERVAL '30 days',
                  usage_limit_cap = $2, updated_at = NOW()
              WHERE github_id = $3
@@ -377,7 +383,8 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
           const downgraded = await db.query(
             `UPDATE users
              SET plan = 'free', subscription_id = NULL, subscription_provider = NULL,
-                 usage_limit_cap = $1, updated_at = NOW()
+                 subscription_status = 'expired', cancel_at_period_end = FALSE, paused_at = NULL,
+                 usage_limit_cap = $1, ai_budget_cap_usd = 0, updated_at = NOW()
              WHERE github_id = $2
              RETURNING *`,
             [PLAN_LIMITS.free, session.githubId]

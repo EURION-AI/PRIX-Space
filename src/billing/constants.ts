@@ -14,6 +14,56 @@ import {DEFAULT_BUDGET_CAP_RATIO, PLAN_PRICES_USD} from '../budget'
 export type PlanTier = 'free' | 'starter' | 'pro' | 'pro_plus' | 'team'
 export type PaidPlanTier = 'starter' | 'pro' | 'pro_plus' | 'team'
 
+export type SubscriptionStatus =
+  | 'none'
+  | 'pending'
+  | 'active'
+  | 'paused'
+  | 'past_due'
+  | 'cancel_at_period_end'
+  | 'cancelled'
+  | 'halted'
+  | 'expired'
+
+export const PLAN_RANK: Record<PlanTier, number> = {
+  free: 0,
+  starter: 1,
+  pro: 2,
+  pro_plus: 3,
+  team: 4
+}
+
+/**
+ * Returns whichever plan tier is higher (`free < starter < pro < pro_plus < team`).
+ * Protects one-time upgraded users (e.g. Starter -> Pro) from being downgraded
+ * when their original lower-tier recurring subscription renews.
+ */
+export function getHigherPlan(a: string, b: string): PlanTier {
+  const normA = (a || 'free').trim().toLowerCase() as PlanTier
+  const normB = (b || 'free').trim().toLowerCase() as PlanTier
+  const rankA = PLAN_RANK[normA] ?? 0
+  const rankB = PLAN_RANK[normB] ?? 0
+  return rankA >= rankB ? (PLAN_RANK[normA] !== undefined ? normA : 'free') : (PLAN_RANK[normB] !== undefined ? normB : 'free')
+}
+
+/**
+ * Returns true if the user already has a live subscription that blocks starting
+ * a duplicate checkout (prevents double-billing).
+ */
+export function isBlockingActiveSubscription(user: {
+  subscription_id?: string | null
+  subscription_status?: string | null
+  plan_expires_at?: string | Date | null
+}): boolean {
+  if (!user.subscription_id) return false
+  const status = String(user.subscription_status || 'none').toLowerCase()
+  if (status !== 'active' && status !== 'paused' && status !== 'past_due') {
+    return false
+  }
+  if (!user.plan_expires_at) return true
+  return new Date(user.plan_expires_at).getTime() > Date.now()
+}
+
 export const PLAN_LIMITS: Record<PlanTier, number> = {
   free: 30,
   starter: 450,
