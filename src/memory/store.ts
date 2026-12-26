@@ -5,7 +5,7 @@
  * of regex-parsing GitHub comment markdown) and per-repo learned suppression
  * rules distilled from developer replies/reactions.
  *
- * Gracefully no-ops when DATABASE_URL is not configured.
+ * Disabled unless the optional, isolated memory schema is explicitly provisioned.
  */
 
 import {db} from '../supabase'
@@ -41,7 +41,7 @@ export interface LearnedRepoRule {
 }
 
 function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0)
+  return process.env.PRIX_REVIEW_MEMORY_ENABLED === 'true' && Boolean(process.env.DATABASE_URL?.trim())
 }
 
 /**

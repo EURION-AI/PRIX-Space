@@ -67,8 +67,8 @@ export async function withWebhookIdempotency(
   })
 }
 
-export async function recordRevenueEventInTx(client: any, input: RevenueEventInput): Promise<void> {
-  await client.query(
+export async function recordRevenueEventInTx(client: any, input: RevenueEventInput): Promise<boolean> {
+  const result = await client.query(
     `INSERT INTO revenue_events
        (event_type, amount, currency, github_id, subscription_tier, provider, provider_payment_id, subscription_id, metadata)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -85,69 +85,110 @@ export async function recordRevenueEventInTx(client: any, input: RevenueEventInp
       JSON.stringify(input.metadata || {})
     ]
   )
+  return result.rowCount === 1
 }
 
-export async function activatePaidPlanInTx(
-  client: any,
+export async function settlePayment(
+  c: any,
+  provider: 'paypal' | 'razorpay',
   githubId: number,
-  plan: PaidPlanTier,
-  subscriptionId: string,
-  provider: 'razorpay' | 'paypal',
+  external: string,
+  payment: string,
   amount: number,
   currency: string,
-  eventId: string,
-  revenueEventType: 'subscription_started' | 'subscription_upgraded' = 'subscription_started',
-  providerPaymentId?: string | null
-): Promise<boolean> {
-  const inserted = await client.query(
-    `INSERT INTO processed_webhooks (event_id, provider)
-     VALUES ($1, $2)
-     ON CONFLICT (event_id) DO NOTHING
-     RETURNING event_id`,
-    [eventId, provider]
+  periodEnd?: Date,
+  upgrade = false
+) {
+  if (!payment || !external || !Number.isSafeInteger(amount) || amount <= 0)
+    throw new Error('Missing payment')
+  const user = (await c.query('SELECT * FROM users WHERE github_id=$1 FOR UPDATE', [githubId])).rows[0]
+  const quote = (
+    await c.query(
+      'SELECT * FROM billing_checkouts WHERE provider=$1 AND external_id=$2 AND github_id=$3 FOR UPDATE',
+      [provider, external, githubId]
+    )
+  ).rows[0]
+  if (
+    !user ||
+    !quote ||
+    quote.kind !== (upgrade ? 'upgrade' : 'subscription') ||
+    quote.amount !== amount ||
+    quote.currency !== currency
   )
-  if (inserted.rowCount === 0) {
+    throw new Error('Payment does not match checkout')
+  const sub = upgrade ? quote.parent_subscription : external
+  const plan = quote.plan as PaidPlanTier
+  const initial = quote.status === 'pending'
+  const revenueEventType = upgrade
+    ? 'subscription_upgraded'
+    : initial
+      ? 'subscription_started'
+      : 'subscription_renewed'
+  if (
+    !(await recordRevenueEventInTx(c, {
+      eventType: revenueEventType,
+      amount,
+      currency,
+      githubId,
+      subscriptionTier: plan,
+      provider,
+      providerPaymentId: payment,
+      subscriptionId: sub
+    }))
+  ) {
+    const previous = await c.query(
+      'SELECT 1 FROM revenue_events WHERE provider=$1 AND provider_payment_id=$2 AND github_id=$3 AND subscription_id=$4',
+      [provider, payment, githubId, sub]
+    )
+    if (!previous.rowCount) throw new Error('Payment owner mismatch')
     return false
   }
-
-  // Extend from remaining paid period if still active (prevents losing days when restarting after cancel)
-  await client.query(
-    `UPDATE users
-     SET plan = $1,
-         subscription_id = $2,
-         subscription_provider = $3,
-         subscription_status = 'active',
-         cancel_at_period_end = FALSE,
-         paused_at = NULL,
-         last_payment_error = NULL,
-         plan_started_at = CASE
-           WHEN plan_expires_at IS NOT NULL AND plan_expires_at > NOW() AND plan <> 'free' THEN COALESCE(plan_started_at, NOW())
-           ELSE NOW()
-         END,
-         plan_expires_at = GREATEST(COALESCE(plan_expires_at, NOW()), NOW()) + INTERVAL '30 days',
-         billing_day = EXTRACT(DAY FROM NOW()),
-         usage_limit_cap = $4,
-         ai_budget_cap_usd = $5,
-         queued_plan = NULL,
-         updated_at = NOW()
-     WHERE github_id = $6`,
-    [plan, subscriptionId, provider, getLimitForPlan(plan), getEffectiveBudgetCapUsd(plan), githubId]
+  if (
+    quote.status === 'expired' ||
+    ((!initial || upgrade) && (user.subscription_id !== sub || user.subscription_provider !== provider))
   )
-
-  await recordRevenueEventInTx(client, {
-    eventType: revenueEventType,
-    amount,
-    currency,
-    githubId,
-    subscriptionTier: plan,
-    provider,
-    providerPaymentId: providerPaymentId || null,
-    subscriptionId,
-    metadata: {provider, subscriptionId, eventId}
-  })
-
+    throw new Error('Inactive checkout')
+  if (upgrade) {
+    if (
+      new Date(quote.created_at) < new Date(user.plan_started_at) ||
+      !initial ||
+      user.plan !== 'starter' ||
+      !(new Date(user.plan_expires_at).getTime() > Date.now())
+    )
+      throw new Error('Upgrade period ended')
+    await c.query(
+      'UPDATE users SET plan=$1,usage_limit_cap=$2,ai_budget_cap_usd=$3,updated_at=now() WHERE github_id=$4',
+      [plan, getLimitForPlan(plan), getEffectiveBudgetCapUsd(plan), githubId]
+    )
+  } else {
+    if (!periodEnd || !Number.isFinite(periodEnd.getTime())) throw new Error('Missing payment period')
+    if (
+      initial &&
+      user.subscription_id &&
+      user.subscription_id !== sub &&
+      ['paused', 'active', 'past_due'].includes(user.subscription_status)
+    )
+      throw new Error('Subscription changed')
+    if (
+      !initial &&
+      ['expired', 'cancelled', 'halted', 'cancel_at_period_end'].includes(user.subscription_status)
+    )
+      throw new Error('Closed subscription')
+    if (!initial && new Date(user.plan_expires_at).getTime() >= periodEnd.getTime()) return false
+    if (periodEnd.getTime() <= Date.now()) throw new Error('Expired payment period')
+    await c.query(
+      `UPDATE users SET plan=$1,subscription_id=$2,subscription_provider=$3,
+      subscription_event_at=CASE WHEN subscription_id IS DISTINCT FROM $2 OR subscription_provider IS DISTINCT FROM $3 THEN NULL ELSE subscription_event_at END,
+      subscription_status=CASE WHEN subscription_id=$2 AND subscription_provider=$3 AND subscription_status='paused' THEN 'paused' ELSE 'active' END,
+      cancel_at_period_end=false,paused_at=CASE WHEN subscription_id=$2 AND subscription_provider=$3 AND subscription_status='paused' THEN paused_at END,last_payment_error=null,
+      plan_started_at=now(),plan_expires_at=$4,billing_day=extract(day from $4::timestamptz at time zone 'UTC'),
+      usage_limit_cap=$5,ai_budget_cap_usd=$6,updated_at=now() WHERE github_id=$7`,
+      [plan, sub, provider, periodEnd, getLimitForPlan(plan), getEffectiveBudgetCapUsd(plan), githubId]
+    )
+  }
+  await c.query("UPDATE billing_checkouts SET status='paid' WHERE id=$1", [quote.id])
   if (revenueEventType === 'subscription_started') {
-    const refRes = await client.query(
+    const refRes = await c.query(
       `UPDATE referrals
        SET has_purchased = TRUE, purchased_plan = $1, purchased_amount = $2
        WHERE referred_github_id = $3 AND has_purchased = FALSE
@@ -155,7 +196,7 @@ export async function activatePaidPlanInTx(
       [plan, amount, githubId]
     )
     if (refRes.rowCount && refRes.rows[0]?.affiliate_id) {
-      await client.query(
+      await c.query(
         'UPDATE affiliate_users SET paid_referral_count = paid_referral_count + 1 WHERE id = $1',
         [refRes.rows[0].affiliate_id]
       )
@@ -186,11 +227,11 @@ export async function applyPlanExpiry(
            cancel_at_period_end = FALSE,
            paused_at = NULL,
            plan_started_at = NOW(),
-           plan_expires_at = NOW() + INTERVAL '30 days',
+           plan_expires_at = NOW() + INTERVAL '1 month',
            usage_limit_cap = $2,
            ai_budget_cap_usd = $3,
            updated_at = NOW()
-       WHERE github_id = $4
+       WHERE github_id = $4 AND plan_expires_at<=now() AND queued_plan=$1
        RETURNING *`,
       [nextPlan, cap, budgetCap, githubId]
     )
@@ -200,15 +241,14 @@ export async function applyPlanExpiry(
   const downgraded = await executor.query(
     `UPDATE users
      SET plan = 'free',
-         subscription_id = NULL,
-         subscription_provider = NULL,
-         subscription_status = 'expired',
-         cancel_at_period_end = FALSE,
-         paused_at = NULL,
+        subscription_id = CASE WHEN subscription_status IN ('paused','active','past_due') THEN subscription_id END,
+        subscription_provider = CASE WHEN subscription_status IN ('paused','active','past_due') THEN subscription_provider END,
+        subscription_status = CASE WHEN subscription_status IN ('paused','active','past_due') THEN subscription_status ELSE 'expired' END,
+        cancel_at_period_end = FALSE,
          usage_limit_cap = $1,
          ai_budget_cap_usd = 0,
          updated_at = NOW()
-     WHERE github_id = $2
+     WHERE github_id = $2 AND plan_expires_at<=now() AND plan<>'free'
      RETURNING *`,
     [PLAN_LIMITS.free, githubId]
   )

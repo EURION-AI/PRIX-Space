@@ -210,7 +210,7 @@ describe('Community & Affiliate Security & Regression Tests', () => {
         if (sql.includes('FROM affiliate_users')) {
           return {rowCount: 1, rows: [{id: 'a1', reward_claimed: false, paid_referral_count: 99}]}
         }
-        if (sql.includes('SELECT plan, plan_expires_at FROM users')) {
+        if (sql.includes('SELECT plan, plan_expires_at, subscription_provider, subscription_id FROM users')) {
           return {rowCount: 1, rows: [{plan: currentPlan, plan_expires_at: '2027-01-01T00:00:00.000Z'}]}
         }
         return {rowCount: 1, rows: []}

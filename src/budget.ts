@@ -105,7 +105,7 @@ export function evaluateBudgetMode(
       mode: 'free_only',
       enableAgentTools: false,
       useFreeModel: true,
-      warning: `Monthly AI budget reached ($${safeSpent.toFixed(2)}/$${capUsd.toFixed(2)}). Switched to free models for the rest of this cycle.`
+      warning: 'Monthly AI allowance reached. Switched to free models for this cycle.'
     }
   }
 
@@ -119,7 +119,7 @@ export function evaluateBudgetMode(
       mode: 'lite',
       enableAgentTools: false,
       useFreeModel: false,
-      warning: `Approaching monthly AI budget ($${safeSpent.toFixed(2)}/$${capUsd.toFixed(2)}). Switched to lite mode (Tier 2 tool loops paused).`
+      warning: 'Approaching the monthly allowance. Switched to lite mode.'
     }
   }
 

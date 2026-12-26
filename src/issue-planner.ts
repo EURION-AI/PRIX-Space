@@ -22,7 +22,7 @@ import {
 // TYPES AND INTERFACES
 // =============================================================================
 
-export type PlanTier = 'free' | 'starter' | 'pro'
+export type PlanTier = 'free' | 'starter' | 'pro' | 'pro_plus' | 'team'
 
 export interface PlanTierLimits {
   maxPhases: number
@@ -112,7 +112,9 @@ export const TIER_LIMITS: Record<PlanTier, PlanTierLimits> = {
     maxRetrievalRounds: 3,
     enableContextExpansion: true,
     enableAdvancedAnalysis: true
-  }
+  },
+  get pro_plus(){return this.pro},
+  get team(){return this.pro}
 }
 
 // =============================================================================

@@ -11,7 +11,7 @@ import {Bot} from './bot'
 import {type Prompts} from './prompts'
 import {getTokenCount} from './tokenizer'
 import {als} from './context'
-
+import {admit} from './eligibility'
 export const context: any = new Proxy({} as any, {
   get(target, prop) {
     return (als.getStore()?.probotContext as any)?.[prop]
@@ -178,7 +178,7 @@ export const handleReviewComment = async (
           inputs.shortSummary = shortSummary
         }
       }
-
+      await admit(context,'review')
       const [reply] = await heavyBot.chat(prompts.renderComment(inputs), {})
 
       await commenter.reviewCommentReply(pullNumber, topLevelComment, reply)

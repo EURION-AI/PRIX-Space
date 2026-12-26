@@ -225,7 +225,7 @@ describe('Payment, Webhook & Authorization Guards', () => {
 
   it('uses unified 30%-cap PLAN_LIMITS and validates plans/regions', () => {
     expect(PLAN_LIMITS).toEqual({
-      free: 30,
+      free: 15,
       starter: 450,
       pro: 1000,
       pro_plus: 1500,
@@ -235,7 +235,7 @@ describe('Payment, Webhook & Authorization Guards', () => {
     expect(getLimitForPlan('pro')).toBe(1000)
     expect(getLimitForPlan('pro_plus')).toBe(1500)
     expect(getLimitForPlan('team')).toBe(3000)
-    expect(getLimitForPlan('unknown')).toBe(30)
+    expect(getLimitForPlan('unknown')).toBe(15)
     expect(isValidPaidPlan('starter')).toBe(true)
     expect(isValidPaidPlan('pro')).toBe(true)
     expect(isValidPaidPlan('pro_plus')).toBe(true)

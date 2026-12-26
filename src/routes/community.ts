@@ -72,10 +72,15 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
         return res.status(404).json({error: 'Affiliate profile not found'})
       }
       const aff = affRes.rows[0]
+      const cursor = req.query?.cursor
+      if (cursor !== undefined && (typeof cursor !== 'string' || !cursor.length || cursor.length > 256))
+        return res.status(400).json({error: 'Invalid cursor'})
       const refsRes = await db.query(
-        `SELECT referred_username, has_purchased, purchased_plan, created_at
-         FROM referrals WHERE affiliate_id = $1 ORDER BY created_at DESC LIMIT 100`,
-        [aff.id]
+        `SELECT id, referred_username, has_purchased, purchased_plan, created_at
+         FROM referrals WHERE affiliate_id=$1 AND ($2::text IS NULL OR
+           (created_at,id)<(SELECT created_at,id FROM referrals WHERE affiliate_id=$1 AND id=$2))
+         ORDER BY created_at DESC,id DESC LIMIT 101 OFFSET $3`,
+        [aff.id, cursor ?? null, cursor ? 0 : Math.min(1000000, Math.max(0, Math.floor(Number(req.query?.offset) || 0)))]
       )
       const userRes = await db.query(
         'SELECT plan, queued_plan, plan_expires_at FROM users WHERE github_id = $1',
@@ -91,7 +96,9 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
         currentPlan: userRes.rows[0]?.plan || 'free',
         queuedPlan: userRes.rows[0]?.queued_plan || null,
         tiers: AFFILIATE_TIERS,
-        referrals: refsRes.rows
+        referrals: refsRes.rows.slice(0, 100).map(({id, ...entry}) => entry),
+        nextCursor: refsRes.rows.length > 100 ? refsRes.rows[99].id : null,
+        hasMore: refsRes.rows.length > 100
       })
     } catch (err: any) {
       logger.error(`Affiliate Stats Error: ${err.message}`)
@@ -110,13 +117,16 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
     }
 
     const required = AFFILIATE_TIERS[targetPlan as 'starter' | 'pro'].requiredReferrals
-    const client = await db.getPool().connect()
+    const client = await db
+      .getPool()
+      .connect()
+      .catch(() => null)
+    if (!client) return res.status(503).json({error: 'Please retry'})
     try {
       await client.query('BEGIN')
-      const affRes = await client.query(
-        'SELECT * FROM affiliate_users WHERE github_id = $1 FOR UPDATE',
-        [session.githubId]
-      )
+      const affRes = await client.query('SELECT * FROM affiliate_users WHERE github_id = $1 FOR UPDATE', [
+        session.githubId
+      ])
       if (affRes.rowCount === 0) {
         await client.query('ROLLBACK')
         return res.status(404).json({error: 'Affiliate profile not found'})
@@ -134,7 +144,7 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
       }
 
       const userRes = await client.query(
-        'SELECT plan, plan_expires_at FROM users WHERE github_id = $1 FOR UPDATE',
+        'SELECT plan, plan_expires_at, subscription_provider, subscription_id FROM users WHERE github_id = $1 FOR UPDATE',
         [session.githubId]
       )
       const currentPlan = userRes.rows[0]?.plan || 'free'
@@ -143,15 +153,30 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
       const currentRank = rank[currentPlan] ?? 0
       const cap = getLimitForPlan(targetPlan)
 
+      if (
+        (
+          await client.query(
+            "SELECT id FROM billing_checkouts WHERE github_id=$1 AND status='pending' AND (external_id IS NOT NULL OR created_at>now()-interval '30 minutes')",
+            [session.githubId]
+          )
+        ).rows[0] ||
+        (userRes.rows[0]?.subscription_id &&
+          ['paypal', 'razorpay'].includes(userRes.rows[0].subscription_provider))
+      ) {
+        await client.query('ROLLBACK')
+        return res
+          .status(409)
+          .json({error: 'Claim after your managed subscription ends. Your reward is saved.'})
+      }
       if (targetRank < currentRank) {
-        await client.query(
-          'UPDATE users SET queued_plan = $1, updated_at = NOW() WHERE github_id = $2',
-          [targetPlan, session.githubId]
-        )
+        await client.query('UPDATE users SET queued_plan = $1, updated_at = NOW() WHERE github_id = $2', [
+          targetPlan,
+          session.githubId
+        ])
       } else if (targetPlan === currentPlan) {
         await client.query(
           `UPDATE users
-           SET plan_expires_at = GREATEST(COALESCE(plan_expires_at, NOW()), NOW()) + INTERVAL '30 days',
+           SET plan_expires_at = GREATEST(COALESCE(plan_expires_at, NOW()), NOW()) + INTERVAL '1 month',
                usage_limit_cap = $1, updated_at = NOW()
            WHERE github_id = $2`,
           [cap, session.githubId]
@@ -159,8 +184,8 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
       } else {
         await client.query(
           `UPDATE users
-           SET plan = $1, subscription_provider = 'reward',
-               plan_started_at = NOW(), plan_expires_at = NOW() + INTERVAL '30 days',
+           SET plan = $1, subscription_provider = 'reward', subscription_status='active', ai_budget_cap_usd=0,
+               plan_started_at = NOW(), plan_expires_at = NOW() + INTERVAL '1 month',
                usage_limit_cap = $2, updated_at = NOW()
            WHERE github_id = $3`,
           [targetPlan, cap, session.githubId]
@@ -200,12 +225,13 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
     const numericRating = rating != null ? Math.min(5, Math.max(1, Number(rating) || 5)) : 5
     const webhookUrl = process.env.DISCORD_FEEDBACK_WEBHOOK_URL
     if (!webhookUrl) {
-      return res.json({success: true, delivered: false})
+      return res.status(503).json({error: 'Feedback delivery unavailable'})
     }
 
     try {
       const discordRes = await fetch(webhookUrl, {
         method: 'POST',
+        signal: AbortSignal.timeout(8000),
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           embeds: [

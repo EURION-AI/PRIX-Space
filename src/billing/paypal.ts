@@ -2,7 +2,8 @@
  * PayPal REST API Client + Single-Flight Token Cache + In-Memory Plan Cache
  */
 
-import {db} from '../supabase'
+import {withTransaction} from './ledger'
+import {planKey} from './constants'
 import {PRICING, isZeroDecimalCurrency, type PaidPlanTier, type Region} from './constants'
 
 const PAYPAL_TIMEOUT_MS = 10_000
@@ -61,12 +62,17 @@ export async function getPayPalToken(): Promise<string> {
   return inflightTokenPromise
 }
 
-export async function paypalFetch(path: string, method: string, body?: any): Promise<{ok: boolean; status: number; data: any}> {
+export async function paypalFetch(
+  path: string,
+  method: string,
+  body?: any
+): Promise<{ok: boolean; status: number; data: any}> {
   const token = await getPayPalToken()
   const res = await fetch(`${paypalBaseUrl()}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
+      ...(path.endsWith('/capture') ? {'PayPal-Request-Id': path.split('/').at(-2)!} : {}),
       'Content-Type': 'application/json'
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -76,13 +82,12 @@ export async function paypalFetch(path: string, method: string, body?: any): Pro
   return {ok: res.ok, status: res.status, data}
 }
 
-export async function getOrCreatePayPalProduct(): Promise<string> {
-  if (cachedProductId) return cachedProductId
+async function getOrCreatePayPalProduct(client: any): Promise<string> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('prix:paypal:product'))")
 
-  const existing = await db.query(
-    'SELECT product_id FROM paypal_plans WHERE internal_plan_id = $1',
-    ['product_prix_ai']
-  )
+  const existing = await client.query('SELECT product_id FROM paypal_plans WHERE internal_plan_id = $1', [
+    'product_prix_ai'
+  ])
   if (existing.rowCount && existing.rows[0].product_id) {
     cachedProductId = existing.rows[0].product_id as string
     return cachedProductId
@@ -95,7 +100,7 @@ export async function getOrCreatePayPalProduct(): Promise<string> {
   })
   if (!ok || !data?.id) throw new Error('Failed to create PayPal product')
 
-  await db.query(
+  await client.query(
     `INSERT INTO paypal_plans (internal_plan_id, paypal_plan_id, product_id, amount, currency)
      VALUES ($1, $2, $3, 0, 'USD')
      ON CONFLICT (internal_plan_id) DO NOTHING`,
@@ -106,52 +111,62 @@ export async function getOrCreatePayPalProduct(): Promise<string> {
 }
 
 export async function getOrCreatePayPalPlan(plan: PaidPlanTier, region: Region): Promise<string> {
-  const effectiveRegion: Region = region === 'IN' ? 'US' : region
-  const internalPlanId = `${plan}_paypal_${effectiveRegion}`
+  const effectiveRegion = region
+  const internalPlanId = planKey('paypal', plan, region)
   const cached = planIdCache.get(internalPlanId)
   if (cached) return cached
-
-  const existing = await db.query(
-    'SELECT paypal_plan_id FROM paypal_plans WHERE internal_plan_id = $1',
-    [internalPlanId]
-  )
-  if (existing.rowCount && existing.rows[0].paypal_plan_id) {
-    const id = existing.rows[0].paypal_plan_id as string
-    planIdCache.set(internalPlanId, id)
-    return id
-  }
-
-  const productId = await getOrCreatePayPalProduct()
-  const p = PRICING[effectiveRegion][plan]
-  const value = isZeroDecimalCurrency(p.currency)
-    ? String(Math.round(p.price))
-    : (p.price / 100).toFixed(2)
-  const {ok, data} = await paypalFetch('/v1/billing/plans', 'POST', {
-    product_id: productId,
-    name: `PRIX AI ${plan.toUpperCase()} (${effectiveRegion})`,
-    status: 'ACTIVE',
-    billing_cycles: [
-      {
-        frequency: {interval_unit: 'MONTH', interval_count: 1},
-        tenure_type: 'REGULAR',
-        sequence: 1,
-        total_cycles: 0,
-        pricing_scheme: {fixed_price: {value, currency_code: p.currency}}
-      }
-    ],
-    payment_preferences: {
-      auto_bill_outstanding: true,
-      payment_failure_threshold: 2
+  const result = await withTransaction(async client => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [internalPlanId])
+    const existing = await client.query(
+      'SELECT paypal_plan_id FROM paypal_plans WHERE internal_plan_id = $1',
+      [internalPlanId]
+    )
+    if (existing.rowCount && existing.rows[0].paypal_plan_id) {
+      const id = existing.rows[0].paypal_plan_id as string
+      return id
     }
-  })
-  if (!ok || !data?.id) throw new Error('Failed to create PayPal plan')
 
-  await db.query(
-    `INSERT INTO paypal_plans (internal_plan_id, paypal_plan_id, product_id, amount, currency)
+    const productId = await getOrCreatePayPalProduct(client)
+    const p = PRICING[effectiveRegion][plan]
+    const value = isZeroDecimalCurrency(p.currency)
+      ? String(Math.round(p.price))
+      : (p.price / 100).toFixed(2)
+    const {ok, data} = await paypalFetch('/v1/billing/plans', 'POST', {
+      product_id: productId,
+      name: `PRIX AI ${plan.toUpperCase()} (${effectiveRegion})`,
+      status: 'ACTIVE',
+      billing_cycles: [
+        {
+          frequency: {interval_unit: 'MONTH', interval_count: 1},
+          tenure_type: 'REGULAR',
+          sequence: 1,
+          total_cycles: 0,
+          pricing_scheme: {fixed_price: {value, currency_code: p.currency}}
+        }
+      ],
+      payment_preferences: {
+        auto_bill_outstanding: true,
+        payment_failure_threshold: 2
+      }
+    })
+    if (!ok || !data?.id) throw new Error('Failed to create PayPal plan')
+
+    const inserted = await client.query(
+      `INSERT INTO paypal_plans (internal_plan_id, paypal_plan_id, product_id, amount, currency)
      VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (internal_plan_id) DO UPDATE SET paypal_plan_id = EXCLUDED.paypal_plan_id`,
-    [internalPlanId, data.id, productId, p.price, p.currency]
-  )
-  planIdCache.set(internalPlanId, data.id)
-  return data.id
+     ON CONFLICT (internal_plan_id) DO NOTHING`,
+      [internalPlanId, data.id, productId, p.price, p.currency]
+    )
+    if (!inserted.rowCount) {
+      const winner = await client.query(
+        'SELECT paypal_plan_id FROM paypal_plans WHERE internal_plan_id=$1',
+        [internalPlanId]
+      )
+      if (!winner.rows[0]) throw new Error('Plan unavailable')
+      return winner.rows[0].paypal_plan_id
+    }
+    return data.id
+  })
+  planIdCache.set(internalPlanId, result)
+  return result
 }

@@ -1,13 +1,4 @@
-/**
- * Single Source of Truth for PRIX Billing Plans, 30% AI Budget Caps & Redirect Allowlists
- *
- * Plan tiers (aligned with src/budget.ts):
- *   - free:     $0.00/mo  | $0.00 cap (:free models only) | 15–30 PRs/mo
- *   - starter:  $2.99/mo  | $0.90 cap (30%) | ~117–409 PRs/mo
- *   - pro:      $5.99/mo  | $1.80 cap (30%) | ~234–818 PRs/mo
- *   - pro_plus: $8.99/mo  | $2.70 cap (30%) | ~351–1,227 PRs/mo
- *   - team:     $19.00/mo | $5.70 cap (30%) | ~740–2,591 PRs/mo
- */
+/** Retail prices use provider minor units. Monthly limits are enforced in eligibility.ts. */
 
 import {DEFAULT_BUDGET_CAP_RATIO, PLAN_PRICES_USD} from '../budget'
 
@@ -35,8 +26,7 @@ export const PLAN_RANK: Record<PlanTier, number> = {
 
 /**
  * Returns whichever plan tier is higher (`free < starter < pro < pro_plus < team`).
- * Protects one-time upgraded users (e.g. Starter -> Pro) from being downgraded
- * when their original lower-tier recurring subscription renews.
+ * Renewal settlement uses the bound recurring quote directly.
  */
 export function getHigherPlan(a: string, b: string): PlanTier {
   const normA = (a || 'free').trim().toLowerCase() as PlanTier
@@ -57,15 +47,11 @@ export function isBlockingActiveSubscription(user: {
 }): boolean {
   if (!user.subscription_id) return false
   const status = String(user.subscription_status || 'none').toLowerCase()
-  if (status !== 'active' && status !== 'paused' && status !== 'past_due') {
-    return false
-  }
-  if (!user.plan_expires_at) return true
-  return new Date(user.plan_expires_at).getTime() > Date.now()
+    return ['active','pending','paused','past_due'].includes(status)
 }
 
 export const PLAN_LIMITS: Record<PlanTier, number> = {
-  free: 30,
+  free: 15,
   starter: 450,
   pro: 1000,
   pro_plus: 1500,
@@ -247,7 +233,7 @@ export function getAllowedOrigins(): string[] {
       // ignore malformed APP_URL
     }
   }
-  return Array.from(origins)
+  return Array.from(origins).filter(o => process.env.NODE_ENV !== 'production' || o.startsWith('https://'))
 }
 
 export function getLimitForPlan(plan: string): number {
@@ -258,6 +244,11 @@ export function getLimitForPlan(plan: string): number {
 export function getBudgetCapForPlan(plan: string): number {
   const key = (plan || 'free').trim().toLowerCase() as PlanTier
   return PLAN_BUDGET_CAPS_USD[key] ?? 0
+}
+
+export function planKey(provider:'paypal'|'razorpay',plan:PaidPlanTier,region:Region) {
+  const price=PRICING[region][plan]
+  return [provider,plan,region,price.currency,price.price].join('_')
 }
 
 export function isValidRegion(region: unknown): region is Region {

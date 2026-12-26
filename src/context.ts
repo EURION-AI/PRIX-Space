@@ -8,6 +8,16 @@ export interface PRIXContext {
     repo: string
   }
   workingDir?: string
+  meter?: {
+    id:number
+    tokens:number
+    cost:number
+    model:string
+    plan:string
+    repoName:string
+    installationId:number
+    period:number
+  }
 }
 
 // Global context storage for current execution thread

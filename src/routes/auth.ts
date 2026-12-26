@@ -9,6 +9,8 @@
  */
 
 import * as crypto from 'crypto'
+import {currentAccount} from '../period'
+import {evaluateBudgetMode} from '../budget'
 import {db} from '../supabase'
 import {
   AFFILIATE_COOKIE_NAME,
@@ -33,7 +35,10 @@ export const GH_TOKEN_COOKIE_NAME = 'prix_gh_token'
 const OAUTH_TIMEOUT_MS = 8_000
 
 function getAppUrl(): string {
-  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.prixai.xyz').replace(/\/$/, '')
+  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.prixai.xyz').replace(
+    /\/$/,
+    ''
+  )
 }
 
 function getClientIp(req: any): string {
@@ -51,7 +56,7 @@ interface GitHubProfile {
   avatarUrl: string | null
 }
 
-async function exchangeOAuthCode(code: string, clientId: string, clientSecret: string): Promise<string | null> {
+async function exchangeOAuthCode(code: string, clientId: string, clientSecret: string) {
   const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
     headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
@@ -59,7 +64,10 @@ async function exchangeOAuthCode(code: string, clientId: string, clientSecret: s
     signal: AbortSignal.timeout(OAUTH_TIMEOUT_MS)
   })
   const tokenData: any = await tokenRes.json().catch(() => ({}))
-  return typeof tokenData?.access_token === 'string' ? tokenData.access_token : null
+  const ttl = Math.min(SESSION_TTL_SECONDS, Math.floor(Number(tokenData.expires_in ?? SESSION_TTL_SECONDS)))
+  return tokenRes.ok && typeof tokenData.access_token === 'string' && ttl > 0
+    ? {accessToken: tokenData.access_token as string, ttl}
+    : null
 }
 
 async function fetchGitHubProfile(accessToken: string): Promise<GitHubProfile | null> {
@@ -144,6 +152,21 @@ async function attributeReferralIfNew(
 }
 
 export function formatUserResponse(row: any) {
+  const budget = evaluateBudgetMode(
+    row.plan,
+    Number(row.ai_spend_usd || 0),
+    Number(row.ai_budget_cap_usd) || null
+  )
+  const free = row.plan === 'free'
+  const cap = PLAN_LIMITS[row.plan as keyof typeof PLAN_LIMITS] ?? PLAN_LIMITS.free
+  const reviews = Number(row.prs_reviewed_monthly || 0)
+  const fixes = Number(row.auto_prs_monthly || 0)
+  const used = free
+    ? reviews
+    : row.plan === 'starter'
+      ? reviews + fixes
+      : Number(row.monthly_grand_total || 0)
+  const primaryLimit = row.plan === 'starter' ? 400 : cap
   return {
     id: row.id,
     githubId: Number(row.github_id),
@@ -154,20 +177,29 @@ export function formatUserResponse(row: any) {
     selectedRepos: Array.isArray(row.selected_repos) ? row.selected_repos : [],
     githubInstallationId: row.github_installation_id ? Number(row.github_installation_id) : null,
     installationStatus: row.installation_status || 'disconnected',
-    prsReviewed: Number(row.prs_reviewed_total ?? row.prs_reviewed ?? 0),
+    prsReviewed: reviews,
+    fixes,
+    plans: Number(row.issues_planned_monthly || 0),
+    dailyReviews: Number(row.prs_reviewed_daily || 0),
+    resetsAt: free
+      ? new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString()
+      : row.plan_expires_at,
+    usagePercent: Math.min(100, Math.floor((100 * used) / primaryLimit)),
+    usageUsed: used,
+    usageLimit: primaryLimit,
+    usageMode: budget.mode,
     subscriptionId: row.subscription_id || null,
+    renewalPlan: row.renewal_plan || null,
     subscriptionProvider: row.subscription_provider || null,
     subscriptionStatus: row.subscription_status || 'none',
     cancelAtPeriodEnd: Boolean(row.cancel_at_period_end),
     pausedAt: row.paused_at ? new Date(row.paused_at).toISOString() : null,
-    lastPaymentError: row.last_payment_error || null,
+    lastPaymentError: row.last_payment_error ? 'Payment needs attention' : null,
     queuedPlan: row.queued_plan || null,
     planStartedAt: row.plan_started_at ? new Date(row.plan_started_at).toISOString() : null,
-    planExpiresAt: row.plan_expires_at ? new Date(row.plan_expires_at).toISOString() : null,
+    planExpiresAt: !free && row.plan_expires_at ? new Date(row.plan_expires_at).toISOString() : null,
     billingDay: Number(row.billing_day || 1),
-    usageLimitCap: row.usage_limit_cap != null ? Number(row.usage_limit_cap) : PLAN_LIMITS.free,
-    aiBudgetCapUsd: row.ai_budget_cap_usd != null ? Number(row.ai_budget_cap_usd) : 0,
-    aiSpendUsd: row.ai_spend_usd != null ? Number(row.ai_spend_usd) : 0,
+    usageLimitCap: cap,
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : null
   }
 }
@@ -186,7 +218,8 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
     const url = new URL('https://github.com/login/oauth/authorize')
     url.searchParams.set('client_id', clientId)
     url.searchParams.set('redirect_uri', redirectUri)
-    url.searchParams.set('scope', 'read:user user:email repo')
+    if (process.env.GITHUB_OAUTH_MODE === 'classic')
+      url.searchParams.set('scope', 'read:user user:email repo')
     url.searchParams.set('state', state)
 
     res.setHeader(
@@ -232,15 +265,17 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
       const clientId = process.env.GITHUB_CLIENT_ID
       const clientSecret = process.env.GITHUB_CLIENT_SECRET
       if (!clientId || !clientSecret) {
+        res.setHeader('Set-Cookie', clearStateCookie)
         return res.redirect(`${appUrl}/login?error=server_config`)
       }
 
-      const accessToken = await exchangeOAuthCode(code, clientId, clientSecret)
-      if (!accessToken) {
+      const token = await exchangeOAuthCode(code, clientId, clientSecret)
+      if (!token) {
         res.setHeader('Set-Cookie', clearStateCookie)
         return res.redirect(`${appUrl}/login?error=token_exchange_failed`)
       }
 
+      const {accessToken, ttl} = token
       const profile = await fetchGitHubProfile(accessToken)
       if (!profile || !Number.isFinite(profile.githubId) || profile.githubId <= 0) {
         res.setHeader('Set-Cookie', clearStateCookie)
@@ -270,7 +305,12 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
         `INSERT INTO affiliate_users (id, github_id, username, affiliate_code)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (github_id) DO NOTHING`,
-        [`aff_${profile.githubId}_${crypto.randomUUID().split('-')[0]}`, profile.githubId, profile.username, affCode]
+        [
+          `aff_${profile.githubId}_${crypto.randomUUID().split('-')[0]}`,
+          profile.githubId,
+          profile.username,
+          affCode
+        ]
       )
 
       const incomingRef = cookies[AFFILIATE_COOKIE_NAME]
@@ -287,21 +327,26 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
         }
       }
 
-      const sessionToken = signSessionToken({githubId: profile.githubId, username: profile.username})
+      const sessionToken = signSessionToken(
+        {githubId: profile.githubId, username: profile.username},
+        {ttlSeconds: ttl}
+      )
       const encryptedGhToken = encryptSecretCookie(accessToken)
-      const hasInstall = Boolean(userRow.github_installation_id && userRow.installation_status === 'connected')
+      const hasInstall = Boolean(
+        userRow.github_installation_id && userRow.installation_status === 'connected'
+      )
       const appName = process.env.GITHUB_APP_NAME || 'prix-ai-automation'
 
       const setCookies = [
         clearStateCookie,
         serializeCookie(SESSION_COOKIE_NAME, sessionToken, {
-          maxAge: SESSION_TTL_SECONDS,
+          maxAge: ttl,
           httpOnly: true,
           secure: isProd(),
           sameSite: 'Lax'
         }),
         serializeCookie(GH_TOKEN_COOKIE_NAME, encryptedGhToken, {
-          maxAge: SESSION_TTL_SECONDS,
+          maxAge: ttl,
           httpOnly: true,
           secure: isProd(),
           sameSite: 'Lax'
@@ -349,49 +394,8 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
     }
 
     try {
-      const result = await db.query(
-        `SELECT u.*, c.prs_reviewed_total, c.ai_spend_usd
-         FROM users u
-         LEFT JOIN user_consumption c ON c.github_id = u.github_id
-         WHERE u.github_id = $1`,
-        [session.githubId]
-      )
-      if (result.rowCount === 0) {
-        return res.status(401).json({authenticated: false, user: null})
-      }
-
-      let row = result.rows[0]
-
-      // Opportunistic plan expiry / queued_plan promotion
-      if (row.plan_expires_at && new Date(row.plan_expires_at) <= new Date() && row.plan !== 'free') {
-        if (row.queued_plan) {
-          const nextPlan = row.queued_plan
-          const cap = PLAN_LIMITS[nextPlan as keyof typeof PLAN_LIMITS] ?? PLAN_LIMITS.free
-          const promoted = await db.query(
-            `UPDATE users
-             SET plan = $1, queued_plan = NULL, subscription_status = 'active',
-                 cancel_at_period_end = FALSE, paused_at = NULL,
-                 plan_started_at = NOW(),
-                 plan_expires_at = NOW() + INTERVAL '30 days',
-                 usage_limit_cap = $2, updated_at = NOW()
-             WHERE github_id = $3
-             RETURNING *`,
-            [nextPlan, cap, session.githubId]
-          )
-          row = promoted.rows[0]
-        } else {
-          const downgraded = await db.query(
-            `UPDATE users
-             SET plan = 'free', subscription_id = NULL, subscription_provider = NULL,
-                 subscription_status = 'expired', cancel_at_period_end = FALSE, paused_at = NULL,
-                 usage_limit_cap = $1, ai_budget_cap_usd = 0, updated_at = NOW()
-             WHERE github_id = $2
-             RETURNING *`,
-            [PLAN_LIMITS.free, session.githubId]
-          )
-          row = downgraded.rows[0]
-        }
-      }
+      const row = await currentAccount(session.githubId)
+      if (!row) return res.status(401).json({authenticated: false, user: null})
 
       return res.json({authenticated: true, user: formatUserResponse(row)})
     } catch (err: any) {

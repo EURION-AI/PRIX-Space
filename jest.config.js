@@ -11,7 +11,7 @@ module.exports = {
   coverageDirectory: 'coverage',
   cache: true,
   cacheDirectory: '<rootDir>/.jest-cache',
-  maxWorkers: '100%',
+  maxWorkers: Math.min(6, Math.max(2, require('os').availableParallelism() - 1)),
   workerIdleMemoryLimit: '512MB',
   clearMocks: true,
   testTimeout: 10000,

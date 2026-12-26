@@ -288,7 +288,7 @@ describe('Auth Route Security & Concurrency Flows', () => {
           plan_expires_at: '2020-01-01T00:00:00.000Z'
         }]
       })
-      .mockResolvedValueOnce({
+    .mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({
         rowCount: 1,
         rows: [{
           id: 'u_505',
@@ -296,7 +296,7 @@ describe('Auth Route Security & Concurrency Flows', () => {
           username: 'dev',
           plan: 'pro',
           queued_plan: null,
-          usage_limit_cap: PLAN_LIMITS.pro
+          last_reset_at:new Date(),last_daily_reset:new Date(),usage_limit_cap: PLAN_LIMITS.pro
         }]
       })
 
@@ -320,14 +320,14 @@ describe('Auth Route Security & Concurrency Flows', () => {
           plan_expires_at: '2020-01-01T00:00:00.000Z'
         }]
       })
-      .mockResolvedValueOnce({
+    .mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({
         rowCount: 1,
         rows: [{
           id: 'u_505',
           github_id: 505,
           username: 'dev',
           plan: 'free',
-          usage_limit_cap: PLAN_LIMITS.free
+          last_reset_at:new Date(),last_daily_reset:new Date(),usage_limit_cap: PLAN_LIMITS.free
         }]
       })
 

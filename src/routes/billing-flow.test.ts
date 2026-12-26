@@ -67,6 +67,8 @@ function authCookie(githubId = 777, username = 'buyer') {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockDbQuery.mockReset().mockResolvedValue({rows: [], rowCount: 0})
+  mockClientQuery.mockReset()
   process.env = {
     ...originalEnv,
     SESSION_SECRET: TEST_SECRET,
@@ -85,6 +87,47 @@ afterAll(() => {
   process.env = originalEnv
   global.fetch = originalFetch
 })
+
+function mockSettlement(
+  sub: string,
+  plan: string,
+  amount: number,
+  provider = 'razorpay',
+  current = sub,
+  status = 'paid'
+) {
+  mockClientQuery.mockImplementation(async (sql: string) => {
+    const record = {github_id: 777, plan, subscription_provider: provider, subscription_id: current}
+    if (sql.includes('SELECT github_id FROM users') || sql.includes('SELECT * FROM users'))
+      return {rows: [record], rowCount: 1}
+    if (sql.includes('SELECT * FROM billing_checkouts'))
+      return {
+        rowCount: 1,
+        rows: [
+          {
+            id: 'q',
+            kind: 'subscription',
+            amount,
+            currency: provider === 'paypal' ? 'USD' : 'INR',
+            plan,
+            status
+          }
+        ]
+      }
+    return {rowCount: 1, rows: []}
+  })
+}
+function mockCheckout(user: any) {
+  mockClientQuery.mockImplementation(async (sql: string) => ({
+    rowCount: 1,
+    rows: [
+      sql.includes('SELECT * FROM users')
+        ? user
+        : {id: 'quote', paypal_plan_id: 'P-123', razorpay_plan_id: 'plan_pro_in'}
+    ]
+  }))
+}
+const period = Math.floor(Date.now() / 1000) + 2592000
 
 describe('Billing Security & Logic Guarantees', () => {
   const logger = {error: jest.fn()}
@@ -234,8 +277,10 @@ describe('Billing Security & Logic Guarantees', () => {
     const payload = {
       event: 'subscription.charged',
       payload: {
-        payment: {entity: {id: 'pay_renew_1', amount: 159900, currency: 'INR'}},
-        subscription: {entity: {id: 'sub_team_1', notes: {userId: '777', plan: 'team'}}}
+        payment: {entity: {status: 'captured', id: 'pay_renew_1', amount: 159900, currency: 'INR'}},
+        subscription: {
+          entity: {current_end: period, id: 'sub_team_1', notes: {userId: '777', plan: 'team'}}
+        }
       }
     }
     const rawBody = Buffer.from(JSON.stringify(payload))
@@ -250,10 +295,7 @@ describe('Billing Security & Logic Guarantees', () => {
     expect(badRes.statusCode).toBe(401)
 
     // First delivery -> preserves `team` (regression test against old starter downgrade!)
-    mockClientQuery.mockImplementation(async (sql: string) => {
-      if (sql.includes('INSERT INTO processed_webhooks')) return {rowCount: 1, rows: [{event_id: 'e1'}]}
-      return {rowCount: 1, rows: []}
-    })
+    mockSettlement('sub_team_1', 'team', 159900)
     const okRes = await router.call('POST', '/razorpay/webhook', {
       headers: {'x-razorpay-signature': validSig},
       rawBody,
@@ -298,9 +340,10 @@ describe('Billing Security & Logic Guarantees', () => {
   it('sanitizes malicious open-redirect returnUrl/cancelUrl in PayPal checkout', async () => {
     const router = createMockRouter()
     registerBillingRoutes(router, logger)
+    mockCheckout({subscription_id: null})
     mockDbQuery
-      .mockResolvedValueOnce({rowCount: 1, rows: [{subscription_id: null, subscription_status: 'none', plan_expires_at: null}]})
       .mockResolvedValueOnce({rowCount: 1, rows: [{paypal_plan_id: 'P-123'}]})
+      .mockResolvedValue({rowCount: 1, rows: []})
 
     let capturedBody: any = null
     global.fetch = jest.fn(async (url: string, opts?: any) => {
@@ -311,7 +354,10 @@ describe('Billing Security & Logic Guarantees', () => {
       return {
         ok: true,
         status: 201,
-        json: async () => ({id: 'I-SUB', links: [{rel: 'approve', href: 'https://www.sandbox.paypal.com/approve'}]})
+        json: async () => ({
+          id: 'I-SUB',
+          links: [{rel: 'approve', href: 'https://www.sandbox.paypal.com/approve'}]
+        })
       }
     }) as any
 
@@ -325,7 +371,9 @@ describe('Billing Security & Logic Guarantees', () => {
       }
     })
     expect(res.statusCode).toBe(200)
-    expect(capturedBody.application_context.return_url).toBe('https://www.prixai.xyz/checkout/success?plan=pro&region=US')
+    expect(capturedBody.application_context.return_url).toBe(
+      'https://www.prixai.xyz/checkout/success?plan=pro&region=US'
+    )
     expect(capturedBody.application_context.cancel_url).toBe('https://www.prixai.xyz/checkout/cancel')
   })
 
@@ -352,20 +400,14 @@ describe('Billing Security & Logic Guarantees', () => {
 
     const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString()
     for (const status of ['active', 'paused', 'past_due']) {
-      mockDbQuery.mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{subscription_id: 'sub_live', subscription_status: status, plan_expires_at: future}]
-      })
+      mockCheckout({subscription_id: 'sub_live', subscription_status: status, plan_expires_at: future})
       const rzpRes = await router.call('POST', '/razorpay/checkout', {
         headers: authCookie(777),
         body: {plan: 'pro', region: 'IN'}
       })
       expect(rzpRes.statusCode).toBe(409)
 
-      mockDbQuery.mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{subscription_id: 'I-LIVE', subscription_status: status, plan_expires_at: future}]
-      })
+      mockCheckout({subscription_id: 'I-LIVE', subscription_status: status, plan_expires_at: future})
       const ppRes = await router.call('POST', '/paypal/checkout', {
         headers: authCookie(777),
         body: {plan: 'pro', region: 'US'}
@@ -374,12 +416,14 @@ describe('Billing Security & Logic Guarantees', () => {
     }
 
     // Allowed when cancel_at_period_end
+    mockCheckout({
+      subscription_id: 'sub_old',
+      subscription_status: 'cancel_at_period_end',
+      plan_expires_at: new Date(0)
+    })
     mockDbQuery
-      .mockResolvedValueOnce({
-        rowCount: 1,
-        rows: [{subscription_id: 'sub_old', subscription_status: 'cancel_at_period_end', plan_expires_at: future}]
-      })
       .mockResolvedValueOnce({rowCount: 1, rows: [{razorpay_plan_id: 'plan_pro_in'}]})
+      .mockResolvedValue({rowCount: 1, rows: []})
     global.fetch = jest.fn(async () => ({
       ok: true,
       json: async () => ({id: 'sub_new'})
@@ -400,16 +444,21 @@ describe('Billing Security & Logic Guarantees', () => {
     const sig = crypto.createHmac('sha256', RZP_SECRET).update('pay_same|sub_same').digest('hex')
     global.fetch = jest.fn(async () => ({
       ok: true,
-      json: async () => ({id: 'sub_same', plan_id: 'plan_pro_in', notes: {userId: '777', plan: 'pro'}})
+      json: async () => ({
+        id: 'sub_same',
+        current_end: period,
+        status: 'captured',
+        amount: 49900,
+        currency: 'INR',
+        plan_id: 'plan_pro_in',
+        notes: {userId: '777', plan: 'pro'}
+      })
     })) as any
     mockDbQuery.mockResolvedValueOnce({
       rowCount: 1,
       rows: [{razorpay_plan_id: 'plan_pro_in', amount: 49900, currency: 'INR'}]
     })
-    mockClientQuery.mockImplementation(async (sql: string) => {
-      if (sql.includes('INSERT INTO processed_webhooks')) return {rowCount: 1, rows: [{event_id: 'rzp_pay_pay_same'}]}
-      return {rowCount: 1, rows: []}
-    })
+    mockSettlement('sub_same', 'pro', 49900, 'razorpay', 'sub_same', 'pending')
 
     const verifyRes = await router.call('POST', '/razorpay/verify-payment', {
       headers: authCookie(777),
@@ -422,20 +471,24 @@ describe('Billing Security & Logic Guarantees', () => {
       }
     })
     expect(verifyRes.statusCode).toBe(200)
-    const verifyInsert = mockClientQuery.mock.calls.find(c => String(c[0]).includes('INSERT INTO processed_webhooks'))
-    expect(verifyInsert?.[1]?.[0]).toBe('rzp_pay_pay_same')
+    const verifyInsert = mockClientQuery.mock.calls.find(c =>
+      String(c[0]).includes('INSERT INTO revenue_events')
+    )
+    expect(verifyInsert?.[1]?.[6]).toBe('pay_same')
+    expect(mockClientQuery.mock.calls.some(c => String(c[0]).includes('UPDATE referrals'))).toBe(true)
 
     // Now webhook arrives for the exact same payment -> must use IDENTICAL eventId
     mockClientQuery.mockClear()
-    mockClientQuery.mockImplementation(async (sql: string) => {
-      if (sql.includes('INSERT INTO processed_webhooks')) return {rowCount: 0, rows: []}
-      return {rowCount: 1, rows: []}
-    })
+    mockSettlement('sub_same', 'pro', 49900)
+    const impl = mockClientQuery.getMockImplementation()!
+    mockClientQuery.mockImplementation(async (sql: string) =>
+      sql.includes('INSERT INTO revenue_events') ? {rowCount: 0} : impl(sql)
+    )
     const payload = {
       event: 'subscription.charged',
       payload: {
-        payment: {entity: {id: 'pay_same', amount: 49900, currency: 'INR'}},
-        subscription: {entity: {id: 'sub_same', notes: {userId: '777', plan: 'pro'}}}
+        payment: {entity: {status: 'captured', id: 'pay_same', amount: 49900, currency: 'INR'}},
+        subscription: {entity: {current_end: period, id: 'sub_same', notes: {userId: '777', plan: 'pro'}}}
       }
     }
     const rawBody = Buffer.from(JSON.stringify(payload))
@@ -446,8 +499,10 @@ describe('Billing Security & Logic Guarantees', () => {
       body: payload
     })
     expect(whRes.statusCode).toBe(200)
-    expect(whRes.body.duplicate).toBe(true)
-    const whInsert = mockClientQuery.mock.calls.find(c => String(c[0]).includes('INSERT INTO processed_webhooks'))
+    expect(mockClientQuery.mock.calls.some(c => String(c[0]).includes('UPDATE users'))).toBe(false)
+    const whInsert = mockClientQuery.mock.calls.find(c =>
+      String(c[0]).includes('INSERT INTO processed_webhooks')
+    )
     expect(whInsert?.[1]?.[0]).toBe('rzp_pay_pay_same')
   })
 
@@ -455,19 +510,14 @@ describe('Billing Security & Logic Guarantees', () => {
     const router = createMockRouter()
     registerBillingRoutes(router, logger)
 
-    const future = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000).toISOString()
-    mockClientQuery.mockImplementation(async (sql: string) => {
-      if (sql.includes('INSERT INTO processed_webhooks')) return {rowCount: 1, rows: [{event_id: 'e1'}]}
-      if (sql.includes('SELECT plan, plan_expires_at')) {
-        return {rowCount: 1, rows: [{plan: 'pro', plan_expires_at: future, subscription_id: 'sub_starter_old'}]}
-      }
-      return {rowCount: 1, rows: []}
-    })
+    mockSettlement('sub_starter_old', 'starter', 24900, 'razorpay', 'new_subscription')
     const payload = {
       event: 'subscription.charged',
       payload: {
-        payment: {entity: {id: 'pay_upg_ren', amount: 24900, currency: 'INR'}},
-        subscription: {entity: {id: 'sub_starter_old', notes: {userId: '777', plan: 'starter'}}}
+        payment: {entity: {status: 'captured', id: 'pay_upg_ren', amount: 24900, currency: 'INR'}},
+        subscription: {
+          entity: {current_end: period, id: 'sub_starter_old', notes: {userId: '777', plan: 'starter'}}
+        }
       }
     }
     const rawBody = Buffer.from(JSON.stringify(payload))
@@ -478,9 +528,9 @@ describe('Billing Security & Logic Guarantees', () => {
       rawBody,
       body: payload
     })
-    expect(res.statusCode).toBe(200)
-    const updateCall = mockClientQuery.mock.calls.find(c => String(c[0]).includes('UPDATE users'))
-    expect(updateCall?.[1]?.[0]).toBe('pro')
+    expect(res.statusCode).toBe(500)
+    expect(mockClientQuery.mock.calls.some(c => String(c[0]).includes('UPDATE users'))).toBe(false)
+    expect(mockClientQuery).toHaveBeenCalledWith('ROLLBACK')
   })
 
   it('handles Razorpay pause, resume, and cancel while retaining subscription_id for stale-webhook safety', async () => {
@@ -488,19 +538,28 @@ describe('Billing Security & Logic Guarantees', () => {
     registerBillingRoutes(router, logger)
     global.fetch = jest.fn(async () => ({ok: true, json: async () => ({status: 'paused'})})) as any
 
-    mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: [{subscription_id: 'sub_1', subscription_provider: 'razorpay'}]})
+    mockDbQuery.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{subscription_id: 'sub_1', subscription_provider: 'razorpay', subscription_status: 'active'}]
+    })
     mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: []})
     const pauseRes = await router.call('POST', '/razorpay/pause-subscription', {headers: authCookie(777)})
     expect(pauseRes.statusCode).toBe(200)
     expect(pauseRes.body.status).toBe('paused')
 
-    mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: [{subscription_id: 'sub_1', subscription_provider: 'razorpay'}]})
+    mockDbQuery.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{subscription_id: 'sub_1', subscription_provider: 'razorpay', subscription_status: 'paused'}]
+    })
     mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: []})
     const resumeRes = await router.call('POST', '/razorpay/resume-subscription', {headers: authCookie(777)})
     expect(resumeRes.statusCode).toBe(200)
     expect(resumeRes.body.status).toBe('active')
 
-    mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: [{subscription_id: 'sub_1', subscription_provider: 'razorpay'}]})
+    mockDbQuery.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{subscription_id: 'sub_1', subscription_provider: 'razorpay', subscription_status: 'active'}]
+    })
     mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: []})
     const cancelRes = await router.call('POST', '/razorpay/cancel-subscription', {headers: authCookie(777)})
     expect(cancelRes.statusCode).toBe(200)
@@ -522,19 +581,15 @@ describe('Billing Security & Logic Guarantees', () => {
       if (url.includes('/verify-webhook-signature')) {
         return {ok: true, status: 200, json: async () => ({verification_status: 'SUCCESS'})}
       }
-      throw new Error(`Unexpected fetch: ${url}`)
+      if (url.includes('/subscriptions/I-SUB-777'))
+        return {
+          ok: true,
+          json: async () => ({billing_info: {next_billing_time: new Date(period * 1000).toISOString()}})
+        }
+      throw new Error('Unexpected fetch')
     }) as any
 
-    const oldStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()
-    const nearExpiry = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString()
-    mockClientQuery.mockImplementation(async (sql: string) => {
-      if (sql.includes('INSERT INTO processed_webhooks')) return {rowCount: 1, rows: [{event_id: 'pp_sale_SALE1'}]}
-      if (sql.includes('SELECT github_id FROM users WHERE subscription_id')) return {rowCount: 1, rows: [{github_id: 777}]}
-      if (sql.includes('SELECT plan, plan_expires_at, plan_started_at')) {
-        return {rowCount: 1, rows: [{plan: 'pro_plus', plan_expires_at: nearExpiry, plan_started_at: oldStart}]}
-      }
-      return {rowCount: 1, rows: []}
-    })
+    mockSettlement('I-SUB-777', 'pro_plus', 899, 'paypal')
 
     const res = await router.call('POST', '/paypal/webhook', {
       headers: {
@@ -557,8 +612,81 @@ describe('Billing Security & Logic Guarantees', () => {
     expect(res.statusCode).toBe(200)
     const updateCall = mockClientQuery.mock.calls.find(c => String(c[0]).includes('UPDATE users'))
     expect(updateCall?.[1]?.[0]).toBe('pro_plus')
-    const revCall = mockClientQuery.mock.calls.find(c => String(c[0]).includes('INSERT INTO revenue_events'))
+    const revCall = mockClientQuery.mock.calls.find(c =>
+      String(c[0]).includes('INSERT INTO revenue_events')
+    )
     expect(revCall?.[1]?.[0]).toBe('subscription_renewed')
     expect(revCall?.[1]?.[1]).toBe(899)
+  })
+})
+
+describe('payment confirmation contracts', () => {
+  test('PayPal approval alone never grants access', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, {error: jest.fn()})
+    global.fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes('/oauth2/')
+          ? {access_token: 'test', expires_in: 3600}
+          : {status: 'APPROVED', plan_id: 'p', custom_id: JSON.stringify({userId: 777})}
+    })) as any
+    mockDbQuery.mockResolvedValueOnce({rows: [{paypal_plan_id: 'p'}]}).mockResolvedValueOnce({rowCount: 0})
+    const res = await router.call('POST', '/paypal/verify-payment', {
+      headers: authCookie(),
+      body: {subscription_id: 'sub', plan: 'pro', region: 'US'}
+    })
+    expect(res.statusCode).toBe(202)
+    expect(res.body).toEqual({success: false, pending: true})
+    expect(mockConnect).not.toHaveBeenCalled()
+  })
+  test('JPY upgrade capture settles the bound order once', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, {error: jest.fn()})
+    const amount = {value: '450', currency_code: 'JPY'}
+    const unit = {amount, custom_id: JSON.stringify({userId: 777, upgrade: 'starter_to_pro'})}
+    global.fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url.includes('/oauth2/')
+          ? {access_token: 'test', expires_in: 3600}
+          : url.endsWith('/capture')
+            ? {
+                status: 'COMPLETED',
+                purchase_units: [{payments: {captures: [{status: 'COMPLETED', id: 'capture', amount}]}}]
+              }
+            : {status: 'APPROVED', purchase_units: [unit]}
+    })) as any
+    mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: [{status: 'pending'}]})
+    mockClientQuery.mockImplementation(async (sql: string) => ({
+      rowCount: 1,
+      rows: sql.includes('SELECT * FROM users')
+        ? [
+            {
+              plan: 'starter',
+              subscription_id: 's',
+              subscription_provider: 'paypal',
+              plan_expires_at: new Date(Date.now() + 86400000)
+            }
+          ]
+        : [
+            {
+              parent_subscription: 's',
+              plan: 'pro',
+              amount: 450,
+              currency: 'JPY',
+              kind: 'upgrade',
+              status: 'pending'
+            }
+          ]
+    }))
+    const res = await router.call('POST', '/paypal/capture-upgrade', {
+      headers: authCookie(),
+      body: {orderId: 'order'}
+    })
+    expect(res.body).toEqual({success: true, plan: 'pro'})
+    const ledger = mockClientQuery.mock.calls.filter(([sql]) => sql.includes('INSERT INTO revenue_events'))
+    expect(ledger).toHaveLength(1)
+    expect(ledger[0][1].slice(0, 3)).toEqual(['subscription_upgraded', 450, 'JPY'])
   })
 })

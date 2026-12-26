@@ -9,7 +9,6 @@
  */
 
 import {json} from 'express'
-import {handleMount, createInstallationOctokit} from '../mount'
 import {timingSafeCompare} from '../auth/session'
 import {getAllowedOrigins} from '../billing/constants'
 import {registerAuthRoutes} from './auth'
@@ -33,10 +32,7 @@ export function requirePrixApiAuth(req: any, res: any, next: any): void {
   next()
 }
 
-export function registerPrixApiRoutes(
-  router: any,
-  logger: {error: (msg: string) => void}
-): void {
+export function registerPrixApiRoutes(router: any, logger: {error: (msg: string) => void}): void {
   router.use(
     json({
       limit: '1mb',
@@ -50,7 +46,13 @@ export function registerPrixApiRoutes(
   router.use((req: any, res: any, next: any) => {
     const origin = req.headers.origin
     const allowedOrigins = getAllowedOrigins()
-
+    if (
+      req.method === 'POST' &&
+      !['/paypal/webhook', '/razorpay/webhook'].includes(req.path) &&
+      ((origin && !allowedOrigins.includes(origin)) || (!origin && req.headers.cookie))
+    ) {
+      return res.status(403).json({error: 'Invalid origin'})
+    }
     if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin)
       res.setHeader('Access-Control-Allow-Credentials', 'true')
@@ -75,67 +77,16 @@ export function registerPrixApiRoutes(
     res.json({ok: true, service: 'prix-api'})
   })
 
-  // Mount Endpoint (protected by PRIX_API_SECRET)
-  router.post('/github/mount', requirePrixApiAuth, async (req: any, res: any) => {
-    try {
-      const result = await handleMount(req.body)
-      res.status(result.success ? 200 : 400).json(result)
-    } catch (err: any) {
-      logger.error(`API Error: ${err.message}`)
-      res.status(500).json({success: false, error: 'Internal Server Error'})
-    }
-  })
-
-  // Toggle Install Endpoint (protected by PRIX_API_SECRET)
-  router.post(
-    '/github/toggle-install',
-    requirePrixApiAuth,
-    async (req: any, res: any) => {
-      try {
-        const {installationId, repositoryId, action} = req.body
-        if (
-          !installationId ||
-          !repositoryId ||
-          !['add', 'remove'].includes(action)
-        ) {
-          return res.status(400).json({
-            success: false,
-            error:
-              'Missing or invalid fields: installationId, repositoryId, action'
-          })
-        }
-
-        const {octokit} = await createInstallationOctokit(installationId)
-
-        if (action === 'add') {
-          await octokit.request(
-            'PUT /user/installations/{installation_id}/repositories/{repository_id}',
-            {
-              installation_id: installationId,
-              repository_id: repositoryId
-            }
-          )
-        } else {
-          await octokit.request(
-            'DELETE /user/installations/{installation_id}/repositories/{repository_id}',
-            {
-              installation_id: installationId,
-              repository_id: repositoryId
-            }
-          )
-        }
-
-        res.json({success: true})
-      } catch (err: any) {
-        logger.error(`Toggle Install Error: ${err.message}`)
-        res.status(500).json({success: false, error: 'Failed to toggle repository installation'})
-      }
-    }
-  )
-
   // Modular Hardened Sub-Routers
   registerAuthRoutes(router, logger)
   registerGithubRoutes(router, logger)
+  for (const path of ['/razorpay/checkout', '/paypal/checkout', '/subscription/upgrade']) {
+    router.post(path, requirePrixApiAuth, (req: any, res: any, next: any) => {
+      if (req.headers['x-prix-region'] !== req.body?.region)
+        return res.status(409).json({error: 'Refresh regional pricing'})
+      next()
+    })
+  }
   registerBillingRoutes(router, logger)
   registerCommunityRoutes(router, logger)
 }

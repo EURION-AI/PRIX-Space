@@ -2,7 +2,8 @@
  * Razorpay REST API Client + In-Memory Plan Cache
  */
 
-import {db} from '../supabase'
+import {withTransaction} from './ledger'
+import {planKey} from './constants'
 import {PRICING, type PaidPlanTier, type Region} from './constants'
 
 const RAZORPAY_TIMEOUT_MS = 10_000
@@ -35,38 +36,49 @@ export async function razorpayFetch(path: string, method: string, body?: any): P
 }
 
 export async function getOrCreateRazorpayPlan(plan: PaidPlanTier, region: Region): Promise<string> {
-  const internalPlanId = `${plan}_${region}`
+  const effectiveRegion = region
+  const internalPlanId = planKey('razorpay', plan, region)
   const cached = planIdCache.get(internalPlanId)
   if (cached) return cached
-
-  const existing = await db.query(
-    'SELECT razorpay_plan_id FROM razorpay_plans WHERE internal_plan_id = $1',
-    [internalPlanId]
-  )
-  if (existing.rowCount && existing.rows[0].razorpay_plan_id) {
-    const id = existing.rows[0].razorpay_plan_id as string
-    planIdCache.set(internalPlanId, id)
-    return id
-  }
-
-  const p = PRICING[region][plan]
-  const created = await razorpayFetch('/plans', 'POST', {
-    period: 'monthly',
-    interval: 1,
-    item: {
-      name: `PRIX AI ${plan.toUpperCase()} (${region})`,
-      amount: p.price,
-      currency: p.currency,
-      description: `Monthly PRIX AI ${plan} subscription`
+  const result = await withTransaction(async client => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [internalPlanId])
+    const existing = await client.query(
+      'SELECT razorpay_plan_id FROM razorpay_plans WHERE internal_plan_id = $1',
+      [internalPlanId]
+    )
+    if (existing.rowCount && existing.rows[0].razorpay_plan_id) {
+      const id = existing.rows[0].razorpay_plan_id as string
+      return id
     }
-  })
 
-  await db.query(
-    `INSERT INTO razorpay_plans (internal_plan_id, razorpay_plan_id, amount, currency)
+    const p = PRICING[region][plan]
+    const created = await razorpayFetch('/plans', 'POST', {
+      period: 'monthly',
+      interval: 1,
+      item: {
+        name: `PRIX AI ${plan.toUpperCase()} (${region})`,
+        amount: p.price,
+        currency: p.currency,
+        description: `Monthly PRIX AI ${plan} subscription`
+      }
+    })
+
+    const inserted = await client.query(
+      `INSERT INTO razorpay_plans (internal_plan_id, razorpay_plan_id, amount, currency)
      VALUES ($1, $2, $3, $4)
-     ON CONFLICT (internal_plan_id) DO UPDATE SET razorpay_plan_id = EXCLUDED.razorpay_plan_id`,
-    [internalPlanId, created.id, p.price, p.currency]
-  )
-  planIdCache.set(internalPlanId, created.id)
-  return created.id
+     ON CONFLICT (internal_plan_id) DO NOTHING`,
+      [internalPlanId, created.id, p.price, p.currency]
+    )
+    if (!inserted.rowCount) {
+      const winner = await client.query(
+        'SELECT razorpay_plan_id FROM razorpay_plans WHERE internal_plan_id=$1',
+        [internalPlanId]
+      )
+      if (!winner.rows[0]) throw new Error('Plan unavailable')
+      return winner.rows[0].razorpay_plan_id
+    }
+    return created.id
+  })
+  planIdCache.set(internalPlanId, result)
+  return result
 }

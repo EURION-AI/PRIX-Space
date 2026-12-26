@@ -18,7 +18,7 @@ import {trackEvent, trackError} from './src/analytics/events'
 import {
   verifyEligibility,
   logAuditCompletion,
-  incrementConsumption
+  admit
 } from './src/eligibility'
 import {registerPrixApiRoutes} from './src/routes/api'
 import {
@@ -350,7 +350,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                     await checkoutRepo(tempDir)
                   }
                   setOctokit(context.octokit)
-                  const auditResult = await runAudit(context, options, prompts, userPlan)
+                  const auditResult=await runAudit(context,options,prompts,userPlan)
 
                   // Track reviewed SHA to skip redundant reviews on reopen
                   const prReviewKey = `${repo.owner}/${repo.repo}:${prNumber}`
@@ -579,11 +579,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           repo: repo.repo,
           pull_number: prNumber,
           comment_id: commentId,
-          body: '🤖 **Prix AI Fix**\n\nGenerating fix for this issue...'
+          body: 'Please post `!prix fix` in the main pull request conversation to request fixes.'
         })
 
         // TODO: Implement actual fix generation for review comments
-        console.log('[PR REVIEW FIX] Fix generation would run here')
 
         return
       }
@@ -936,7 +935,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
     getOptionsFn: () => Options,
     plan?: string
   ): Promise<void> {
-    const tier: PlanTier = (plan as PlanTier) || 'pro'
+  let tier:PlanTier = (plan as PlanTier)||'free'
 
     console.log('[ISSUE PLAN] Starting async plan generation', {
       repo: repoFullName,
@@ -966,6 +965,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           const bot = new Bot(options, aiOptions, planFallbacks)
 
           // Generate plan
+          tier=await admit(context,'plan') as PlanTier
           const {plan: generatedPlan, metrics} = await generatePlan(
             {
               tier,
@@ -979,11 +979,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             bot
           )
 
-          // Increment consumption for 'plan' type
-          await incrementConsumption(
-            context.payload.repository.owner.id,
-            'plan'
-          )
 
           // Format plan as comment
           let planComment = formatPlanAsComment(generatedPlan)
@@ -1122,7 +1117,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             body: `❌ Failed to generate implementation plan: ${
               err instanceof AllModelsFailedError
                 ? 'Our AI servers are currently experiencing high demand. Please try again in a few minutes. If the issue persists, contact support.'
-                : err.message
+                        : 'Unable to complete this request. Check your allowance and retry.'
             }`
           })
         } catch (updateErr: any) {
@@ -1316,11 +1311,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
           })
 
           try {
-            // Increment consumption for 'fix' type
-            await incrementConsumption(
-              context.payload.repository.owner.id,
-              'fix'
-            )
+            await admit(context,'fix')
 
             // Initialize bot for LLM calls
             const options = getOptionsFn()
@@ -1868,7 +1859,10 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       return
     }
 
-    // Eligibility check — plan must be 'pro'
+    if(commenter!==payload.repository.owner.login){
+      const permission=await context.octokit.repos.getCollaboratorPermissionLevel({...repo,username:commenter}).catch(()=>null)
+      if(!['admin','maintain','write'].includes(permission?.data.permission)) return
+    }
     let userPlan = 'free'
     try {
       const isPrivate = payload.repository.private
@@ -1880,17 +1874,17 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       )
       userPlan = eligibility.plan
 
-      if (!eligibility.eligible && eligibility.plan === 'free') {
+      if (!eligibility.eligible) {
         await context.octokit.issues.createComment({
           owner: repo.owner,
           repo: repo.repo,
           issue_number: issueNumber,
-          body: '❌ `!prix review` is only available for **Pro** users.\n\n🚀 **Upgrade to Pro** → https://www.prixai.xyz/dashboard/settings/billing\n🎁 **Get PRIX Free Forever** through our Affiliate Program → https://www.prixai.xyz/affiliate'
+          body: eligibility.reason || 'Review unavailable'
         })
         return
       }
 
-      if (userPlan !== 'pro') {
+      if (!['pro','pro_plus','team'].includes(userPlan)) {
         await context.octokit.issues.createComment({
           owner: repo.owner,
           repo: repo.repo,
@@ -1930,7 +1924,11 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       const options = getOptionsFn()
       const prompts = new Prompts()
 
-      await runAudit(context, options, prompts, userPlan, true)
+      await als.run({probotContext:context,octokit:context.octokit,repo:context.repo()},async()=>{
+        const result=await runAudit(context,options,prompts,userPlan,true)
+        if(result.skipped) throw new Error('Review skipped')
+        await logAuditCompletion(context.payload.repository.owner.id,repoFullName,issueNumber,result.metrics)
+      })
 
       // Update placeholder with success message
       await context.octokit.issues.updateComment({

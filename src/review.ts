@@ -64,11 +64,8 @@ import { buildParserFailedMsg, buildNoIssuesMsg } from './templates'
 import Parser from 'web-tree-sitter'
 import { als } from './context'
 import { trackEvent, trackError } from './analytics/events'
-import {
-  hasAutoFixQuota,
-  getAutoFixQuota,
-  type PlanTier as AutoFixTier
-} from './auto-fix-quota'
+import {hasAutoFixQuota} from './auto-fix-quota'
+import {admit} from './eligibility'
 import {
   filterFrameworkFalsePositives,
   suppressionStats,
@@ -677,7 +674,7 @@ export const codeReview = async (
 
   // Bug Fix #1: Allow !prix fix to run from issue_comment events
   // When explicitly requesting review (e.g., via fix command), bypass event type check
-  const isExplicitReviewRequest = options.createRemedyPR === true
+  const isExplicitReviewRequest = forceOversizeReview || options.createRemedyPR === true
 
   if (
     context.name !== 'pull_request' &&
@@ -687,7 +684,7 @@ export const codeReview = async (
     warning(
       `Skipped: current event is ${context.name}, only support pull_request event`
     )
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   // For issue_comment events with explicit review request, fetch PR data manually
@@ -699,7 +696,7 @@ export const codeReview = async (
     const prNumber = getSafePRNumber(context)
     if (prNumber === null) {
       warning('Cannot determine PR number from issue_comment context')
-      return { verifiedSuggestions: [] }
+      return { verifiedSuggestions: [], skipped:true }
     }
 
     // Fetch PR details manually since context.payload.pull_request is missing
@@ -717,12 +714,12 @@ export const codeReview = async (
       )
     } catch (fetchErr: any) {
       warning(`Failed to fetch PR data: ${fetchErr.message}`)
-      return { verifiedSuggestions: [] }
+      return { verifiedSuggestions: [], skipped:true }
     }
   }
   if (context.payload.pull_request == null) {
     warning('Skipped: context.payload.pull_request is null')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   // Prevent self-recursive audits: skip PRs created by the bot
@@ -739,7 +736,7 @@ export const codeReview = async (
     info(
       `Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`
     )
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   const inputs: Inputs = new Inputs()
@@ -753,7 +750,7 @@ export const codeReview = async (
   // if the description contains ignore_keyword, skip
   if (inputs.description && inputs.description.includes(ignoreKeyword)) {
     info('Skipped: description contains ignore_keyword')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   // ensure system message is included in inputs
@@ -763,7 +760,7 @@ export const codeReview = async (
   const prNumber = getSafePRNumber(context)
   if (prNumber === null) {
     error('Cannot determine PR number from context')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   const existingSummarizeCmt = await commenter.findCommentWithTag(
@@ -834,7 +831,7 @@ export const codeReview = async (
     : 0
 
   // Plan-based line limit enforcement
-  if (!forceOversizeReview || plan !== 'pro') {
+  if (!forceOversizeReview || !['pro','pro_plus','team'].includes(plan||'')) {
     if (plan === 'free' && totalLinesChanged > 1000) {
       info(
         `Skipping PR #${prNumber}: free tier limit (1000 lines) exceeded: ${totalLinesChanged} lines`
@@ -856,7 +853,7 @@ export const codeReview = async (
       await commenter.comment(
         '❌ **PR Too Large for Starter Tier**\n\nThis PR has **' +
         totalLinesChanged +
-        ' lines** changed, which exceeds the Starter tier limit of **30,000 lines**.\n\n🚀 **Upgrade to Pro** at just **$2.99/mo** → https://www.prixai.xyz/dashboard/settings/billing',
+        ' lines** changed, which exceeds the Starter tier limit of **30,000 lines**.\n\n🚀 **Upgrade to Pro** → https://www.prixai.xyz/dashboard/settings/billing',
         'PR_TOO_LARGE',
         'create'
       )
@@ -864,7 +861,7 @@ export const codeReview = async (
     }
 
     if (
-      plan === 'pro' &&
+      ['pro','pro_plus','team'].includes(plan||'') &&
       totalLinesChanged > 50000 &&
       totalLinesChanged <= 60000
     ) {
@@ -913,7 +910,7 @@ export const codeReview = async (
 
   if (incrementalFiles == null || targetBranchFiles == null) {
     warning('Skipped: files data is missing')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   // Filter out any file that is changed compared to the incremental changes
@@ -948,7 +945,7 @@ export const codeReview = async (
 
   if (filteredFilesForProcessing.length === 0) {
     warning('Skipped: all files are generated or filtered out')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   // =============================================================================
@@ -1026,14 +1023,14 @@ export const codeReview = async (
 
   if (filterSelectedFiles.length === 0) {
     warning('Skipped: filterSelectedFiles is null')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   const commits = incrementalDiff.data.commits
 
   if (commits.length === 0) {
     warning('Skipped: commits is null')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   // find hunks to review
@@ -1210,10 +1207,12 @@ ${previewLines}${truncatedNote}
 
   if (filesAndChanges.length === 0) {
     error('Skipped: no files to review')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
-  // OPTIMIZATION: Simple status message - no summarization overhead
+  if(als.getStore() && !als.getStore()?.meter){
+    await admit(context,'review',Boolean(forceOversizeReview),plan)
+  }
   let statusMsg = `Reviewing ${filesAndChanges.length} files...`
 
   // Skip summarization pipeline entirely - go directly to review
@@ -2050,12 +2049,9 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     // post the review (summary + comments)
     // Add dynamic CTA based on auto-fix quota
     const repoFullName = `${context.payload.repository.owner.login}/${context.payload.repository.name}`
-    const tier: AutoFixTier = 'base' // Default tier, will be fetched from DB in production
-
-    if (await hasAutoFixQuota(repoFullName, tier)) {
+    const canFix=await hasAutoFixQuota(context.payload.repository.owner.id,repoFullName,context.payload.repository.private)
+    if(canFix){
       statusMsg += `\n\n---\n\n💡 Use \`!prix fix\` to automatically generate fixes for the issues above.`
-    } else {
-      statusMsg += `\n\n---\n\n⚡ Auto fix limit reached. Upgrade your plan to continue using automated PR fixes.`
     }
 
     const prNumber = getSafePRNumber(context)
@@ -4329,7 +4325,7 @@ export const run = async (
   const prNumber = getSafePRNumber(probotContext)
   if (prNumber === null) {
     probotContext.log.error('Cannot determine PR number for audit')
-    return { verifiedSuggestions: [] }
+    return { verifiedSuggestions: [], skipped:true }
   }
 
   probotContext.log.info(`PRIX Audit starting for PR #${prNumber}`)
@@ -4345,12 +4341,10 @@ export const run = async (
     )
     const lightUsage = lightBot.getCumulativeUsage()
     const heavyUsage = heavyBot.getCumulativeUsage()
-    const tokensUsed = lightUsage.totalTokens + heavyUsage.totalTokens
-    const costUsd = lightUsage.costUsd + heavyUsage.costUsd
-    const modelUsed =
-      heavyUsage.totalTokens > 0
-        ? heavyUsage.model || heavyBot.getCurrentModel()
-        : lightUsage.model || lightBot.getCurrentModel()
+    const meter=als.getStore()?.meter
+    const tokensUsed=meter?.tokens??(lightUsage.totalTokens+heavyUsage.totalTokens)
+    const costUsd=meter?.cost??(lightUsage.costUsd+heavyUsage.costUsd)
+    const modelUsed=meter?.model||heavyUsage.model||lightUsage.model
     const durationMs = Date.now() - runStartedAt
 
     probotContext.log.info(

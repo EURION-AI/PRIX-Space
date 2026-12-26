@@ -14,20 +14,10 @@ class Database {
         throw new Error('DATABASE_URL is not defined in environment variables.')
       }
 
-      const rejectUnauthorized = process.env.SUPABASE_REJECT_UNAUTHORIZED === 'true'
-      // Node pg parses `?sslmode=require` inside connectionString and overrides the `ssl`
-      // option with strict cert validation, which fails on Supabase pooler certs unless
-      // SUPABASE_REJECT_UNAUTHORIZED=true with a custom CA. Strip sslmode when using
-      // rejectUnauthorized: false so the explicit `ssl` config below takes effect.
-      if (!rejectUnauthorized) {
-        try {
-          const parsed = new URL(connectionString)
-          parsed.searchParams.delete('sslmode')
-          connectionString = parsed.toString()
-        } catch {
-          // Leave malformed URL as-is so pg surfaces the real error
-        }
-      }
+      const rejectUnauthorized = process.env.SUPABASE_REJECT_UNAUTHORIZED !== 'false'
+      const parsed = new URL(connectionString)
+      for (const key of ['sslmode','ssl','sslrootcert','sslcert','sslkey']) parsed.searchParams.delete(key)
+      connectionString = parsed.toString()
 
       Database.instance = new Pool({
         connectionString,
@@ -35,9 +25,8 @@ class Database {
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 5_000,
         // Supabase requires SSL for external connections.
-        // Cert validation disabled by default for Hugging Face Spaces (internal proxy).
-        // Set SUPABASE_REJECT_UNAUTHORIZED=true to enforce cert validation in other environments.
-        ssl: {rejectUnauthorized}
+        statement_timeout: 15000,
+        ssl: {rejectUnauthorized, ca: process.env.SUPABASE_CA_CERT?.replace(/\\n/g, '\n')}
       })
 
       Database.instance.on('error', err => {

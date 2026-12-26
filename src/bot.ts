@@ -1,3 +1,4 @@
+import {dispatch} from './dispatch'
 /**
  * PRIX OpenRouter AI Client
  *
@@ -182,7 +183,7 @@ export class Bot {
     }
 
     this.client = new OpenAI({
-      apiKey,
+      apiKey, maxRetries:0,
       baseURL: this.options.apiBaseUrl || 'https://openrouter.ai/api/v1',
       timeout: this.options.timeoutMS,
       defaultHeaders
@@ -320,7 +321,7 @@ export class Bot {
     const response = await pRetry(
       async () => {
         try {
-          return await this.client.chat.completions.create(payload as any)
+          return await dispatch(payload,p=>this.client.chat.completions.create(p as any))
         } catch (err: any) {
           const status = err?.status || err?.response?.status
           const msg = String(err?.message || '')
@@ -476,7 +477,7 @@ export class Bot {
 
       let response: any
       try {
-        response = await this.client.chat.completions.create(payload as any)
+        response = await dispatch(payload,p=>this.client.chat.completions.create(p as any))
       } catch (err: any) {
         warning(
           `chatWithTools turn ${turn + 1} failed on ${targetModel}: ${err?.message || err}`

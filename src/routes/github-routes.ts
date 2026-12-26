@@ -22,16 +22,27 @@ function hasAppCredentials(): boolean {
   return Boolean(process.env.APP_ID && process.env.PRIVATE_KEY)
 }
 
-async function fetchUserInstallations(ghToken: string): Promise<any[]> {
-  const res = await fetch('https://api.github.com/user/installations?per_page=100', {
-    headers: {
-      Authorization: `Bearer ${ghToken}`,
-      Accept: 'application/vnd.github+json'
-    }
-  })
-  if (!res.ok) return []
-  const data: any = await res.json()
-  return Array.isArray(data?.installations) ? data.installations : []
+export async function githubPages(token: string, path: string, key?: string): Promise<any[]> {
+  const items = new Map<number, any>()
+  for (let page = 1; page <= 1000; page++) {
+    const res = await fetch(
+      'https://api.github.com/' + path + (path.includes('?') ? '&' : '?') + 'per_page=100&page=' + page,
+      {
+        headers: {Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json'},
+        signal: AbortSignal.timeout(10000)
+      }
+    )
+    if (!res.ok) throw Object.assign(new Error('GitHub unavailable'), {status: res.status})
+    const json: any = await res.json()
+    const batch = key ? json?.[key] : json
+    if (!Array.isArray(batch)) throw new Error('Invalid GitHub response')
+    for (const item of batch) items.set(item.id, item)
+    if (batch.length < 100) return Array.from(items.values())
+  }
+  throw new Error('GitHub result limit exceeded')
+}
+function fetchUserInstallations(token: string) {
+  return githubPages(token, 'user/installations', 'installations')
 }
 
 function getAppSlug(): string {
@@ -62,7 +73,11 @@ async function discoverAndSaveInstallation(
       if (username) {
         try {
           const userInst = await appOctokit.request('GET /users/{username}/installation', {username})
-          if (userInst?.data?.id && (!userInst.data.account?.id || Number(userInst.data.account.id) === githubId)) {
+          if (
+            userInst?.data?.id &&
+            !userInst.data.suspended_at &&
+            Number(userInst.data.account?.id) === githubId
+          ) {
             id = Number(userInst.data.id)
           }
         } catch (err: any) {
@@ -70,13 +85,6 @@ async function discoverAndSaveInstallation(
             // Fall through to full installations lookup
           }
         }
-      }
-
-      if (!id) {
-        const listRes = await appOctokit.request('GET /app/installations', {per_page: 100})
-        const installations = Array.isArray(listRes?.data) ? listRes.data : []
-        const match = installations.find((i: any) => Number(i?.account?.id) === githubId)
-        if (match?.id) id = Number(match.id)
       }
     } catch {
       // Fall back to user token check below
@@ -89,6 +97,7 @@ async function discoverAndSaveInstallation(
     const match = installations.find(
       i =>
         String(i?.app_slug || '').toLowerCase() === appSlug &&
+        !i.suspended_at &&
         Number(i?.account?.id) === githubId
     )
     if (match?.id) id = Number(match.id)
@@ -120,7 +129,7 @@ async function userOwnsInstallation(
         installation_id: installationId
       })
       const accountId = Number(inst?.data?.account?.id)
-      if (accountId === githubId) return true
+      if (accountId === githubId && !inst.data.suspended_at) return true
       // Verify stored account ownership strictly (prevents saving an org installation as a user's personal one)
       return false
     } catch {
@@ -129,10 +138,19 @@ async function userOwnsInstallation(
   }
 
   const installations = await fetchUserInstallations(ghToken)
-  return installations.some(i => Number(i.id) === installationId)
+  return installations.some(
+    i =>
+      Number(i.id) === installationId &&
+      Number(i.account?.id) === githubId &&
+      !i.suspended_at &&
+      i.app_slug === getAppSlug()
+  )
 }
 
-async function fetchInstallationRepos(ghToken: string, installationId: number): Promise<{ok: boolean; status: number; repos: any[]}> {
+async function fetchInstallationRepos(
+  ghToken: string,
+  installationId: number
+): Promise<{ok: boolean; status: number; repos: any[]}> {
   // Prefer Installation Access Token via APP_ID + PRIVATE_KEY (works with classic OAuth App tokens)
   if (hasAppCredentials()) {
     try {
@@ -158,23 +176,20 @@ async function fetchInstallationRepos(ghToken: string, installationId: number): 
     }
   }
 
-  const res = await fetch(
-    `https://api.github.com/user/installations/${installationId}/repositories?per_page=100`,
-    {
-      headers: {
-        Authorization: `Bearer ${ghToken}`,
-        Accept: 'application/vnd.github+json'
-      }
-    }
-  )
-  if (!res.ok) return {ok: false, status: res.status, repos: []}
-  const data: any = await res.json()
-  return {ok: true, status: res.status, repos: Array.isArray(data?.repositories) ? data.repositories : []}
+  return {
+    ok: true,
+    status: 200,
+    repos: await githubPages(
+      ghToken,
+      'user/installations/' + installationId + '/repositories',
+      'repositories'
+    )
+  }
 }
 
 export function registerGithubRoutes(router: any, logger: {error: (msg: string) => void}): void {
-  // GET /api/github/repos — auto-discovers installation and tags each repo with `appInstalled`
-  router.get('/github/repos', async (req: any, res: any) => {
+  // POST /api/github/repos — auto-discovers installation and tags each repo with `appInstalled`
+  router.post('/github/repos', async (req: any, res: any) => {
     const session = getSessionFromRequest(req)
     if (!session) return res.status(401).json({error: 'Unauthorized'})
     const ghToken = getGhToken(req)
@@ -195,7 +210,7 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         : []
 
       // Verify a previously stored installation actually belongs to this user's account
-      if (installationId && hasAppCredentials()) {
+      if (installationId) {
         const ownsStored = await userOwnsInstallation(ghToken, installationId, session.githubId)
         if (!ownsStored) {
           installationId = null
@@ -229,47 +244,24 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
               [session.githubId]
             )
           }
-        } else if (instResult.status === 404 || instResult.status === 403) {
-          // Re-check once in case the user reinstalled the app with a new installation ID
-          const rediscovered = await discoverAndSaveInstallation(ghToken, session.githubId, session.username)
-          if (rediscovered) {
-            installationId = rediscovered
-            installationStatus = 'connected'
-            const retry = await fetchInstallationRepos(ghToken, rediscovered)
-            installedRepos = retry.ok ? retry.repos : []
-          } else {
-            installationId = null
-            installationStatus = 'disconnected'
-            await db.query(
-              `UPDATE users SET github_installation_id = NULL, installation_status = 'disconnected', updated_at = NOW()
-               WHERE github_id = $1`,
-              [session.githubId]
-            )
-          }
+        } else {
+          return res.status(503).json({error: 'GitHub temporarily unavailable'})
         }
       }
 
       const installedSet = new Set(installedRepos.map(r => r.full_name))
 
-      let userRepos: any[] = []
-      const allRes = await fetch('https://api.github.com/user/repos?sort=updated&per_page=100', {
-        headers: {
-          Authorization: `Bearer ${ghToken}`,
-          Accept: 'application/vnd.github+json'
-        }
-      })
-      if (allRes.ok) {
-        const data: any = await allRes.json()
-        userRepos = Array.isArray(data) ? data : []
-      }
+      const userRepos = (await githubPages(ghToken, 'user/repos?sort=updated&affiliation=owner')).filter(
+        r => Number(r.owner?.id) === session.githubId
+      )
 
       // Merge installation repos + user repos (deduped) so repos missing the app can display a warning
       const merged = new Map<string, any>()
       for (const r of installedRepos) {
-        if (r?.full_name) merged.set(r.full_name, r)
+        if (r?.full_name) merged.set(String(r.id), r)
       }
       for (const r of userRepos) {
-        if (r?.full_name && !merged.has(r.full_name)) merged.set(r.full_name, r)
+        if (r?.full_name && !merged.has(String(r.id))) merged.set(String(r.id), r)
       }
 
       const formatted = Array.from(merged.values()).map(r => ({
@@ -293,13 +285,14 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         installUrl: getInstallUrl(installationId, appSlug)
       })
     } catch (err: any) {
-      logger.error(`GitHub Repos Error: ${err.message}`)
+      if (err.status === 401) return res.status(401).json({error: 'Sign in again'})
+      logger.error('GitHub repository lookup failed')
       return res.status(500).json({error: 'Failed to load repositories'})
     }
   })
 
-  // GET /api/github/discover-installation — locates the user's GitHub App installation
-  router.get('/github/discover-installation', async (req: any, res: any) => {
+  // POST /api/github/discover-installation — locates the user's GitHub App installation
+  router.post('/github/discover-installation', async (req: any, res: any) => {
     const session = getSessionFromRequest(req)
     if (!session) return res.status(401).json({error: 'Unauthorized'})
     const ghToken = getGhToken(req)
@@ -333,23 +326,18 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
       }
 
       try {
-        const {octokit} = await createInstallationOctokit(Number(installationId))
-        const reposRes = await octokit.request('GET /installation/repositories', {per_page: 100})
-        const accessible = (reposRes.data.repositories || []).map((r: any) => r.full_name)
+        const token = getGhToken(req)
+        if (!token || !(await userOwnsInstallation(token, Number(installationId), session.githubId)))
+          return res.status(403).json({error: 'Invalid installation'})
+        const result = await fetchInstallationRepos(token, Number(installationId))
+        if (!result.ok) return res.status(503).json({error: 'Retry later'})
+        const accessible = result.repos.map(r => r.full_name)
         if (accessible.length === 0) {
           return res.json({valid: true, status: 'empty', accessibleRepos: []})
         }
         return res.json({valid: true, status: 'connected', accessibleRepos: accessible})
       } catch (apiErr: any) {
-        const status = apiErr?.status
-        if (status === 404 || status === 403) {
-          await db.query(
-            `UPDATE users SET installation_status = 'disconnected', updated_at = NOW() WHERE github_id = $1`,
-            [session.githubId]
-          )
-          return res.json({valid: false, status: 'disconnected'})
-        }
-        return res.json({valid: true, status: 'unknown'})
+        return res.status(503).json({error: 'Retry later'})
       }
     } catch (err: any) {
       logger.error(`Validate Installation Error: ${err.message}`)
@@ -364,12 +352,17 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
 
     try {
       const {repo, action, repositoryId} = req.body || {}
-      if (!repo || typeof repo !== 'string' || !REPO_NAME_REGEX.test(repo) || !['add', 'remove'].includes(action)) {
+      if (
+        !repo ||
+        typeof repo !== 'string' ||
+        !REPO_NAME_REGEX.test(repo) ||
+        !['add', 'remove'].includes(action)
+      ) {
         return res.status(400).json({error: 'Invalid repo or action'})
       }
 
       const userRes = await db.query(
-        'SELECT plan, selected_repos, github_installation_id FROM users WHERE github_id = $1',
+        `SELECT CASE WHEN plan_expires_at<=now() THEN 'free' ELSE plan END AS plan, selected_repos, github_installation_id FROM users WHERE github_id = $1`,
         [session.githubId]
       )
       if (userRes.rowCount === 0) {
@@ -408,33 +401,38 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
           return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
         }
         const instResult = await fetchInstallationRepos(ghToken, installationId)
-        if (instResult.ok && !instResult.repos.some(r => r.full_name === repo)) {
+        if (!instResult.ok) return res.status(503).json({error: 'GitHub unavailable'})
+        const target = instResult.repos.find(r => r.full_name === repo)
+        if (
+          target &&
+          (typeof target.private !== 'boolean' ||
+            Number(target.owner?.id) !== session.githubId ||
+            (repositoryId && Number(repositoryId) !== Number(target.id)))
+        )
+          return res.status(409).json({error: 'Repository changed'})
+        if (target?.private && ['free', 'starter'].includes(plan))
+          return res.status(403).json({error: 'Private repositories require Pro or higher'})
+        if (!target) {
           return res.status(409).json({
             error: `PRIX GitHub App does not have access to ${repo} yet.`,
             code: 'app_not_installed',
             installUrl: getInstallUrl(installationId, appSlug)
           })
         }
-      } else if (installationId && repositoryId) {
-        const ghToken = getGhToken(req)
-        if (!ghToken) {
-          return res.status(401).json({error: 'GitHub session expired. Please sign in again.'})
-        }
-        const ownsInstallation = await userOwnsInstallation(ghToken, installationId, session.githubId)
-        if (!ownsInstallation) {
-          return res.status(403).json({error: 'Installation does not belong to authenticated user.'})
-        }
       }
-
+      // Removal changes only this signed-in user's saved preferences. A revoked installation
+      // must never prevent the owner from freeing a slot.
       const nextRepos =
         action === 'add'
           ? Array.from(new Set([...currentRepos, repo]))
           : currentRepos.filter(r => r !== repo)
 
-      await db.query(
-        'UPDATE users SET selected_repos = $1::jsonb, updated_at = NOW() WHERE github_id = $2',
-        [JSON.stringify(nextRepos), session.githubId]
+      const saved = await db.query(
+        `UPDATE users SET selected_repos=$1::jsonb,updated_at=now() WHERE github_id=$2
+          AND selected_repos=$3::jsonb AND github_installation_id IS NOT DISTINCT FROM $4 AND (CASE WHEN plan_expires_at<=now() THEN 'free' ELSE plan END)=$5 RETURNING github_id`,
+        [JSON.stringify(nextRepos), session.githubId, JSON.stringify(currentRepos), installationId, plan]
       )
+      if (!saved.rowCount) return res.status(409).json({error: 'Selection changed. Refresh and retry.'})
 
       return res.json({success: true, selectedRepos: nextRepos})
     } catch (err: any) {

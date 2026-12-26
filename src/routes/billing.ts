@@ -13,13 +13,10 @@
 
 import {db} from '../supabase'
 import {getSessionFromRequest} from '../auth/session'
-import {getEffectiveBudgetCapUsd} from '../budget'
+import {bindCheckout, minor, reserveCheckout, resolveOwner} from '../billing/checkout'
 import {
   PRICING,
   UPGRADE_PRICE_CENTS,
-  getHigherPlan,
-  getLimitForPlan,
-  isBlockingActiveSubscription,
   isValidPaidPlan,
   isValidRegion,
   validateRedirectUrl,
@@ -37,14 +34,17 @@ import {
 import {getOrCreateRazorpayPlan, razorpayFetch} from '../billing/razorpay'
 import {getOrCreatePayPalPlan, paypalFetch} from '../billing/paypal'
 import {
-  activatePaidPlanInTx,
+  settlePayment,
   recordRevenueEventInTx,
   withTransaction,
   withWebhookIdempotency
 } from '../billing/ledger'
 
 function getAppUrl(): string {
-  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.prixai.xyz').replace(/\/$/, '')
+  return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.prixai.xyz').replace(
+    /\/$/,
+    ''
+  )
 }
 
 function parseJsonSafe(raw: unknown): Record<string, any> {
@@ -62,19 +62,68 @@ function shortError(val: unknown, fallback = 'payment_failed'): string {
   return s.length > 180 ? s.slice(0, 180) : s
 }
 
-async function assertCanStartCheckout(githubId: number): Promise<{ok: true} | {ok: false; error: string}> {
-  const existing = await db.query(
-    'SELECT subscription_id, subscription_status, plan_expires_at FROM users WHERE github_id = $1',
-    [githubId]
+// Reuse a provider object on retries, including after a lost HTTP response.
+// A local timer cannot safely expire a subscription that is still payable remotely.
+async function resumeCheckout(
+  res: any,
+  id: number,
+  provider: string,
+  region: Region,
+  plan: PaidPlanTier,
+  upgrade = false
+) {
+  const result = await db.query(
+    `SELECT * FROM billing_checkouts WHERE github_id=$1 AND status='pending' AND external_id IS NOT NULL`,
+    [id]
   )
-  const row = existing.rows?.[0]
-  if (row && isBlockingActiveSubscription(row)) {
-    return {
-      ok: false,
-      error: 'You already have an active subscription. Please cancel or manage it before starting a new one.'
-    }
+  const q = result?.rows[0]
+  const blocked = () =>
+    res.status(409).json({error: 'Manage the current subscription or pending payment before retrying.'})
+  if (!q) return blocked()
+  const order = q.kind === 'upgrade'
+  const key = encodeURIComponent(q.external_id)
+  let remote: any
+  if (q.provider === 'paypal') {
+    const r = await paypalFetch(
+      (order ? '/v2/checkout/orders/' : '/v1/billing/subscriptions/') + key,
+      'GET'
+    )
+    if (!r.ok) return blocked()
+    remote = r.data
+  } else remote = await razorpayFetch((order ? '/orders/' : '/subscriptions/') + key, 'GET')
+  const status = String(remote?.status || '').toLowerCase()
+  if (['expired', 'voided', 'cancelled'].includes(status)) {
+    await db.query("UPDATE billing_checkouts SET status='expired' WHERE id=$1 AND status='pending'", [q.id])
+    return res.status(409).json({error: 'Previous checkout expired. Retry checkout.'})
   }
-  return {ok: true}
+  if (
+    provider !== q.provider ||
+    region !== q.region ||
+    plan !== q.plan ||
+    upgrade !== order ||
+    q.currency !== PRICING[region][plan].currency ||
+    q.amount !== (upgrade ? UPGRADE_PRICE_CENTS[region] : PRICING[region][plan].price)
+  )
+    return blocked()
+  const identity = order ? {orderId: q.external_id} : {subscriptionId: q.external_id}
+  if (provider === 'paypal') {
+    const approvalUrl = remote.links?.find(
+      (link: any) => link.rel === 'approve' || link.rel === 'payer-action'
+    )?.href
+    if (!approvalUrl) return blocked()
+    return res.json({success: true, provider, ...identity, approvalUrl})
+  }
+  if (status !== 'created' && !(order && status === 'attempted')) return blocked()
+  return res.json({
+    success: true,
+    provider,
+    ...identity,
+    plan,
+    region,
+    amount: q.amount,
+    currency: q.currency,
+    keyId: process.env.RAZORPAY_KEY_ID
+  })
 }
 
 export function registerBillingRoutes(router: any, logger: {error: (msg: string) => void}): void {
@@ -89,8 +138,8 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(400).json({error: 'Invalid plan or region'})
       }
 
-      const guard = await assertCanStartCheckout(session.githubId)
-      if (!guard.ok) return res.status(409).json({error: guard.error})
+      const quote = await reserveCheckout(session.githubId, 'razorpay', plan, region)
+      if (!quote) return await resumeCheckout(res, session.githubId, 'razorpay', region, plan)
 
       const planId = await getOrCreateRazorpayPlan(plan, region)
       const subscription = await razorpayFetch('/subscriptions', 'POST', {
@@ -100,7 +149,7 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         customer_notify: 1,
         notes: {userId: String(session.githubId), plan, region}
       })
-
+      await bindCheckout(quote, subscription.id)
       return res.json({
         success: true,
         subscriptionId: subscription.id,
@@ -120,7 +169,8 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
     if (!session) return res.status(401).json({error: 'Unauthorized'})
 
     try {
-      const {razorpay_payment_id, razorpay_subscription_id, razorpay_signature, plan, region} = req.body || {}
+      const {razorpay_payment_id, razorpay_subscription_id, razorpay_signature, plan, region} =
+        req.body || {}
       if (!razorpay_payment_id || !razorpay_subscription_id || !razorpay_signature) {
         return res.status(400).json({error: 'Missing payment verification fields'})
       }
@@ -128,35 +178,45 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(400).json({error: 'Invalid plan or region'})
       }
       const secret = process.env.RAZORPAY_KEY_SECRET || ''
-      if (!verifyRazorpayPaymentSignature(razorpay_payment_id, razorpay_subscription_id, razorpay_signature, secret)) {
+      if (
+        !verifyRazorpayPaymentSignature(
+          razorpay_payment_id,
+          razorpay_subscription_id,
+          razorpay_signature,
+          secret
+        )
+      ) {
         return res.status(400).json({error: 'Invalid payment signature'})
       }
 
-      const sub = await razorpayFetch(`/subscriptions/${encodeURIComponent(razorpay_subscription_id)}`, 'GET')
+      const sub = await razorpayFetch(
+        `/subscriptions/${encodeURIComponent(razorpay_subscription_id)}`,
+        'GET'
+      )
       const ownerCheck = assertSubscriptionOwnership(sub?.notes?.userId, session.githubId)
       if (!ownerCheck.ok) return res.status(403).json({error: ownerCheck.reason})
 
       const planRow = await db.query(
-        'SELECT razorpay_plan_id, amount, currency FROM razorpay_plans WHERE internal_plan_id = $1',
-        [`${plan}_${region}`]
+        `SELECT p.razorpay_plan_id,b.amount,b.currency FROM razorpay_plans p
+         JOIN billing_checkouts b ON p.internal_plan_id=concat_ws('_',b.provider,b.plan,b.region,b.currency,b.amount)
+         WHERE b.provider='razorpay' AND b.external_id=$1 AND b.github_id=$2 AND b.plan=$3 AND b.region=$4`,
+        [razorpay_subscription_id, session.githubId, plan, region]
       )
       const planCheck = assertPlanMatches(planRow.rows[0]?.razorpay_plan_id, sub?.plan_id)
       if (!planCheck.ok) return res.status(400).json({error: planCheck.reason})
 
-      // Unified key matches webhook `subscription.charged` to prevent double-count & +60 days
-      const eventId = `rzp_pay_${razorpay_payment_id}`
-      await withTransaction(client =>
-        activatePaidPlanInTx(
-          client,
-          session.githubId,
-          plan,
-          razorpay_subscription_id,
+      const payment = await razorpayFetch('/payments/' + encodeURIComponent(razorpay_payment_id), 'GET')
+      if (payment.status !== 'captured') return res.status(409).json({error: 'Capture pending'})
+      await withTransaction(c =>
+        settlePayment(
+          c,
           'razorpay',
-          Number(planRow.rows[0].amount || 0),
-          String(planRow.rows[0].currency || 'INR'),
-          eventId,
-          'subscription_started',
-          String(razorpay_payment_id)
+          session.githubId,
+          razorpay_subscription_id,
+          razorpay_payment_id,
+          payment.amount,
+          payment.currency,
+          new Date(Number(sub.current_end) * 1000)
         )
       )
 
@@ -178,7 +238,14 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(400).json({error: 'Missing upgrade verification fields'})
       }
       const secret = process.env.RAZORPAY_KEY_SECRET || ''
-      if (!verifyRazorpayOrderPaymentSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature, secret)) {
+      if (
+        !verifyRazorpayOrderPaymentSignature(
+          razorpay_order_id,
+          razorpay_payment_id,
+          razorpay_signature,
+          secret
+        )
+      ) {
         return res.status(400).json({error: 'Invalid upgrade signature'})
       }
 
@@ -189,26 +256,20 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(400).json({error: 'Order is not a valid Starter to Pro upgrade'})
       }
 
-      const eventId = `rzp_upgrade_${razorpay_payment_id}`
-      await withTransaction(async client => {
-        const userRes = await client.query(
-          'SELECT subscription_id FROM users WHERE github_id = $1 FOR UPDATE',
-          [session.githubId]
-        )
-        const existingSubId = userRes.rows[0]?.subscription_id || razorpay_order_id
-        await activatePaidPlanInTx(
-          client,
-          session.githubId,
-          'pro',
-          existingSubId,
+      if (order.status !== 'paid') return res.status(409).json({error: 'Capture pending'})
+      await withTransaction(c =>
+        settlePayment(
+          c,
           'razorpay',
-          Number(order.amount || 0),
-          String(order.currency || 'INR'),
-          eventId,
-          'subscription_upgraded',
-          String(razorpay_payment_id)
+          session.githubId,
+          razorpay_order_id,
+          razorpay_payment_id,
+          order.amount,
+          order.currency,
+          undefined,
+          true
         )
-      })
+      )
 
       return res.json({success: true, plan: 'pro'})
     } catch (err: any) {
@@ -224,23 +285,26 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     try {
       const userRes = await db.query(
-        'SELECT subscription_id, subscription_provider FROM users WHERE github_id = $1',
+        'SELECT subscription_id, subscription_provider, subscription_status FROM users WHERE github_id = $1',
         [session.githubId]
       )
       const subId = userRes.rows[0]?.subscription_id
       if (!subId || userRes.rows[0]?.subscription_provider !== 'razorpay') {
         return res.status(400).json({error: 'No active Razorpay subscription found'})
       }
+      if (!['active'].includes(userRes.rows[0].subscription_status))
+        return res.status(409).json({error: 'Subscription state changed'})
 
       await razorpayFetch(`/subscriptions/${encodeURIComponent(subId)}/pause`, 'POST', {
         pause_at: 'now'
       })
-      await db.query(
+      const changed = await db.query(
         `UPDATE users
-         SET subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
-         WHERE github_id = $1 AND subscription_id = $2`,
-        [session.githubId, subId]
+         SET subscription_event_at=now(), subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
+         WHERE github_id = $1 AND subscription_id = $2 AND subscription_provider='razorpay' AND subscription_status=$3`,
+        [session.githubId, subId, userRes.rows[0].subscription_status]
       )
+      if (!changed.rowCount) return res.status(409).json({error: 'Subscription changed. Refresh billing.'})
       return res.json({success: true, status: 'paused'})
     } catch (err: any) {
       logger.error(`Razorpay Pause Error: ${err.message}`)
@@ -254,23 +318,26 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     try {
       const userRes = await db.query(
-        'SELECT subscription_id, subscription_provider FROM users WHERE github_id = $1',
+        'SELECT subscription_id, subscription_provider, subscription_status FROM users WHERE github_id = $1',
         [session.githubId]
       )
       const subId = userRes.rows[0]?.subscription_id
       if (!subId || userRes.rows[0]?.subscription_provider !== 'razorpay') {
         return res.status(400).json({error: 'No paused Razorpay subscription found'})
       }
+      if (!['paused'].includes(userRes.rows[0].subscription_status))
+        return res.status(409).json({error: 'Subscription state changed'})
 
       await razorpayFetch(`/subscriptions/${encodeURIComponent(subId)}/resume`, 'POST', {
         resume_at: 'now'
       })
-      await db.query(
+      const changed = await db.query(
         `UPDATE users
-         SET subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE, updated_at = NOW()
-         WHERE github_id = $1 AND subscription_id = $2`,
-        [session.githubId, subId]
+         SET subscription_event_at=now(), subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE, updated_at = NOW()
+         WHERE github_id = $1 AND subscription_id = $2 AND subscription_provider='razorpay' AND subscription_status=$3`,
+        [session.githubId, subId, userRes.rows[0].subscription_status]
       )
+      if (!changed.rowCount) return res.status(409).json({error: 'Subscription changed. Refresh billing.'})
       return res.json({success: true, status: 'active'})
     } catch (err: any) {
       logger.error(`Razorpay Resume Error: ${err.message}`)
@@ -284,24 +351,27 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     try {
       const userRes = await db.query(
-        'SELECT subscription_id, subscription_provider FROM users WHERE github_id = $1',
+        'SELECT subscription_id, subscription_provider, subscription_status FROM users WHERE github_id = $1',
         [session.githubId]
       )
       const subId = userRes.rows[0]?.subscription_id
       if (!subId || userRes.rows[0]?.subscription_provider !== 'razorpay') {
         return res.status(400).json({error: 'No active Razorpay subscription found'})
       }
+      if (!['active', 'paused', 'past_due'].includes(userRes.rows[0].subscription_status))
+        return res.status(409).json({error: 'Subscription state changed'})
 
       await razorpayFetch(`/subscriptions/${encodeURIComponent(subId)}/cancel`, 'POST', {
         cancel_at_cycle_end: 1
       })
       // Keep subscription_id & provider intact so late webhooks match & support can trace it
-      await db.query(
+      const changed = await db.query(
         `UPDATE users
-         SET subscription_status = 'cancel_at_period_end', cancel_at_period_end = TRUE, updated_at = NOW()
-         WHERE github_id = $1 AND subscription_id = $2`,
-        [session.githubId, subId]
+         SET subscription_event_at=now(), subscription_status = 'cancel_at_period_end', cancel_at_period_end = TRUE, updated_at = NOW()
+         WHERE github_id = $1 AND subscription_id = $2 AND subscription_provider='razorpay' AND subscription_status=$3`,
+        [session.githubId, subId, userRes.rows[0].subscription_status]
       )
+      if (!changed.rowCount) return res.status(409).json({error: 'Subscription changed. Refresh billing.'})
       return res.json({success: true, status: 'cancel_at_period_end'})
     } catch (err: any) {
       logger.error(`Razorpay Cancel Error: ${err.message}`)
@@ -320,15 +390,32 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     const event = req.body || {}
     const eventType = String(event.event || '')
+    if (
+      ![
+        'payment.captured',
+        'subscription.charged',
+        'subscription.paused',
+        'subscription.resumed',
+        'subscription.pending',
+        'subscription.halted',
+        'subscription.cancelled',
+        'subscription.completed',
+        'payment.failed',
+        'refund.processed',
+        'payment.dispute.created'
+      ].includes(eventType)
+    )
+      return res.json({received: true, ignored: true})
     const subEntity = event?.payload?.subscription?.entity
     const payEntity = event?.payload?.payment?.entity
     const refundEntity = event?.payload?.refund?.entity
     const disputeEntity = event?.payload?.dispute?.entity
-    const subId: string | null = subEntity?.id || null
-    const paymentId: string | null = payEntity?.id || refundEntity?.payment_id || disputeEntity?.payment_id || null
+    const subId: string | null = subEntity?.id || payEntity?.subscription_id || payEntity?.order_id || null
+    const paymentId: string | null =
+      payEntity?.id || refundEntity?.payment_id || disputeEntity?.payment_id || null
     const entityId = refundEntity?.id || disputeEntity?.id || paymentId || subId || ''
     if (!entityId) {
-      return res.json({received: true})
+      return res.status(400).json({error: 'Missing event identity'})
     }
 
     try {
@@ -338,115 +425,91 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
           ? `rzp_pay_${paymentId}`
           : eventType.startsWith('refund.') && refundEntity?.id
             ? `rzp_refund_${refundEntity.id}`
-            : `rzp_${entityId}_${eventType}`
+            : `rzp_${entityId}_${eventType}_${event.created_at || 0}`
 
+      const razorTime = Number(event.created_at) > 0 ? new Date(Number(event.created_at) * 1000) : null
       const {duplicate} = await withWebhookIdempotency(eventId, 'razorpay', async client => {
-        // Resolve githubId from notes, or fallback to subscription_id lookup
-        let githubId = Number(subEntity?.notes?.userId || payEntity?.notes?.userId || 0)
-        if ((!Number.isFinite(githubId) || githubId <= 0) && subId) {
-          const lookup = await client.query('SELECT github_id FROM users WHERE subscription_id = $1', [subId])
-          githubId = Number(lookup.rows?.[0]?.github_id || 0)
+        if (eventType === 'payment.captured') {
+          if (!payEntity?.order_id || !paymentId) return
+          const order = await client.query(
+            "SELECT github_id FROM billing_checkouts WHERE provider='razorpay' AND kind='upgrade' AND external_id=$1",
+            [payEntity.order_id]
+          )
+          if (!order.rowCount) {
+            if (payEntity?.notes?.upgrade === 'starter_to_pro') throw new Error('Unmatched upgrade')
+            return // unrelated captures and subscription charges have separate events
+          }
+          await settlePayment(
+            client,
+            'razorpay',
+            Number(order.rows[0].github_id),
+            payEntity.order_id,
+            paymentId,
+            payEntity.amount,
+            payEntity.currency,
+            undefined,
+            true
+          )
+          return
         }
-        if (!Number.isFinite(githubId) || githubId <= 0) return
+        const githubId = await resolveOwner(client, 'razorpay', subId, paymentId)
 
-        if (eventType === 'subscription.authenticated') {
-          await client.query(
-            `UPDATE users
-             SET subscription_status = 'pending', updated_at = NOW()
-             WHERE github_id = $1 AND subscription_status IN ('none', 'expired', 'cancelled', 'halted')`,
-            [githubId]
-          )
-        } else if (eventType === 'subscription.activated') {
-          await client.query(
-            `UPDATE users
-             SET subscription_status = 'active', cancel_at_period_end = FALSE, paused_at = NULL,
-                 last_payment_error = NULL, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
-          )
-        } else if (eventType === 'subscription.charged') {
-          // Lock row to safely preserve higher tier (e.g., Starter -> Pro one-time upgrade)
-          const userRes = await client.query(
-            'SELECT plan, plan_expires_at, subscription_id FROM users WHERE github_id = $1 FOR UPDATE',
-            [githubId]
-          )
-          const row = userRes.rows?.[0]
-          const rawPlan = subEntity?.notes?.plan
-          const webhookPlan: PaidPlanTier = isValidPaidPlan(rawPlan) ? rawPlan : 'starter'
-          const stillPaid = row?.plan_expires_at && new Date(row.plan_expires_at).getTime() > Date.now()
-          const effectivePlan = stillPaid ? getHigherPlan(row?.plan || 'free', webhookPlan) : webhookPlan
-
-          await client.query(
-            `UPDATE users
-             SET plan = $1,
-                 subscription_id = COALESCE($2, subscription_id),
-                 subscription_provider = 'razorpay',
-                 subscription_status = 'active',
-                 cancel_at_period_end = FALSE,
-                 paused_at = NULL,
-                 last_payment_error = NULL,
-                 plan_expires_at = GREATEST(COALESCE(plan_expires_at, NOW()), NOW()) + INTERVAL '30 days',
-                 usage_limit_cap = $3,
-                 ai_budget_cap_usd = $4,
-                 updated_at = NOW()
-             WHERE github_id = $5`,
-            [effectivePlan, subId, getLimitForPlan(effectivePlan), getEffectiveBudgetCapUsd(effectivePlan), githubId]
-          )
-          await recordRevenueEventInTx(client, {
-            eventType: 'subscription_renewed',
-            amount: Number(payEntity?.amount || 0),
-            currency: String(payEntity?.currency || 'INR'),
+        if (eventType === 'subscription.charged') {
+          if (!subId || !paymentId || payEntity?.status !== 'captured') throw new Error('Incomplete charge')
+          await settlePayment(
+            client,
+            'razorpay',
             githubId,
-            subscriptionTier: effectivePlan,
-            provider: 'razorpay',
-            providerPaymentId: paymentId,
-            subscriptionId: subId,
-            metadata: {eventId, eventType}
-          })
+            subId,
+            paymentId,
+            payEntity.amount,
+            payEntity.currency,
+            new Date(Number(subEntity.current_end) * 1000)
+          )
         } else if (eventType === 'subscription.paused') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='razorpay' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, subId, razorTime]
           )
         } else if (eventType === 'subscription.resumed') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE, updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='razorpay' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, subId, razorTime]
           )
         } else if (eventType === 'subscription.pending') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'past_due', updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'past_due', updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='razorpay' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, subId, razorTime]
           )
         } else if (eventType === 'subscription.halted') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'halted', cancel_at_period_end = TRUE, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'halted', cancel_at_period_end = TRUE, updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='razorpay' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at)`,
+            [githubId, subId, razorTime]
           )
         } else if (eventType === 'subscription.cancelled' || eventType === 'subscription.completed') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'cancelled', cancel_at_period_end = TRUE, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'cancelled', cancel_at_period_end = TRUE, updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='razorpay' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at)`,
+            [githubId, subId, razorTime]
           )
         } else if (eventType === 'payment.failed') {
-          const reason = shortError(payEntity?.error_description || payEntity?.error_reason, 'payment_failed')
+          const reason = 'payment_failed'
           await client.query(
             `UPDATE users
-             SET subscription_status = CASE WHEN subscription_status IN ('active', 'pending') THEN 'past_due' ELSE subscription_status END,
+             SET subscription_event_at=coalesce($4::timestamptz,now()), subscription_status = CASE WHEN subscription_status IN ('active', 'pending') THEN 'past_due' ELSE subscription_status END,
                  last_payment_error = $2,
                  updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $3)`,
-            [githubId, reason, subId]
+             WHERE github_id = $1 AND subscription_provider='razorpay' AND subscription_id = $3 AND (subscription_event_at IS NULL OR $4::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, reason, subId, razorTime]
           )
           await recordRevenueEventInTx(client, {
             eventType: 'payment_failed',
@@ -459,11 +522,11 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
             subscriptionId: subId,
             metadata: {eventId, reason, attemptedAmount: Number(payEntity?.amount || 0)}
           })
-        } else if (eventType === 'refund.created' || eventType === 'refund.processed') {
+        } else if (eventType === 'refund.processed') {
           const refundId = refundEntity?.id || entityId
           await recordRevenueEventInTx(client, {
             eventType: 'refund_issued',
-            amount: -Math.abs(Number(refundEntity?.amount || 0)),
+            amount: Math.abs(Number(refundEntity?.amount || 0)),
             currency: String(refundEntity?.currency || payEntity?.currency || 'INR'),
             githubId,
             subscriptionTier: null,
@@ -479,7 +542,7 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
           )
           await recordRevenueEventInTx(client, {
             eventType: 'chargeback_received',
-            amount: -Math.abs(Number(disputeEntity?.amount || 0)),
+            amount: Math.abs(Number(disputeEntity?.amount || 0)),
             currency: String(disputeEntity?.currency || 'INR'),
             githubId,
             subscriptionTier: null,
@@ -508,11 +571,14 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(400).json({error: 'Invalid plan or region'})
       }
 
-      const guard = await assertCanStartCheckout(session.githubId)
-      if (!guard.ok) return res.status(409).json({error: guard.error})
+      const quote = await reserveCheckout(session.githubId, 'paypal', plan, region)
+      if (!quote) return await resumeCheckout(res, session.githubId, 'paypal', region, plan)
 
       const appUrl = getAppUrl()
-      const safeReturn = validateRedirectUrl(returnUrl, `${appUrl}/checkout/success?plan=${plan}&region=${region}`)
+      const safeReturn = validateRedirectUrl(
+        returnUrl,
+        `${appUrl}/checkout/success?plan=${plan}&region=${region}`
+      )
       const safeCancel = validateRedirectUrl(cancelUrl, `${appUrl}/checkout/cancel`)
 
       const planId = await getOrCreatePayPalPlan(plan, region)
@@ -530,6 +596,7 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
       if (!ok || !subData?.id || !approvalLink) {
         return res.status(500).json({error: 'Failed to create PayPal subscription'})
       }
+      await bindCheckout(quote, subData.id)
       return res.json({success: true, subscriptionId: subData.id, approvalUrl: approvalLink})
     } catch (err: any) {
       logger.error(`PayPal Checkout Error: ${err.message}`)
@@ -566,28 +633,21 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
       const effectiveRegion: Region = region === 'IN' ? 'US' : region
       const planRow = await db.query(
-        'SELECT paypal_plan_id, amount, currency FROM paypal_plans WHERE internal_plan_id = $1',
-        [`${plan}_paypal_${effectiveRegion}`]
+        `SELECT p.paypal_plan_id,b.amount,b.currency FROM paypal_plans p
+         JOIN billing_checkouts b ON p.internal_plan_id=concat_ws('_',b.provider,b.plan,b.region,b.currency,b.amount)
+         WHERE b.provider='paypal' AND b.external_id=$1 AND b.github_id=$2 AND b.plan=$3 AND b.region=$4`,
+        [subscription_id, session.githubId, plan, effectiveRegion]
       )
       const planCheck = assertPlanMatches(planRow.rows[0]?.paypal_plan_id, sub.plan_id)
       if (!planCheck.ok) return res.status(400).json({error: planCheck.reason})
 
-      const eventId = `pp_verify_${subscription_id}`
-      await withTransaction(client =>
-        activatePaidPlanInTx(
-          client,
-          session.githubId,
-          plan,
-          subscription_id,
-          'paypal',
-          Number(planRow.rows[0].amount || 0),
-          String(planRow.rows[0].currency || 'USD'),
-          eventId,
-          'subscription_started',
-          subscription_id
-        )
+      // Approval is not payment. The signed sale webhook is the sole entitlement writer.
+      const confirmed = await db.query(
+        `SELECT 1 FROM users WHERE github_id=$1 AND subscription_id=$2
+        AND subscription_provider='paypal' AND plan=$3 AND plan_expires_at>now()`,
+        [session.githubId, subscription_id, plan]
       )
-
+      if (!confirmed.rowCount) return res.status(202).json({success: false, pending: true})
       return res.json({success: true, plan})
     } catch (err: any) {
       logger.error(`PayPal Verify Error: ${err.message}`)
@@ -621,39 +681,49 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(400).json({error: 'Order is not a valid Starter to Pro upgrade'})
       }
 
+      const bound = await db.query(
+        `SELECT b.status FROM billing_checkouts b JOIN users u USING(github_id)
+        WHERE b.github_id=$1 AND b.provider='paypal' AND b.external_id=$2 AND b.kind='upgrade'
+        AND u.subscription_provider='paypal' AND b.parent_subscription=u.subscription_id AND b.amount=$3 AND b.currency=$4
+        AND (b.status='paid' OR (b.status='pending' AND u.subscription_status='active' AND b.created_at>=u.plan_started_at AND u.plan='starter' AND u.plan_expires_at>now()))`,
+        [
+          session.githubId,
+          orderId,
+          minor(unit.amount.value, unit.amount.currency_code),
+          unit.amount.currency_code
+        ]
+      )
+      if (!bound.rowCount) return res.status(409).json({error: 'Invalid checkout'})
       let captureData = order
       if (order.status !== 'COMPLETED') {
-        const cap = await paypalFetch(`/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, 'POST', {})
+        const cap = await paypalFetch(
+          `/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
+          'POST',
+          {}
+        )
         if (!cap.ok || cap.data?.status !== 'COMPLETED') {
           return res.status(400).json({error: 'Failed to capture PayPal upgrade payment'})
         }
         captureData = cap.data
       }
 
-      const capAmountObj = captureData?.purchase_units?.[0]?.payments?.captures?.[0]?.amount || unit?.amount
-      const amountCents = Math.round(Number(capAmountObj?.value || 0) * 100)
-      const currency = String(capAmountObj?.currency_code || 'USD')
-      const eventId = `pp_upgrade_${orderId}`
-
-      await withTransaction(async client => {
-        const userRes = await client.query(
-          'SELECT subscription_id FROM users WHERE github_id = $1 FOR UPDATE',
-          [session.githubId]
-        )
-        const existingSubId = userRes.rows[0]?.subscription_id || orderId
-        await activatePaidPlanInTx(
-          client,
-          session.githubId,
-          'pro',
-          existingSubId,
+      const capture = captureData?.purchase_units?.[0]?.payments?.captures?.[0]
+      if (capture?.status !== 'COMPLETED' || !capture.id)
+        return res.status(409).json({error: 'Capture pending'})
+      const currency = capture.amount.currency_code
+      await withTransaction(c =>
+        settlePayment(
+          c,
           'paypal',
-          amountCents,
+          session.githubId,
+          orderId,
+          capture.id,
+          minor(capture.amount.value, currency),
           currency,
-          eventId,
-          'subscription_upgraded',
-          orderId
+          undefined,
+          true
         )
-      })
+      )
 
       return res.json({success: true, plan: 'pro'})
     } catch (err: any) {
@@ -669,13 +739,15 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     try {
       const userRes = await db.query(
-        'SELECT subscription_id, subscription_provider FROM users WHERE github_id = $1',
+        'SELECT subscription_id, subscription_provider, subscription_status FROM users WHERE github_id = $1',
         [session.githubId]
       )
       const subId = userRes.rows[0]?.subscription_id
       if (!subId || userRes.rows[0]?.subscription_provider !== 'paypal') {
         return res.status(400).json({error: 'No active PayPal subscription found'})
       }
+      if (!['active'].includes(userRes.rows[0].subscription_status))
+        return res.status(409).json({error: 'Subscription state changed'})
 
       const {ok, status} = await paypalFetch(
         `/v1/billing/subscriptions/${encodeURIComponent(subId)}/suspend`,
@@ -685,12 +757,13 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
       if (!ok && status !== 204) {
         return res.status(500).json({error: 'Failed to suspend PayPal subscription'})
       }
-      await db.query(
+      const changed = await db.query(
         `UPDATE users
-         SET subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
-         WHERE github_id = $1 AND subscription_id = $2`,
-        [session.githubId, subId]
+         SET subscription_event_at=now(), subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
+         WHERE github_id = $1 AND subscription_id = $2 AND subscription_provider='paypal' AND subscription_status=$3`,
+        [session.githubId, subId, userRes.rows[0].subscription_status]
       )
+      if (!changed.rowCount) return res.status(409).json({error: 'Subscription changed. Refresh billing.'})
       return res.json({success: true, status: 'paused'})
     } catch (err: any) {
       logger.error(`PayPal Suspend Error: ${err.message}`)
@@ -704,13 +777,15 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     try {
       const userRes = await db.query(
-        'SELECT subscription_id, subscription_provider FROM users WHERE github_id = $1',
+        'SELECT subscription_id, subscription_provider, subscription_status FROM users WHERE github_id = $1',
         [session.githubId]
       )
       const subId = userRes.rows[0]?.subscription_id
       if (!subId || userRes.rows[0]?.subscription_provider !== 'paypal') {
         return res.status(400).json({error: 'No paused PayPal subscription found'})
       }
+      if (!['paused'].includes(userRes.rows[0].subscription_status))
+        return res.status(409).json({error: 'Subscription state changed'})
 
       const {ok, status} = await paypalFetch(
         `/v1/billing/subscriptions/${encodeURIComponent(subId)}/activate`,
@@ -720,12 +795,13 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
       if (!ok && status !== 204) {
         return res.status(500).json({error: 'Failed to reactivate PayPal subscription'})
       }
-      await db.query(
+      const changed = await db.query(
         `UPDATE users
-         SET subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE, updated_at = NOW()
-         WHERE github_id = $1 AND subscription_id = $2`,
-        [session.githubId, subId]
+         SET subscription_event_at=now(), subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE, updated_at = NOW()
+         WHERE github_id = $1 AND subscription_id = $2 AND subscription_provider='paypal' AND subscription_status=$3`,
+        [session.githubId, subId, userRes.rows[0].subscription_status]
       )
+      if (!changed.rowCount) return res.status(409).json({error: 'Subscription changed. Refresh billing.'})
       return res.json({success: true, status: 'active'})
     } catch (err: any) {
       logger.error(`PayPal Activate Error: ${err.message}`)
@@ -739,13 +815,15 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
 
     try {
       const userRes = await db.query(
-        'SELECT subscription_id, subscription_provider FROM users WHERE github_id = $1',
+        'SELECT subscription_id, subscription_provider, subscription_status FROM users WHERE github_id = $1',
         [session.githubId]
       )
       const subId = userRes.rows[0]?.subscription_id
       if (!subId || userRes.rows[0]?.subscription_provider !== 'paypal') {
         return res.status(400).json({error: 'No active PayPal subscription found'})
       }
+      if (!['active', 'paused', 'past_due'].includes(userRes.rows[0].subscription_status))
+        return res.status(409).json({error: 'Subscription state changed'})
 
       const {ok, status} = await paypalFetch(
         `/v1/billing/subscriptions/${encodeURIComponent(subId)}/cancel`,
@@ -756,12 +834,13 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         return res.status(500).json({error: 'Failed to cancel PayPal subscription'})
       }
       // Keep subscription_id & provider intact so late webhooks match & support can trace it
-      await db.query(
+      const changed = await db.query(
         `UPDATE users
-         SET subscription_status = 'cancel_at_period_end', cancel_at_period_end = TRUE, updated_at = NOW()
-         WHERE github_id = $1 AND subscription_id = $2`,
-        [session.githubId, subId]
+         SET subscription_event_at=now(), subscription_status = 'cancel_at_period_end', cancel_at_period_end = TRUE, updated_at = NOW()
+         WHERE github_id = $1 AND subscription_id = $2 AND subscription_provider='paypal' AND subscription_status=$3`,
+        [session.githubId, subId, userRes.rows[0].subscription_status]
       )
+      if (!changed.rowCount) return res.status(409).json({error: 'Subscription changed. Refresh billing.'})
       return res.json({success: true, status: 'cancel_at_period_end'})
     } catch (err: any) {
       logger.error(`PayPal Cancel Error: ${err.message}`)
@@ -775,111 +854,122 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
       const webhookId = process.env.PAYPAL_WEBHOOK_ID
       if (!webhookId) return res.status(500).json({error: 'PayPal webhook not configured'})
 
-      const {data: verifyData} = await paypalFetch('/v1/notifications/verify-webhook-signature', 'POST', {
-        transmission_id: req.headers['paypal-transmission-id'],
-        transmission_time: req.headers['paypal-transmission-time'],
-        cert_url: req.headers['paypal-cert-url'],
-        auth_algo: req.headers['paypal-auth-algo'],
-        transmission_sig: req.headers['paypal-transmission-sig'],
-        webhook_id: webhookId,
-        webhook_event: req.body
-      })
-      if (verifyData?.verification_status !== 'SUCCESS') {
+      const {ok: verified, data: verifyData} = await paypalFetch(
+        '/v1/notifications/verify-webhook-signature',
+        'POST',
+        {
+          transmission_id: req.headers['paypal-transmission-id'],
+          transmission_time: req.headers['paypal-transmission-time'],
+          cert_url: req.headers['paypal-cert-url'],
+          auth_algo: req.headers['paypal-auth-algo'],
+          transmission_sig: req.headers['paypal-transmission-sig'],
+          webhook_id: webhookId,
+          webhook_event: req.body
+        }
+      )
+      if (!verified || verifyData?.verification_status !== 'SUCCESS') {
         return res.status(401).json({error: 'Invalid PayPal webhook signature'})
       }
 
       const rawId = req.body?.id
-      if (!rawId) return res.json({received: true})
+      if (!rawId) return res.status(400).json({error: 'Missing event identity'})
       const eventType = String(req.body?.event_type || '')
+      if (
+        ![
+          'BILLING.SUBSCRIPTION.ACTIVATED',
+          'BILLING.SUBSCRIPTION.RE-ACTIVATED',
+          'BILLING.SUBSCRIPTION.SUSPENDED',
+          'BILLING.SUBSCRIPTION.CANCELLED',
+          'BILLING.SUBSCRIPTION.EXPIRED',
+          'BILLING.SUBSCRIPTION.PAYMENT.FAILED',
+          'PAYMENT.SALE.DENIED',
+          'PAYMENT.CAPTURE.COMPLETED',
+          'PAYMENT.SALE.COMPLETED',
+          'PAYMENT.SALE.REFUNDED',
+          'PAYMENT.SALE.REVERSED'
+        ].includes(eventType)
+      )
+        return res.json({received: true, ignored: true})
       const resource = req.body?.resource || {}
       const saleId: string | null = resource?.id || null
       const subId: string | null = resource?.billing_agreement_id || resource?.id || null
-      const eventId =
-        eventType === 'PAYMENT.SALE.COMPLETED' && saleId ? `pp_sale_${saleId}` : `pp_${rawId}`
-
+      const eventId = eventType === 'PAYMENT.SALE.COMPLETED' && saleId ? `pp_sale_${saleId}` : `pp_${rawId}`
+      let periodEnd: Date | undefined
+      if (eventType === 'PAYMENT.SALE.COMPLETED' && resource.billing_agreement_id) {
+        const sub = await paypalFetch(
+          '/v1/billing/subscriptions/' + encodeURIComponent(resource.billing_agreement_id),
+          'GET'
+        )
+        if (!sub.ok) throw new Error('Subscription unavailable')
+        periodEnd = new Date(sub.data?.billing_info?.next_billing_time)
+      }
+      const paypalTime = req.body.create_time ? new Date(req.body.create_time) : null
       const {duplicate} = await withWebhookIdempotency(eventId, 'paypal', async client => {
-        const custom = parseJsonSafe(resource.custom_id || resource.custom)
-        let githubId = Number(custom.userId || 0)
-
-        // PayPal renewal sales often omit custom_id and only include billing_agreement_id
-        if ((!Number.isFinite(githubId) || githubId <= 0) && subId) {
-          const lookup = await client.query('SELECT github_id FROM users WHERE subscription_id = $1', [subId])
-          githubId = Number(lookup.rows?.[0]?.github_id || 0)
+        if (eventType === 'PAYMENT.CAPTURE.COMPLETED') {
+          const orderId = resource.supplementary_data?.related_ids?.order_id
+          if (!orderId || !saleId || resource.status !== 'COMPLETED') throw new Error('Incomplete capture')
+          const owner = await resolveOwner(client, 'paypal', orderId, saleId)
+          const currency = resource.amount.currency_code
+          await settlePayment(
+            client,
+            'paypal',
+            owner,
+            orderId,
+            saleId,
+            minor(resource.amount.value, currency),
+            currency,
+            undefined,
+            true
+          )
+          return
         }
-        if (!Number.isFinite(githubId) || githubId <= 0) return
+        const custom = parseJsonSafe(resource.custom_id || resource.custom)
+        const githubId = await resolveOwner(client, 'paypal', subId, resource.sale_id || saleId)
 
-        if (eventType === 'BILLING.SUBSCRIPTION.ACTIVATED' || eventType === 'BILLING.SUBSCRIPTION.RE-ACTIVATED') {
+        if (
+          eventType === 'BILLING.SUBSCRIPTION.ACTIVATED' ||
+          eventType === 'BILLING.SUBSCRIPTION.RE-ACTIVATED'
+        ) {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE,
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'active', paused_at = NULL, cancel_at_period_end = FALSE,
                  last_payment_error = NULL, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             WHERE github_id = $1 AND subscription_provider='paypal' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, subId, paypalTime]
           )
         } else if (eventType === 'PAYMENT.SALE.COMPLETED') {
-          // Only extend renewal if this sale isn't the exact same initial verify-payment already counted
-          const userRes = await client.query(
-            'SELECT plan, plan_expires_at, plan_started_at FROM users WHERE github_id = $1 FOR UPDATE',
-            [githubId]
+          if (!resource.billing_agreement_id || !subId || !saleId) throw new Error('Missing sale identity')
+          const currency = resource.amount.currency || resource.amount.currency_code
+          await settlePayment(
+            client,
+            'paypal',
+            githubId,
+            subId,
+            saleId,
+            minor(resource.amount.total ?? resource.amount.value, currency),
+            currency,
+            periodEnd
           )
-          const row = userRes.rows?.[0]
-          const rawPlan = custom.plan
-          const fallbackPlan: PaidPlanTier = isValidPaidPlan(rawPlan) ? rawPlan : 'starter'
-          const stillPaid = row?.plan_expires_at && new Date(row.plan_expires_at).getTime() > Date.now()
-          const effectivePlan = stillPaid ? getHigherPlan(row?.plan || 'free', fallbackPlan) : fallbackPlan
-          const amountCents = Math.round(Number(resource?.amount?.total || resource?.amount?.value || 0) * 100)
-          const currency = String(resource?.amount?.currency || resource?.amount?.currency_code || 'USD')
-
-          // Avoid double-extending within 24h of initial verify-payment for the same subscription
-          const recentlyStarted =
-            row?.plan_started_at && Date.now() - new Date(row.plan_started_at).getTime() < 24 * 60 * 60 * 1000
-          if (!recentlyStarted) {
-            await client.query(
-              `UPDATE users
-               SET plan = $1,
-                   subscription_status = 'active',
-                   paused_at = NULL,
-                   cancel_at_period_end = FALSE,
-                   last_payment_error = NULL,
-                   plan_expires_at = GREATEST(COALESCE(plan_expires_at, NOW()), NOW()) + INTERVAL '30 days',
-                   usage_limit_cap = $2,
-                   ai_budget_cap_usd = $3,
-                   updated_at = NOW()
-               WHERE github_id = $4 AND (subscription_id IS NULL OR subscription_id = $5)`,
-              [effectivePlan, getLimitForPlan(effectivePlan), getEffectiveBudgetCapUsd(effectivePlan), githubId, subId]
-            )
-            await recordRevenueEventInTx(client, {
-              eventType: 'subscription_renewed',
-              amount: amountCents,
-              currency,
-              githubId,
-              subscriptionTier: effectivePlan,
-              provider: 'paypal',
-              providerPaymentId: saleId,
-              subscriptionId: subId,
-              metadata: {eventId, eventType}
-            })
-          }
         } else if (eventType === 'BILLING.SUBSCRIPTION.SUSPENDED') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'paused', paused_at = NOW(), updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='paypal' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, subId, paypalTime]
           )
         } else if (eventType === 'BILLING.SUBSCRIPTION.CANCELLED') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'cancelled', cancel_at_period_end = TRUE, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'cancelled', cancel_at_period_end = TRUE, updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='paypal' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at)`,
+            [githubId, subId, paypalTime]
           )
         } else if (eventType === 'BILLING.SUBSCRIPTION.EXPIRED') {
           await client.query(
             `UPDATE users
-             SET subscription_status = 'expired', cancel_at_period_end = TRUE, updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $2)`,
-            [githubId, subId]
+             SET subscription_event_at=coalesce($3::timestamptz,now()), subscription_status = 'expired', cancel_at_period_end = TRUE, updated_at = NOW()
+             WHERE github_id = $1 AND subscription_provider='paypal' AND subscription_id = $2 AND (subscription_event_at IS NULL OR $3::timestamptz>=subscription_event_at)`,
+            [githubId, subId, paypalTime]
           )
         } else if (
           eventType === 'BILLING.SUBSCRIPTION.PAYMENT.FAILED' ||
@@ -887,11 +977,11 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
         ) {
           await client.query(
             `UPDATE users
-             SET subscription_status = CASE WHEN subscription_status IN ('active', 'pending') THEN 'past_due' ELSE subscription_status END,
+             SET subscription_event_at=coalesce($4::timestamptz,now()), subscription_status = CASE WHEN subscription_status IN ('active', 'pending') THEN 'past_due' ELSE subscription_status END,
                  last_payment_error = $2,
                  updated_at = NOW()
-             WHERE github_id = $1 AND (subscription_id IS NULL OR subscription_id = $3)`,
-            [githubId, shortError(eventType), subId]
+             WHERE github_id = $1 AND subscription_provider='paypal' AND subscription_id = $3 AND (subscription_event_at IS NULL OR $4::timestamptz>=subscription_event_at) AND NOT cancel_at_period_end AND subscription_status NOT IN ('cancelled','expired','halted')`,
+            [githubId, shortError(eventType), subId, paypalTime]
           )
           await recordRevenueEventInTx(client, {
             eventType: 'payment_failed',
@@ -905,10 +995,13 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
             metadata: {eventId, eventType}
           })
         } else if (eventType === 'PAYMENT.SALE.REFUNDED') {
-          const amountCents = Math.round(Number(resource?.amount?.total || resource?.amount?.value || 0) * 100)
+          const amountCents = minor(
+            resource.amount.total ?? resource.amount.value,
+            resource.amount.currency || resource.amount.currency_code
+          )
           await recordRevenueEventInTx(client, {
             eventType: 'refund_issued',
-            amount: -Math.abs(amountCents),
+            amount: Math.abs(amountCents),
             currency: String(resource?.amount?.currency || 'USD'),
             githubId,
             subscriptionTier: null,
@@ -918,14 +1011,17 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
             metadata: {eventId, eventType}
           })
         } else if (eventType === 'PAYMENT.SALE.REVERSED') {
-          const amountCents = Math.round(Number(resource?.amount?.total || resource?.amount?.value || 0) * 100)
+          const amountCents = minor(
+            resource.amount.total ?? resource.amount.value,
+            resource.amount.currency || resource.amount.currency_code
+          )
           await client.query(
             `UPDATE users SET last_payment_error = 'chargeback_received', updated_at = NOW() WHERE github_id = $1`,
             [githubId]
           )
           await recordRevenueEventInTx(client, {
             eventType: 'chargeback_received',
-            amount: -Math.abs(amountCents),
+            amount: Math.abs(amountCents),
             currency: String(resource?.amount?.currency || 'USD'),
             githubId,
             subscriptionTier: null,
@@ -962,12 +1058,19 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
       const eligibility = assertUpgradeEligible(user.plan)
       if (!eligibility.ok) return res.status(403).json({error: eligibility.reason})
 
-      const provider = user.subscription_provider || (region === 'IN' ? 'razorpay' : 'paypal')
+      const provider = user.subscription_provider
+      if (!['paypal', 'razorpay'].includes(provider) || req.body.provider !== provider)
+        return res.status(409).json({error: 'Use your current provider'})
+      const quote = await reserveCheckout(session.githubId, provider, 'pro', region, true)
+      if (!quote) return await resumeCheckout(res, session.githubId, provider, region, 'pro', true)
 
       if (provider === 'paypal') {
         const effectiveRegion: Region = region === 'IN' ? 'US' : region
-        const orderAmount = (UPGRADE_PRICE_CENTS[effectiveRegion] / 100).toFixed(2)
         const orderCurrency = PRICING[effectiveRegion].pro.currency
+        const orderAmount =
+          orderCurrency === 'JPY'
+            ? String(UPGRADE_PRICE_CENTS[effectiveRegion])
+            : (UPGRADE_PRICE_CENTS[effectiveRegion] / 100).toFixed(2)
         const appUrl = getAppUrl()
         const {ok, data: orderData} = await paypalFetch('/v2/checkout/orders', 'POST', {
           intent: 'CAPTURE',
@@ -984,9 +1087,10 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
           }
         })
         const approveUrl = (orderData?.links || []).find((l: any) => l.rel === 'approve')?.href
-        if (!ok || !approveUrl) {
+        if (!ok || !orderData?.id || !approveUrl) {
           return res.status(500).json({error: 'Failed to create PayPal upgrade order'})
         }
+        await bindCheckout(quote, orderData.id)
         return res.json({success: true, provider: 'paypal', orderId: orderData.id, approvalUrl: approveUrl})
       }
 
@@ -1001,6 +1105,7 @@ export function registerBillingRoutes(router: any, logger: {error: (msg: string)
           targetPlan: 'pro'
         }
       })
+      await bindCheckout(quote, order.id)
       return res.json({
         success: true,
         provider: 'razorpay',
