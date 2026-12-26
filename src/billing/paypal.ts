@@ -3,7 +3,7 @@
  */
 
 import {db} from '../supabase'
-import {PRICING, type PaidPlanTier, type Region} from './constants'
+import {PRICING, isZeroDecimalCurrency, type PaidPlanTier, type Region} from './constants'
 
 const PAYPAL_TIMEOUT_MS = 10_000
 
@@ -123,7 +123,9 @@ export async function getOrCreatePayPalPlan(plan: PaidPlanTier, region: Region):
 
   const productId = await getOrCreatePayPalProduct()
   const p = PRICING[effectiveRegion][plan]
-  const value = (p.price / 100).toFixed(2)
+  const value = isZeroDecimalCurrency(p.currency)
+    ? String(Math.round(p.price))
+    : (p.price / 100).toFixed(2)
   const {ok, data} = await paypalFetch('/v1/billing/plans', 'POST', {
     product_id: productId,
     name: `PRIX AI ${plan.toUpperCase()} (${effectiveRegion})`,

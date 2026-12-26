@@ -89,6 +89,12 @@ export const PRICING = {
     pro_plus: {price: 74900, currency: 'INR', symbol: '₹', display: '₹749'},
     team: {price: 159900, currency: 'INR', symbol: '₹', display: '₹1,599'}
   },
+  US: {
+    starter: {price: 299, currency: 'USD', symbol: '$', display: '$2.99'},
+    pro: {price: 599, currency: 'USD', symbol: '$', display: '$5.99'},
+    pro_plus: {price: 899, currency: 'USD', symbol: '$', display: '$8.99'},
+    team: {price: 1900, currency: 'USD', symbol: '$', display: '$19.00'}
+  },
   GB: {
     starter: {price: 249, currency: 'GBP', symbol: '£', display: '£2.49'},
     pro: {price: 499, currency: 'GBP', symbol: '£', display: '£4.99'},
@@ -101,22 +107,118 @@ export const PRICING = {
     pro_plus: {price: 829, currency: 'EUR', symbol: '€', display: '€8.29'},
     team: {price: 1749, currency: 'EUR', symbol: '€', display: '€17.49'}
   },
-  US: {
-    starter: {price: 299, currency: 'USD', symbol: '$', display: '$2.99'},
-    pro: {price: 599, currency: 'USD', symbol: '$', display: '$5.99'},
-    pro_plus: {price: 899, currency: 'USD', symbol: '$', display: '$8.99'},
-    team: {price: 1900, currency: 'USD', symbol: '$', display: '$19.00'}
+  CA: {
+    starter: {price: 399, currency: 'CAD', symbol: 'CA$', display: 'CA$3.99'},
+    pro: {price: 799, currency: 'CAD', symbol: 'CA$', display: 'CA$7.99'},
+    pro_plus: {price: 1199, currency: 'CAD', symbol: 'CA$', display: 'CA$11.99'},
+    team: {price: 2599, currency: 'CAD', symbol: 'CA$', display: 'CA$25.99'}
+  },
+  AU: {
+    starter: {price: 449, currency: 'AUD', symbol: 'A$', display: 'A$4.49'},
+    pro: {price: 899, currency: 'AUD', symbol: 'A$', display: 'A$8.99'},
+    pro_plus: {price: 1349, currency: 'AUD', symbol: 'A$', display: 'A$13.49'},
+    team: {price: 2899, currency: 'AUD', symbol: 'A$', display: 'A$28.99'}
+  },
+  SG: {
+    starter: {price: 399, currency: 'SGD', symbol: 'S$', display: 'S$3.99'},
+    pro: {price: 799, currency: 'SGD', symbol: 'S$', display: 'S$7.99'},
+    pro_plus: {price: 1199, currency: 'SGD', symbol: 'S$', display: 'S$11.99'},
+    team: {price: 2499, currency: 'SGD', symbol: 'S$', display: 'S$24.99'}
+  },
+  NZ: {
+    starter: {price: 499, currency: 'NZD', symbol: 'NZ$', display: 'NZ$4.99'},
+    pro: {price: 999, currency: 'NZD', symbol: 'NZ$', display: 'NZ$9.99'},
+    pro_plus: {price: 1499, currency: 'NZD', symbol: 'NZ$', display: 'NZ$14.99'},
+    team: {price: 3199, currency: 'NZD', symbol: 'NZ$', display: 'NZ$31.99'}
+  },
+  CH: {
+    starter: {price: 269, currency: 'CHF', symbol: 'CHF ', display: 'CHF 2.69'},
+    pro: {price: 529, currency: 'CHF', symbol: 'CHF ', display: 'CHF 5.29'},
+    pro_plus: {price: 799, currency: 'CHF', symbol: 'CHF ', display: 'CHF 7.99'},
+    team: {price: 1699, currency: 'CHF', symbol: 'CHF ', display: 'CHF 16.99'}
+  },
+  JP: {
+    starter: {price: 450, currency: 'JPY', symbol: '¥', display: '¥450'},
+    pro: {price: 900, currency: 'JPY', symbol: '¥', display: '¥900'},
+    pro_plus: {price: 1350, currency: 'JPY', symbol: '¥', display: '¥1,350'},
+    team: {price: 2900, currency: 'JPY', symbol: '¥', display: '¥2,900'}
+  },
+  SE: {
+    starter: {price: 2900, currency: 'SEK', symbol: 'kr ', display: 'kr 29'},
+    pro: {price: 5900, currency: 'SEK', symbol: 'kr ', display: 'kr 59'},
+    pro_plus: {price: 8900, currency: 'SEK', symbol: 'kr ', display: 'kr 89'},
+    team: {price: 19900, currency: 'SEK', symbol: 'kr ', display: 'kr 199'}
+  },
+  NO: {
+    starter: {price: 2900, currency: 'NOK', symbol: 'kr ', display: 'kr 29'},
+    pro: {price: 5900, currency: 'NOK', symbol: 'kr ', display: 'kr 59'},
+    pro_plus: {price: 8900, currency: 'NOK', symbol: 'kr ', display: 'kr 89'},
+    team: {price: 19900, currency: 'NOK', symbol: 'kr ', display: 'kr 199'}
+  },
+  DK: {
+    starter: {price: 1900, currency: 'DKK', symbol: 'kr ', display: 'kr 19'},
+    pro: {price: 3900, currency: 'DKK', symbol: 'kr ', display: 'kr 39'},
+    pro_plus: {price: 5900, currency: 'DKK', symbol: 'kr ', display: 'kr 59'},
+    team: {price: 12900, currency: 'DKK', symbol: 'kr ', display: 'kr 129'}
+  },
+  PL: {
+    starter: {price: 1199, currency: 'PLN', symbol: 'zł', display: 'zł11.99'},
+    pro: {price: 2399, currency: 'PLN', symbol: 'zł', display: 'zł23.99'},
+    pro_plus: {price: 3599, currency: 'PLN', symbol: 'zł', display: 'zł35.99'},
+    team: {price: 7599, currency: 'PLN', symbol: 'zł', display: 'zł75.99'}
+  },
+  HK: {
+    starter: {price: 2300, currency: 'HKD', symbol: 'HK$', display: 'HK$23'},
+    pro: {price: 4600, currency: 'HKD', symbol: 'HK$', display: 'HK$46'},
+    pro_plus: {price: 6900, currency: 'HKD', symbol: 'HK$', display: 'HK$69'},
+    team: {price: 14900, currency: 'HKD', symbol: 'HK$', display: 'HK$149'}
+  },
+  BR: {
+    starter: {price: 1690, currency: 'BRL', symbol: 'R$', display: 'R$16.90'},
+    pro: {price: 3390, currency: 'BRL', symbol: 'R$', display: 'R$33.90'},
+    pro_plus: {price: 4990, currency: 'BRL', symbol: 'R$', display: 'R$49.90'},
+    team: {price: 10990, currency: 'BRL', symbol: 'R$', display: 'R$109.90'}
+  },
+  MX: {
+    starter: {price: 5900, currency: 'MXN', symbol: 'MX$', display: 'MX$59'},
+    pro: {price: 11900, currency: 'MXN', symbol: 'MX$', display: 'MX$119'},
+    pro_plus: {price: 17900, currency: 'MXN', symbol: 'MX$', display: 'MX$179'},
+    team: {price: 37900, currency: 'MXN', symbol: 'MX$', display: 'MX$379'}
+  },
+  IL: {
+    starter: {price: 1090, currency: 'ILS', symbol: '₪', display: '₪10.90'},
+    pro: {price: 2190, currency: 'ILS', symbol: '₪', display: '₪21.90'},
+    pro_plus: {price: 3290, currency: 'ILS', symbol: '₪', display: '₪32.90'},
+    team: {price: 6990, currency: 'ILS', symbol: '₪', display: '₪69.90'}
   }
 } as const
 
 export type Region = keyof typeof PRICING
+
+export function isZeroDecimalCurrency(currency: string): boolean {
+  return currency === 'JPY'
+}
 
 /** Difference between Starter ($2.99) and Pro ($5.99) for discounted one-time upgrade */
 export const UPGRADE_PRICE_CENTS: Record<Region, number> = {
   IN: 25000,
   US: 300,
   GB: 250,
-  EU: 270
+  EU: 270,
+  CA: 400,
+  AU: 450,
+  SG: 400,
+  NZ: 500,
+  CH: 260,
+  JP: 450,
+  SE: 3000,
+  NO: 3000,
+  DK: 2000,
+  PL: 1200,
+  HK: 2300,
+  BR: 1700,
+  MX: 6000,
+  IL: 1100
 }
 
 export const AFFILIATE_TIERS = {
