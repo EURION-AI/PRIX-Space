@@ -154,7 +154,14 @@ export function registerTeamRoutes(router: any): void {
           orgId, actorId: session.githubId, actorLogin: session.username, action: 'invite_created',
           detail: {githubLogin: login, role}
         })
-        return res.json({invited: true, githubLogin: login, role, expiresAt, tokenPreview: raw.slice(0, 6) + '…'})
+        return res.json({
+          invited: true,
+          githubLogin: login,
+          role,
+          expiresAt,
+          inviteToken: raw,
+          tokenPreview: raw.slice(0, 6) + '…'
+        })
       }
 
       if (action === 'change-role' || action === 'remove-member') {
