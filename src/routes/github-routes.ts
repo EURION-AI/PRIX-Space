@@ -6,6 +6,9 @@
  */
 
 import {db} from '../supabase'
+import {canAccessSelectedRepo} from '../eligibility'
+import {ConfigError,configSource,parseConfig} from '../prix-config'
+import {createHash} from 'node:crypto'
 import {createAppOctokit, createInstallationOctokit} from '../mount'
 import {decryptSecretCookie, getSessionFromRequest, parseCookies} from '../auth/session'
 import {FREE_MAX_REPOS} from '../billing/constants'
@@ -188,6 +191,117 @@ async function fetchInstallationRepos(
 }
 
 export function registerGithubRoutes(router: any, logger: {error: (msg: string) => void}): void {
+  router.post('/github/config', async (req: any, res: any) => {
+    const session = getSessionFromRequest(req)
+    const token = getGhToken(req)
+    if (!session || !token) return res.status(401).json({error: 'Sign in with GitHub again.'})
+    const {repo, repositoryId, action, text, baseSha} = req.body || {}
+    if (
+      typeof repo !== 'string' ||
+      !REPO_NAME_REGEX.test(repo) ||
+      repo.split('/').some(s => s === '.' || s === '..') ||
+      !Number.isSafeInteger(repositoryId) ||
+      !['read', 'validate', 'propose'].includes(action) ||
+      (action !== 'read' && typeof text !== 'string')
+    )
+      return res.status(400).json({error: 'Invalid configuration request.'})
+    try {
+      const id = Number(
+        (
+          await db.query('SELECT github_installation_id FROM users WHERE github_id=$1', [
+            session.githubId
+          ])
+        ).rows[0]?.github_installation_id
+      )
+      if (!id || !(await userOwnsInstallation(token, id, session.githubId)))
+        return res.status(403).json({error: 'Reconnect the installation.'})
+      const {octokit: api} = await createInstallationOctokit(id)
+      const [owner, name] = repo.split('/')
+      const target = {owner, repo: name}
+      const {data: r} = await api.repos.get(target)
+      if (
+        r.id !== repositoryId ||
+        r.full_name !== repo ||
+        r.owner.id !== session.githubId ||
+        typeof r.private !== 'boolean' ||
+        !(await canAccessSelectedRepo(r, id))
+      )
+        return res.status(403).json({error: 'Select an eligible personal repository.'})
+      const base = r.default_branch
+      const {data: commit} = await api.repos.getCommit({...target, ref: base, per_page: 1})
+      const source = await configSource(api, target, commit.sha)
+      if (action === 'read') {
+        try {
+          return res.json({...source, baseSha: commit.sha, config: parseConfig(source.text)})
+        } catch (e) {
+          if (e instanceof ConfigError)
+            return res.json({...source, baseSha: commit.sha, warning: e.message})
+          throw e
+        }
+      }
+      const config = parseConfig(text)
+      if (action === 'validate') return res.json({config})
+      if (baseSha !== commit.sha)
+        return res.status(409).json({error: 'Default branch changed. Reload settings.'})
+      if (source.exists && source.text === text)
+        return res.status(409).json({error: 'The configuration is unchanged.'})
+      const branch =
+        'prix/config-' +
+        createHash('sha256')
+          .update(commit.sha + text)
+          .digest('hex')
+          .slice(0, 16)
+      const existing = async () =>
+        (await api.pulls.list({...target, head: owner + ':' + branch, base, state: 'open'}))
+          .data[0]
+      const old = await existing()
+      if (old) return res.json({url: old.html_url})
+      const tree = await api.git.createTree({
+        ...target,
+        base_tree: commit.commit.tree.sha,
+        tree: [{path: '.prix.yml', mode: '100644', type: 'blob', content: text}]
+      })
+      const next = await api.git.createCommit({
+        ...target,
+        message: 'Configure PRIX repository settings',
+        tree: tree.data.sha,
+        parents: [commit.sha]
+      })
+      if (!(await canAccessSelectedRepo(r, id)))
+        return res.status(403).json({error: 'Repository access changed.'})
+      try {
+        await api.git.createRef({...target, ref: 'refs/heads/' + branch, sha: next.data.sha})
+      } catch (e: any) {
+        if (e.status !== 422) throw e
+        const ref = await api.git.getRef({...target, ref: 'heads/' + branch})
+        const prior = await api.git.getCommit({...target, commit_sha: ref.data.object.sha})
+        if (
+          prior.data.tree.sha !== tree.data.sha ||
+          prior.data.parents.length !== 1 ||
+          prior.data.parents[0].sha !== commit.sha
+        )
+          throw e
+      }
+      const created = await api.pulls.create({
+        ...target,
+        title: 'Configure PRIX repository settings',
+        head: branch,
+        base,
+        draft: true,
+        body: 'Review .prix.yml before merging. Settings take effect on the base branch.'
+      })
+      return res.json({url: created.data.html_url})
+    } catch (e) {
+      if (e instanceof ConfigError && action === 'validate')
+        return res.json({valid: false, warning: e.message})
+      if (e instanceof ConfigError) return res.status(400).json({error: e.message})
+      return res
+        .status(502)
+        .json({
+          error: 'GitHub could not process repository settings. Check installation permissions.'
+        })
+    }
+  })
   // POST /api/github/repos — auto-discovers installation and tags each repo with `appInstalled`
   router.post('/github/repos', async (req: any, res: any) => {
     const session = getSessionFromRequest(req)
