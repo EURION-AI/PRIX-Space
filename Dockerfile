@@ -35,5 +35,6 @@ COPY --from=builder /app/prompts ./prompts
 EXPOSE 7860
 ENV PORT=7860
 ENV NODE_ENV=production
+ENV LOG_LEVEL=warn
 
 CMD ["npm", "start"]
