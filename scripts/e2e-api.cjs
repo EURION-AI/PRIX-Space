@@ -5,6 +5,10 @@ const express = require('express')
 const {Mutex} = require('async-mutex')
 Object.assign(process.env, {
   NODE_ENV: 'test',
+  API_BASE_URL: 'https://provider.invalid/v1',
+  OPENROUTER_API_KEY: 'fixture-only',
+  RETRIES: '0',
+  PRIX_WORKER_TOKEN: 'fixture-private-worker-credential-only',
   SESSION_SECRET: 'only-for-local-browser-fixtures-123456',
   APP_URL: 'http://127.0.0.1:3438',
   PRIX_API_SECRET: 'local-proxy',
@@ -24,8 +28,39 @@ Object.assign(process.env, {
 })
 const {db} = require('../.jest-cache/compiled/src/supabase')
 const {registerPrixApiRoutes} = require('../.jest-cache/compiled/src/routes/api')
-const owner = {id: 777, login: 'demo', email: 'demo@example.invalid'}
+const owner = {id: 777, type:'User', login: 'demo', email: 'demo@example.invalid'}
 const repo = {id: 11, owner, full_name: 'demo/widgets', name: 'widgets', private: false}
+const fixtureApi = {
+  repos: {
+    get:async()=>({data:{...repo,default_branch:'main'}}),
+    getCommit:async()=>({data:{sha:'base',commit:{tree:{sha:'tree'}}}})
+  },
+  git: {
+    getTree:async()=>({data:{tree:[]}}),
+    createTree:async({tree,base_tree})=>{
+      if(base_tree!=='tree'||tree.length!==1||tree[0].path!=='.prix.yml'||!tree[0].content.includes('auto_review: false'))throw Error()
+      return {data:{sha:'config-tree'}}
+    },
+    createCommit:async()=>({data:{sha:'config-commit'}}),
+    createRef:async({ref})=>{if(!ref.startsWith('refs/heads/prix/config-'))throw Error()}
+  },
+  pulls:{
+    list:async()=>({data:[]}),
+    create:async({draft,base})=>{
+      if(!draft||base!=='main')throw Error()
+      return {data:{html_url:'https://github.com/demo/widgets/pull/12'}}
+    }
+  }
+}
+const sandboxRepo={id:71,owner:{id:101,type:'User',login:'tester'},full_name:'tester/one',private:false}
+const sandboxApi={
+  repos:{getCollaboratorPermissionLevel:async()=>({data:{permission:'write',user:{id:101}}}),getCombinedStatusForRef:async()=>({data:{total_count:0,statuses:[]}})},
+  checks:{listForRef:async()=>({data:{total_count:1,check_runs:[{name:'build',conclusion:'success'}]}})},
+  pulls:{get:async({pull_number})=>({data:{number:pull_number,changed_files:1,state:'open',mergeable:true,base:{repo:sandboxRepo,sha:'a'.repeat(40)},head:{sha:'b'.repeat(40)}}}),listFiles:async()=>({data:[{filename:'value.js',status:'modified'}]})},
+  git:{getTree:async()=>({data:{tree:[{path:'value.test.js'}]}})},
+  issues:{createComment:async({body})=>{if(!body.includes('queued'))console.error('Unexpected verification response',body);return {data:{id:55}}},updateComment:async()=>({})}
+}
+require('../.jest-cache/compiled/src/mount').createInstallationOctokit=async id=>({octokit:id===142?sandboxApi:fixtureApi,token:'fixture'})
 const end = Math.floor(Date.now() / 1000) + 864000
 const ppOwner = {id: 888, login: 'buyer', email: 'buyer@example.invalid'}
 const ppOrder = {
@@ -84,8 +119,20 @@ const responses = {
   '/v1/subscriptions/sub_test/resume': {},
   '/v1/subscriptions/sub_test/cancel': {}
 }
+const providerCalls=[]
 global.fetch = async (url, options) => {
   const path = new URL(url).pathname
+  if(path.startsWith('/repos/tester/one/tarball/'))return new Response(null,{status:302,headers:{location:'https://codeload.github.com/fixture/'+path.split('/').pop()}})
+  if(path.startsWith('/fixture/')){
+    if(options.headers?.Authorization)throw Error('Credential leak')
+    const {fixture}=require('./test-sandbox.cjs')
+    return new Response(fixture({'value.js':'module.exports='+(path.endsWith('a')?'1':'2'),'value.test.js':"require('node:test')('value',()=>require('node:assert/strict').equal(require('./value'),2))"}))
+  }
+  if (path==='/v1/chat/completions'){
+    providerCalls.push(JSON.parse(options.body))
+    const code="import {sum} from './sum'; test('addition',()=>expect(sum(2,3)).toBe(5))"
+    return Response.json({model:'fixture',usage:{total_tokens:43,cost:0},choices:[{message:{content:JSON.stringify({code})}}]})
+  }
   if (path === '/login/oauth/access_token' && JSON.parse(options.body).code === 'buyer')
     return Response.json({access_token: 'buyer', expires_in: 1800})
   if (path === '/user' && options.headers.Authorization === 'Bearer buyer') return Response.json(ppOwner)
@@ -96,10 +143,11 @@ async function start() {
   const pg = new PGlite()
   await pg.exec('create role anon;create role authenticated;create role service_role;')
   for (const file of readdirSync('supabase/migrations')
-    .filter(file => /^00[034567]_/.test(file))
+    .filter(file => /^00[0345678]_|_(test_generation_admission|verification_jobs)\.sql$/.test(file))
     .sort())
     await pg.exec(readFileSync('supabase/migrations/' + file, 'utf8'))
   await pg.exec(readFileSync('supabase/tests/entitlements.sql', 'utf8'))
+  await pg.exec(readFileSync('supabase/tests/verification.sql','utf8'))
   const mutex = new Mutex()
   async function query(sql, args = []) {
     const result = await pg.query(sql, args)
@@ -139,6 +187,57 @@ async function testUsage() {
   const task = fn => als.run({probotContext: ctx, octokit: {}, repo: {owner: 'tester', repo: 'one'}}, fn)
   const account = async () => (await db.query('SELECT * FROM user_consumption WHERE github_id=101')).rows[0]
   const attempt = async () => task(() => admit(ctx, 'review'))
+  ctx.payload.issue={number:12}
+  const listeners={}
+  const app={on:(event,handler)=>{listeners[event]=handler},onAny(){},log:{info(){},warn:console.warn,error:console.error}}
+  require('../.jest-cache/compiled/index').default(app,{})
+  const comments=[]
+  const head=[{path:'sum.ts',mode:'100644',sha:'sum',size:80},{path:'jest.config.js',mode:'100644',size:1,sha:'jest'}]
+  const event={
+    name:'issue_comment',repo:()=>({owner:'tester',repo:'one'}),
+    payload:{...ctx.payload,action:'created',issue:{number:12,pull_request:{}},comment:{id:1,user:{id:101,login:'tester'},body:'!prix test --edge-cases'}},
+    octokit:{
+      repos:{getCollaboratorPermissionLevel:async()=>({data:{permission:'admin',user:{id:101}}})},
+      pulls:{get:async()=>({data:{state:'open',head:{sha:'head'},base:{sha:'base'}}}),listFiles:async()=>({data:[{filename:'sum.ts',sha:'sum',patch:'+return a+b'}]})},
+      git:{getTree:async({tree_sha})=>({data:{tree:tree_sha==='base'?[]:head}}),getBlob:async()=>({data:{content:Buffer.from('export const sum=(a,b)=>a+b').toString('base64')}})},
+      issues:{createComment:async({body})=>comments.push(body)}
+    }
+  }
+  await Promise.all([listeners.issue_comment(event),listeners.issue_comment(event)])
+  assert.equal(comments.length,1,JSON.stringify(comments))
+  assert.match(comments[0],/sum.prix.test.ts/)
+  assert.equal(providerCalls.length,1)
+  assert.equal(JSON.parse(providerCalls[0].messages[1].content).mode,'--edge-cases')
+  assert.equal(providerCalls[0].provider.max_price.request,0)
+  assert.equal((await db.query('SELECT tokens_used FROM audit_logs WHERE test_comment_id=1')).rows[0].tokens_used,43)
+  console.log('PASS webhook, parser, GitHub context, AI dispatch, usage and proposal delivery')
+  const policy='review: {enabled: false}\nfeatures: {merge_resolution: false, test_generation: false, ci_analysis: false}'
+  const bases=[]
+  const gated={...event,octokit:{...event.octokit,git:{
+    getTree:async({tree_sha})=>{
+      bases.push(tree_sha)
+      return {data:{tree:[{mode:'100644',path:'.prix.yml',sha:'settings'}]}}
+    },
+    getBlob:async()=>({data:{encoding:'base64',content:Buffer.from(policy).toString('base64')}})
+  }}}
+  for(const command of ['test','ci','merge']){
+    await listeners.issue_comment({...gated,payload:{...event.payload,comment:{...event.payload.comment,id:22,body:'!prix '+command}}})
+    assert.match(comments.at(-1),/disabled/)
+  }
+  const auto=Object.keys(listeners).find(k=>k.includes('pull_request.opened'))
+  await listeners[auto]({...gated,name:'pull_request',log:app.log,payload:{...ctx.payload,action:'opened',pull_request:{id:7,number:12,base:{sha:'base'},head:{sha:'head'}}}})
+  assert.deepEqual(bases,['base','base','base','base'])
+  assert.equal((await account()).prs_reviewed_monthly,0)
+  assert.equal(providerCalls.length,1)
+  console.log('PASS base configuration gates review, test, CI and merge webhooks before quota')
+  const generate = id => task(()=>admit(ctx,'fix',false,'free',id))
+  const attempts=await Promise.allSettled([generate(2),generate(2),generate(2)])
+  assert.equal(attempts.filter(a=>a.status==='fulfilled').length,1)
+  assert.equal((await account()).auto_prs_monthly,2)
+  await generate(3)
+  await assert.rejects(generate(4),/Limit/)
+  assert.equal((await db.query("SELECT id FROM audit_logs WHERE operation_type='test'")).rows.length,3)
+  console.log('PASS test request deduplication, shared fix quota and rollback')
   await db.query('UPDATE user_consumption SET prs_reviewed_monthly=14 WHERE github_id=101')
   const requests = await Promise.allSettled(Array.from({length: 6}, attempt))
   assert.equal(requests.filter(x => x.status === 'fulfilled').length, 1, requests[0].reason?.message)
@@ -161,4 +260,43 @@ async function testUsage() {
     await assert.rejects(dispatch({model: 'a'}, send), /entitlement|selection/i)
   })
   console.log('PASS SQL admission, monthly reset, parallel spend, audit and mid-run deselection')
+  const queue=require('../.jest-cache/compiled/src/verification/queue')
+  await db.query(`UPDATE users SET selected_repos='["tester/one"]',github_installation_id=142 WHERE github_id=101`)
+  const job={github_id:101,installation_id:142,repository_id:71,actor:'tester',actor_id:101,repo:'tester/one',pr:77,request_id:888,baseline:'a'.repeat(40),candidate:'b'.repeat(40),scope:'full',policy:{runner:'node',tests:[],flags:[],focus:[]}}
+  await assert.rejects(queue.enqueue(job,false),/offline/)
+  await queue.claim()
+  await db.query('UPDATE user_consumption SET monthly_grand_total=1499 WHERE github_id=101')
+  const [one,duplicate]=await Promise.all([queue.enqueue(job,false),queue.enqueue(job,false)])
+  const id=(one||duplicate).id
+  assert.equal([one,duplicate].filter(Boolean).length,1)
+  assert.equal((await account()).monthly_grand_total,1500)
+  await assert.rejects(queue.enqueue({...job,pr:88,request_id:889},false),/eligible/)
+  await db.query('UPDATE verification_jobs SET report_id=12 WHERE id=$1',[id])
+  const lease=await queue.claim()
+  assert.equal(lease.id,id)
+  assert.equal(await queue.claim(),undefined)
+  await db.query("UPDATE verification_jobs SET lease_until=now()-interval '1 second' WHERE id=$1",[id])
+  const retry=await queue.claim()
+  assert.equal(retry.attempts,2)
+  assert.equal(await queue.settle(lease,'completed','finished'),undefined)
+  assert.equal(await queue.cancel(777,id),undefined)
+  assert.equal((await queue.cancel(101,id)).state,'cancelled')
+  assert.equal(await queue.renew(id,retry.lease,'baseline'),undefined)
+  await db.query('UPDATE user_consumption SET monthly_grand_total=100 WHERE github_id=101')
+  const old=await queue.enqueue({...job,pr:78,request_id:890},false)
+  const current=async()=>({base:{sha:job.baseline},head:{sha:job.candidate},state:'open'})
+  await queue.invalidateVerification(71,78,current)
+  const state=async id=>(await db.query('SELECT state FROM verification_jobs WHERE id=$1',[id])).rows[0].state
+  assert.equal(await state(old.id),'queued')
+  await queue.invalidateVerification(71,78,async()=>({...await current(),head:{sha:'c'.repeat(40)}}))
+  assert.equal(await state(old.id),'stale')
+  const late=await queue.enqueue({...job,pr:78,request_id:891},false)
+  await db.query("UPDATE verification_jobs SET deadline=now()-interval '1 second' WHERE id=$1",[late.id])
+  await queue.expire()
+  assert.equal(await state(late.id),'partial')
+  for(const pr of [91,92]){
+    await listeners.issue_comment({...event,octokit:sandboxApi,payload:{...event.payload,repository:sandboxRepo,installation:{id:142},issue:{number:pr,pull_request:{}},comment:{...event.payload.comment,id:1000+pr,body:'!prix verify --full'}}})
+  }
+  assert.equal((await account()).monthly_grand_total,104)
+  console.log('PASS worker admission, last operation, duplicate delivery, recovery, stale leases, cancellation and authorization')
 }

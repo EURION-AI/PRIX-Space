@@ -25,6 +25,7 @@ async function main() {
     await client.query('BEGIN')
     await client.query("SET LOCAL statement_timeout='15s'")
     await client.query(readFileSync(join(__dirname, '../supabase/tests/entitlements.sql'), 'utf8'))
+    await client.query(readFileSync(join(__dirname, '../supabase/tests/verification.sql'), 'utf8'))
     console.log('Staging entitlement checks passed')
   } finally {
     try {

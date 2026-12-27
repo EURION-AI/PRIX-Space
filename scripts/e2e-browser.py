@@ -37,6 +37,20 @@ def test(browser):
     page.get_by_role('button',name='Disable',exact=True).first.wait_for()
     assert profile()['selectedRepos']==['demo/widgets']
     print('PASS OAuth callback, signed cookies, discovery and selection')
+    page.get_by_role('button',name='Configure PRIX').click()
+    editor=page.get_by_label('.prix.yml',exact=True)
+    editor.fill('review: {bogus: true}')
+    page.get_by_role('button',name='Validate',exact=True).click()
+    page.get_by_role('alert').filter(has_text='bogus').wait_for()
+    editor.fill('review:\n  auto_review: false')
+    page.get_by_role('button',name='Validate',exact=True).click()
+    page.get_by_text('Effective settings',exact=True).wait_for()
+    page.get_by_role('button',name='Open draft PR').click()
+    assert page.get_by_role('link',name='View draft pull request').get_attribute('href')=='https://github.com/demo/widgets/pull/12'
+    page.get_by_role('button',name='Close',exact=True).click()
+    post('github/config',dict(repo='demo/widgets',repositoryId=1234,action='read'),403)
+    post('github/config',dict(repo='demo/widgets',repositoryId=11,action='propose',text='rules: []',baseSha='old'),409)
+    print('PASS dashboard config validation, draft PR, ownership and stale base guards')
     post('razorpay/checkout',dict(plan='starter',region='JP'),409)
     order=post('razorpay/checkout',dict(plan='starter',region='US'))
     assert order['subscriptionId']=='sub_test'
@@ -100,6 +114,31 @@ def test(browser):
     assert post('paypal/webhook',notice)['duplicate']
     assert profile()['planExpiresAt']==period and profile()['plan']=='pro'
     print('PASS PayPal approval pending, sale and replay, upgrade return, capture and unchanged renewal')
+    assert ctx.request.post(site+'/api/verification/worker',data={'action':'claim'},headers={'Origin':site}).status==404
+    import base64
+    def encode(b):return base64.urlsafe_b64encode(b).decode().rstrip('=')
+    now=int(time.time())
+    encoded=encode(json.dumps(dict(githubId=101,username='tester',iat=now,exp=now+1800)).encode())
+    sig=encode(hmac.new(b'only-for-local-browser-fixtures-123456',encoded.encode(),hashlib.sha256).digest())
+    ctx.add_cookies([dict(name='prix_session',value=encoded+'.'+sig,url=site)])
+    jobs=post('verification/jobs',{'action':'list'})['jobs']
+    assert len(jobs)==5 and all('lease' not in job and 'actor' not in job for job in jobs)
+    page.route('**/api/github/repos',lambda r:r.fulfill(json={'repos':[],'selectedRepos':['tester/one']}))
+    page.goto(site+'/dashboard')
+    page.get_by_text('tester/one #92',exact=True).wait_for()
+    page.reload()
+    page.get_by_role('article').filter(has_text='tester/one #92').get_by_role('button',name='Cancel run').click()
+    page.get_by_role('article').filter(has_text='tester/one #92').get_by_text('cancelled',exact=True).wait_for()
+    assert post('verification/jobs',{'action':'list'})['jobs'][0]['state']=='cancelled'
+    print('PASS private worker path, dashboard reconnect and owner cancellation')
+    if os.getenv('PRIX_E2E_DOCKER')=='1':
+        subprocess.run(['node','worker/run.cjs','--once'],check=True,timeout=150,env=dict(os.environ,PRIX_API_ORIGIN=api,PRIX_WORKER_TOKEN='fixture-private-worker-credential-only'))
+        job=next(j for j in post('verification/jobs',{'action':'list'})['jobs'] if j['pr']==91)
+        assert job['state']=='completed' and job['published'] and job['result']['verified'],job
+        assert job['result']['rows'][0]['outcome']=='resolved'
+        page.reload()
+        page.get_by_text('Full suite verified',exact=True).wait_for()
+        print('PASS webhook to API queue to Docker worker to verified PR comment and dashboard')
     ctx.close()
 if __name__=='__main__':
     servers=[]
