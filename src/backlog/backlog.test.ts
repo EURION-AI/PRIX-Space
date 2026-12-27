@@ -1,0 +1,39 @@
+jest.mock('../mount', () => ({
+  createInstallationOctokit: jest.fn(),
+  createAppOctokit: jest.fn()
+}))
+
+import {extractFileMetadata} from '../intelligence/indexer'
+import {buildBacklogReport} from './commands'
+
+describe('Roadmap §5 Backlog Commands', () => {
+  const entries = [
+    extractFileMetadata('src/routes/orders.ts', '1', `router.get('/orders', fn)\nSELECT * FROM orders;\nSELECT * FROM items;\nSELECT * FROM users;`),
+    extractFileMetadata('src/components/Orders.tsx', '2', `export function Orders() { if (a && b && c) return null }`),
+    extractFileMetadata('supabase/migrations/001.sql', '3', `CREATE TABLE orders (id int);`),
+    extractFileMetadata('src/routes/orders.test.ts', '4', `test('orders', () => {})`)
+  ]
+
+  test('all 14 backlog commands produce structured reports with explicit guardrails', () => {
+    const cmds = [
+      'refactor', 'optimize', 'split', 'rebase', 'migrate', 'issue', 'release',
+      'explain', 'benchmark', 'coverage', 'reproduce', 'clean', 'onboarding', 'checklist'
+    ]
+    for (const cmd of cmds) {
+      const report = buildBacklogReport(cmd, ['orders'], 'owner/repo', '1234567890', entries)
+      expect(report.command).toBe(cmd)
+      expect(report.guardrails.length).toBeGreaterThanOrEqual(1)
+      expect(report.title).toContain('12345678')
+    }
+  })
+
+  test('coverage and benchmark explicitly remain incomplete without measured evidence', () => {
+    expect(buildBacklogReport('coverage', [], 'owner/repo', '1234567890', entries).status).toBe('incomplete')
+    expect(buildBacklogReport('benchmark', [], 'owner/repo', '1234567890', entries).status).toBe('incomplete')
+  })
+
+  test('issue and release require explicit approval', () => {
+    expect(buildBacklogReport('issue', [], 'owner/repo', '1234567890', entries).status).toBe('approval_required')
+    expect(buildBacklogReport('release', [], 'owner/repo', '1234567890', entries).status).toBe('approval_required')
+  })
+})
