@@ -6,6 +6,7 @@ On an open pull request in a selected personal repository, a writer, maintainer 
 
 | Comment | Result |
 | --- | --- |
+| `!prix verify --setup` | Open a draft PR adding `.github/workflows/prix-verify.yml` to the default branch so verification runs on the repository's own GitHub Actions runner (no external worker host required). |
 | `!prix verify` | Compare the PR base SHA with the head SHA. Focus on up to 12 matching test filenames, falling back to the suite. Focused mode never awards full verification. |
 | `!prix verify --full` | Run the configured suite on both revisions. Use this on fix, merge and CI repair helper PRs. Merge reports also reference the original input SHAs when available. |
 | `!prix verify --full --test 123` | After reviewing a PRIX test proposal, pass the number following `#issuecomment-` in its link. Replay that test on both revisions in addition to the suite. |
@@ -41,18 +42,16 @@ The default runner is `auto`. Choose one of `node`, `jest`, `vitest` or `pytest`
 - Readiness uses 30 points for correctness, 25 for CI and tests, 20 for compatibility, 15 for maintainability and 10 for documentation. Missing category evidence stays unassessed. Configure the last two check names to supply evidence. Failures and warnings remain visible independently of points. Truncated file lists, changed validation configuration and possible test suppression prevent a full badge.
 - GitHub checks and commit statuses are sampled at report time. Configure required names explicitly. Branch protection remains authoritative. Repository-controlled tests and logs can misrepresent behavior. Always review the patch and check current CI before merging. No score triggers publication or merging.
 
-## Operator checklist
+## Execution model (GitHub Actions runner)
 
-1. Apply the Phase 1 migrations and `supabase/migrations/20261227062939_verification_jobs.sql` in order. Use the backend database role. The two verification tables have RLS and no browser grants. Run `supabase/tests/verification.sql` against staging in its rollback transaction.
-2. Deploy the API and frontend together. Keep the worker endpoint off the BFF. Grant the GitHub App read access to contents, checks, statuses and Actions, plus PR comment access. Draft publication needs contents and pull request write access. Subscribe to issue comments and PR events.
-3. Provision a dedicated, disposable Linux worker host with Node 22 and Docker, separated from the API, production credentials and internal services. Run the controller with restricted access to its own daemon. For untrusted multi-tenant workloads use an isolated VM boundary and review host hardening before rollout. Containers share the host kernel.
-4. Build from the backend root with `docker build -t prix-verifier:local worker`. The sample image warms a limited public npm cache. Populate /opt/cache with approved public dependencies and /opt/wheels with approved wheels at trusted image build time. Never bake credentials or private packages into a shared image. Keep networking disabled for repository jobs. Unsupported dependencies should produce incomplete evidence. Pin the reviewed image using PRIX_IMAGE.
-5. Generate a dedicated high-entropy PRIX_WORKER_TOKEN of at least 32 characters and inject it into the API and controller secret stores. Set PRIX_API_ORIGIN on the controller to the HTTPS backend origin. The controller receives repository archives and can submit evidence. Restrict endpoint ingress to worker hosts. Never expose its token to the browser, job containers or logs. Do not give the controller GitHub, billing, model or database credentials.
-6. Run `npm run worker` under a supervisor on the dedicated host. Each process works on one job at a time. Claims poll every five seconds. Heartbeats run every 15 seconds with 60-second leases, at most two attempts and a 15-minute deadline including queue time. The controller caps execution at ten minutes per attempt. Monitor queue timeouts, stale jobs, offline status and missing comment publications.
-7. Validate with a disposable selected repository before enabling customer traffic. Exercise a passing PR, a failing PR, duplicate delivery, permission removal, changed head, worker interruption and owner cancellation. Stop controllers to block new work after the 45-second online window. Rotate the shared secret on both ends if compromised.
+The standalone Docker worker host has been replaced by a GitHub Actions runner executed on the repository owner's own GitHub Actions quota:
 
-Jobs use non-root containers, read-only root filesystems, no host mounts, no network, dropped capabilities, one CPU, 1 GiB RAM and bounded temporary storage. Compressed archives are limited to 16 MiB. The API stores job metadata and structured results, excluding source archives and raw runner logs. Worker polling purges rows older than 30 days. Account deletion cascades. Published comments and draft PRs remain subject to GitHub retention.
+1. Run `!prix verify --setup` once per repository and merge the generated `.github/workflows/prix-verify.yml` into the default branch.
+2. When `!prix verify` or `!prix verify --full` runs, PRIX enqueues the job in `verification_jobs`, mints a short-lived HMAC-SHA256 callback token scoped strictly to `(jobId, lease, repositoryId)`, and dispatches `workflow_dispatch` with `job_id`, `token`, and `callback_url`.
+3. The workflow checks out `baseline` and `candidate` in isolated temporary git worktrees, fetches job configuration and test overlays from `POST /api/verification/callback`, runs checks (`install`, `build`, `types`, `suite`, `regression`), retries failures once, and posts structured evidence back to `POST /api/verification/callback`.
+4. No global worker secret (`PRIX_WORKER_TOKEN`) exists or is ever placed in customer repositories. Ensure the GitHub App has `actions: write` permission to trigger `workflow_dispatch`.
+5. Keep `POST /api/verification/callback` off the frontend BFF allowlist. Optional overrides: `PRIX_VERIFY_CALLBACK_SECRET` (defaults to `SESSION_SECRET` / `PRIX_API_SECRET`) and `PRIX_VERIFY_CALLBACK_URL`.
 
 ## Reproducing the checks
 
-Run `npm run test:verify` in the backend, then `npm test` and `npm run typecheck` in the frontend. Build the worker image before `npm run test:sandbox`. For the browser suite install the PGlite fixture with `npm run test:e2e:setup` and provide Python Playwright and Chrome. Set PRIX_E2E_DOCKER=1 and run `npm run test:e2e` from the backend with the frontend in the sibling prix-frontend-old directory. This exercises local webhook, database, API, BFF, browser and worker paths using simulated external providers. No live GitHub writes or payments are required.
+Run `npm run test:verify` in the backend, then `npm test` and `npm run typecheck` in the frontend.
