@@ -16,7 +16,7 @@ import {
   verifyRazorpayOrderPaymentSignature,
   verifyRazorpayPaymentSignature
 } from '../../billing/security'
-import {getOrCreateRazorpayPlan, razorpayFetch} from '../../billing/razorpay'
+import {getOrCreateRazorpayPlan, razorpayFetch, RazorpayRequestError} from '../../billing/razorpay'
 import {getOrCreatePayPalPlan, paypalFetch} from '../../billing/paypal'
 import {settlePayment, withTransaction} from '../../billing/ledger'
 import {getAppUrl, parseJsonSafe, resumeCheckout} from './helpers'
@@ -27,16 +27,19 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
     const session = getSessionFromRequest(req)
     if (!session) return res.status(401).json({error: 'Unauthorized'})
 
+    let quote: string | undefined
+    let subscriptionRequested = false
     try {
       const {plan, region} = req.body || {}
       if (!isValidPaidPlan(plan) || !isValidRegion(region)) {
         return res.status(400).json({error: 'Invalid plan or region'})
       }
 
-      const quote = await reserveCheckout(session.githubId, 'razorpay', plan, region)
+      quote = await reserveCheckout(session.githubId, 'razorpay', plan, region)
       if (!quote) return await resumeCheckout(res, session.githubId, 'razorpay', region, plan)
 
       const planId = await getOrCreateRazorpayPlan(plan, region)
+      subscriptionRequested = true
       const subscription = await razorpayFetch('/subscriptions', 'POST', {
         plan_id: planId,
         total_count: 120,
@@ -54,7 +57,22 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
       })
     } catch (err: any) {
       logger.error(`Razorpay Checkout Error: ${err.message}`)
-      return res.status(500).json({error: 'Failed to initialize Razorpay checkout'})
+      const rejected = err instanceof RazorpayRequestError && [400, 401, 403].includes(err.status)
+      if (quote && (!subscriptionRequested || rejected)) {
+        try {
+          await db.query(
+            "UPDATE billing_checkouts SET status='expired' WHERE id=$1 AND status='pending' AND external_id IS NULL",
+            [quote]
+          )
+        } catch {
+          logger.error('Could not release the failed Razorpay checkout reservation')
+          return res.status(503).json({code: 'checkout_pending', error: 'A previous checkout is still pending.'})
+        }
+      }
+      // A lost response or failed bind can leave a provider subscription behind.
+      if (subscriptionRequested && !rejected)
+        return res.status(503).json({code: 'checkout_pending', error: 'A previous checkout is still pending.'})
+      return res.status(503).json({code: 'checkout_unavailable', error: 'Razorpay checkout is temporarily unavailable.'})
     }
   })
 

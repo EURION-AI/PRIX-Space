@@ -132,6 +132,58 @@ const period = Math.floor(Date.now() / 1000) + 2592000
 describe('Billing Security & Logic Guarantees', () => {
   const logger = {error: jest.fn()}
 
+  it.each([401, 403])('releases an unbound Razorpay reservation after provider status %s', async status => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, logger)
+    mockCheckout({plan: 'free'})
+    global.fetch = jest.fn(async () =>
+      Response.json({error: {description: 'Authentication failed'}}, {status})
+    ) as any
+
+    const result = await router.call('POST', '/razorpay/checkout', {
+      headers: authCookie(),
+      body: {plan: 'pro', region: 'IN'}
+    })
+    expect(result.statusCode).toBe(503)
+    expect(result.body.code).toBe('checkout_unavailable')
+    expect(mockDbQuery).toHaveBeenCalledWith(
+      expect.stringContaining("WHERE id=$1 AND status='pending' AND external_id IS NULL"),
+      ['quote']
+    )
+  })
+
+  it('keeps the Razorpay reservation when subscription creation times out', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, logger)
+    mockCheckout({plan: 'free'})
+    global.fetch = jest.fn(async () => {
+      throw new Error('Request timed out')
+    }) as any
+
+    const result = await router.call('POST', '/razorpay/checkout', {
+      headers: authCookie(),
+      body: {plan: 'pro', region: 'IN'}
+    })
+    expect(result.statusCode).toBe(503)
+    expect(result.body.code).toBe('checkout_pending')
+    expect(mockDbQuery).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes an unbound pending checkout from a managed-subscription conflict', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, logger)
+    mockClientQuery.mockImplementation(async (sql: string) =>
+      sql.includes('SELECT * FROM users') ? {rows: [{plan: 'free'}]} : {rows: []}
+    )
+    mockDbQuery.mockResolvedValue({rows: [{external_id: null}], rowCount: 1})
+    const result = await router.call('POST', '/razorpay/checkout', {
+      headers: authCookie(),
+      body: {plan: 'pro', region: 'IN'}
+    })
+    expect(result.statusCode).toBe(409)
+    expect(result.body.code).toBe('checkout_pending')
+  })
+
   it('rejects ALL unauthenticated billing mutation requests with 401', async () => {
     const router = createMockRouter()
     registerBillingRoutes(router, logger)

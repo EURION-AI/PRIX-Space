@@ -31,7 +31,6 @@ export interface EligibilityResult {
 
 const UPGRADE_LINK = 'https://www.prixai.xyz/dashboard/settings/billing'
 const AFFILIATE_LINK = 'https://www.prixai.xyz/affiliate'
-const FEEDBACK_LINK = 'https://www.prixai.xyz/feedback'
 const SUPPORT_EMAIL = 'support@prixai.xyz'
 
 export async function verifyEligibility(
@@ -125,7 +124,7 @@ function evaluateAccount(
         return {
           eligible: false,
           plan,
-          reason: `❌ **Auto Fix Limit Reached**\n\nYou've used all ${auto_prs_monthly}/3 auto fixes this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Earn 1 Free Month of Starter or Pro** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+          reason: `❌ **Monthly Fix, Merge, and Test Limit Reached**\n\nYou've used all ${auto_prs_monthly}/3 shared operations this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Earn 1 Free Month of Starter or Pro** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
           usageUsed: auto_prs_monthly,
           usageLimit: 3
         }
@@ -205,7 +204,7 @@ function evaluateAccount(
       return {
         eligible: false,
         plan,
-        reason: `❌ **Rate Limited**\n\nYou are rate limited for abuse or spam. If you think this is a mistake, please contact us at [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) or visit [${FEEDBACK_LINK}](${FEEDBACK_LINK})`,
+        reason: `❌ **Pro Monthly Limit Reached**\n\nYou've reached your Pro limit of 1,000 operations this billing period. Check your [Billing dashboard](${UPGRADE_LINK}) for your next billing date.`,
         usageUsed: monthly_grand_total,
         usageLimit: 1000
       }
@@ -214,7 +213,7 @@ function evaluateAccount(
     const proBudget = evaluateBudgetMode(plan, spentUsd, Number(d.ai_budget_cap_usd || 0) || null)
     let warning: string | undefined = proBudget.warning
     if (monthly_grand_total >= 800) {
-      warning = `⚠️ We are detecting very high usage from your account. Please prevent abuse to avoid getting rate limited.`
+      warning = `⚠️ You've used ${monthly_grand_total} of your 1,000 Pro operations this billing period.`
     }
     return {
       eligible: true,
@@ -232,7 +231,7 @@ function evaluateAccount(
       return {
         eligible: false,
         plan,
-        reason: `❌ **Rate Limited**\n\nYou have reached your Pro+ monthly allowance of 1500 operations. Contact [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) or upgrade to Team.`,
+        reason: `❌ **Pro+ Monthly Limit Reached**\n\nYou've reached your Pro+ limit of 1,500 operations this billing period. Check [Billing](${UPGRADE_LINK}) for your next billing date or to upgrade.`,
         usageUsed: monthly_grand_total,
         usageLimit: 1500
       }
@@ -255,7 +254,7 @@ function evaluateAccount(
       return {
         eligible: false,
         plan,
-        reason: `❌ **Rate Limited**\n\nYou have reached your Team monthly allowance of 3000 operations. Contact [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) for custom capacity.`,
+        reason: `❌ **Team Monthly Limit Reached**\n\nYou've reached your Team limit of 3,000 operations this billing period. Contact [${SUPPORT_EMAIL}](mailto:${SUPPORT_EMAIL}) for additional capacity.`,
         usageUsed: monthly_grand_total,
         usageLimit: 3000
       }

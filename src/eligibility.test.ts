@@ -2,7 +2,8 @@ import {
   canAccessSelectedRepo,
   incrementConsumption,
   logAuditCompletion,
-  resetUserConsumption
+  resetUserConsumption,
+  verifyEligibility
 } from './eligibility'
 import {db} from './supabase'
 
@@ -68,6 +69,27 @@ describe('AI spend & audit log persistence (eligibility.ts)', () => {
       'ai_tokens_monthly = COALESCE(ai_tokens_monthly, 0) + $3'
     )
     expect(params).toEqual([12345, 0.0123, 4501])
+  })
+
+  it.each([
+    ['pro', 1000, 'Pro', '1,000'],
+    ['pro_plus', 1500, 'Pro+', '1,500'],
+    ['team', 3000, 'Team', '3,000']
+  ])('explains the monthly cap for %s', async (plan, cap, label, displayCap) => {
+    const query = jest.fn().mockResolvedValue({
+      rows: [{
+        plan,
+        selected_repos: ['a/b'],
+        last_reset_at: new Date(),
+        last_daily_reset: new Date(),
+        monthly_grand_total: cap
+      }]
+    })
+    const result = await verifyEligibility(1, 'a/b', false, 'review', {query})
+    expect(result.eligible).toBe(false)
+    expect(result.reason).toContain(`${label} Monthly Limit Reached`)
+    expect(result.reason).toContain(`${displayCap} operations`)
+    expect(result.reason).not.toMatch(/abuse|spam/i)
   })
 
   it('commits transaction with extended audit_logs columns in logAuditCompletion', async () => {

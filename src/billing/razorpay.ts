@@ -9,11 +9,17 @@ import {PRICING, type PaidPlanTier, type Region} from './constants'
 const RAZORPAY_TIMEOUT_MS = 10_000
 const planIdCache = new Map<string, string>()
 
+export class RazorpayRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 function razorpayAuthHeader(): string {
   const keyId = process.env.RAZORPAY_KEY_ID
   const keySecret = process.env.RAZORPAY_KEY_SECRET
   if (!keyId || !keySecret) {
-    throw new Error('Razorpay credentials are not configured.')
+    throw new RazorpayRequestError('Razorpay credentials are not configured.', 401)
   }
   return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`
 }
@@ -30,7 +36,7 @@ export async function razorpayFetch(path: string, method: string, body?: any): P
   })
   const data: any = await res.json().catch(() => ({}))
   if (!res.ok) {
-    throw new Error(data?.error?.description || `Razorpay API error (${res.status})`)
+    throw new RazorpayRequestError(data?.error?.description || `Razorpay API error (${res.status})`, res.status)
   }
   return data
 }

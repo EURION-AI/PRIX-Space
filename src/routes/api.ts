@@ -93,7 +93,7 @@ export function registerPrixApiRoutes(router: any, logger: {error: (msg: string)
   for (const path of ['/razorpay/checkout', '/paypal/checkout', '/subscription/upgrade']) {
     router.post(path, requirePrixApiAuth, (req: any, res: any, next: any) => {
       if (req.headers['x-prix-region'] !== req.body?.region)
-        return res.status(409).json({error: 'Refresh regional pricing'})
+        return res.status(409).json({code: 'checkout_region_changed', error: 'Refresh regional pricing'})
       next()
     })
   }

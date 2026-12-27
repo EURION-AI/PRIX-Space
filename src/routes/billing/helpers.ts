@@ -36,13 +36,15 @@ export async function resumeCheckout(
   upgrade = false
 ) {
   const result = await db.query(
-    `SELECT * FROM billing_checkouts WHERE github_id=$1 AND status='pending' AND external_id IS NOT NULL`,
+    `SELECT * FROM billing_checkouts WHERE github_id=$1 AND status='pending'`,
     [id]
   )
   const q = result?.rows[0]
   const blocked = () =>
-    res.status(409).json({error: 'Manage the current subscription or pending payment before retrying.'})
+    res.status(409).json({code: 'checkout_conflict', error: 'Manage the current subscription or pending payment before retrying.'})
   if (!q) return blocked()
+  if (!q.external_id)
+    return res.status(409).json({code: 'checkout_pending', error: 'A previous checkout is still pending.'})
   const order = q.kind === 'upgrade'
   const key = encodeURIComponent(q.external_id)
   let remote: any
@@ -57,7 +59,7 @@ export async function resumeCheckout(
   const status = String(remote?.status || '').toLowerCase()
   if (['expired', 'voided', 'cancelled'].includes(status)) {
     await db.query("UPDATE billing_checkouts SET status='expired' WHERE id=$1 AND status='pending'", [q.id])
-    return res.status(409).json({error: 'Previous checkout expired. Retry checkout.'})
+    return res.status(409).json({code: 'checkout_expired', error: 'Previous checkout expired. Retry checkout.'})
   }
   if (
     provider !== q.provider ||
