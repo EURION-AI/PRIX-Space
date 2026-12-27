@@ -12,6 +12,8 @@ const getInput = (name: string) => {
 }
 
 import {octokit} from './octokit'
+import {fingerprint,trackFindings} from './follow-ups'
+import type {PrixConfig} from './prix-config'
 import {normalizeReviewLanguage} from './text-normalizer'
 import {als} from './context'
 import {
@@ -84,30 +86,21 @@ export class Commenter {
       return true
     }
 
-    // Check GitHub for existing bot reviews on this commit
-    try {
-      const reviews = await octokit.pulls.listReviews({
-        owner: repo.owner,
-        repo: repo.repo,
-        pull_number: pullNumber
-      })
+    return (await this.priorReviews(pullNumber)).includes(commitId)
+  }
 
-      const botReviewOnCommit = reviews.data.find(
-        (r: any) =>
-          r.user?.login?.includes('bot') &&
-          r.body?.includes(COMMENT_TAG) &&
-          r.body?.includes(commitId.substring(0, 7))
-      )
-
-      if (botReviewOnCommit) {
-        this.reviewedCommits.add(commitId)
-        return true
+  async priorReviews(pullNumber:number) {
+    const ids:string[]=[]
+    const login=(process.env.GITHUB_APP_NAME||'prix-ai-automation').toLowerCase()+'[bot]'
+    for(let page=1;page<=20;page++){
+      const {data}=await octokit.pulls.listReviews({owner:repo.owner,repo:repo.repo,pull_number:pullNumber,page,per_page:100})
+      for(const r of data){
+        if(r.user?.type==='Bot'&&r.user.login.toLowerCase()===login&&r.commit_id&&
+          r.state!=='PENDING'&&r.body?.includes(COMMIT_ID_START_TAG+r.commit_id+COMMIT_ID_END_TAG))ids.push(r.commit_id)
       }
-    } catch (e) {
-      warning(`Failed to check existing reviews: ${e}`)
+      if(data.length<100)return ids
     }
-
-    return false
+    throw Error('Review history exceeds pagination limit')
   }
 
   /**
@@ -237,6 +230,8 @@ ${hiddenTag}`
     }
   }
 
+  config?: PrixConfig
+  renames=new Map<string,string>()
   private readonly reviewCommentsBuffer: Array<{
     path: string
     startLine: number
@@ -500,6 +495,7 @@ ${COMMENT_TAG}`
       info: 4
     }
 
+    const findingId=fingerprint(type,issueTitle,functionName,originalCode||description)
     this.reviewCommentsBuffer.push({
       path,
       startLine,
@@ -510,7 +506,7 @@ ${COMMENT_TAG}`
       severity: level,
       type,
       confidence,
-      message: formattedMessage,
+      message: formattedMessage+'\n\nFinding `'+findingId+'` · Reply with `!prix triage` to record a decision.\n<!-- prix-finding:'+findingId+' -->',
       priority: priorityMap[level] || 3
     })
   }
@@ -1566,6 +1562,11 @@ ${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.
     // Mark this commit as reviewed
     this.reviewedCommits.add(commitId)
 
+    if(this.config && this.reviewCommentsBuffer.length){
+      const result=trackFindings(this.reviewCommentsBuffer,await this.listReviewComments(pullNumber),this.renames,this.config)
+      this.reviewCommentsBuffer.splice(0,this.reviewCommentsBuffer.length,...result.keep)
+      statusMsg+=result.summary
+    }
     const masterPrompt = this.generateMasterAIPrompt()
 
     if (this.reviewCommentsBuffer.length === 0) {
@@ -1595,30 +1596,6 @@ ${PRIX_FOOTER}`
         warning(`Failed to submit empty review: ${e}`)
       }
       return
-    }
-
-    // De-duplicate and clear existing bot comments in the same range
-    for (const comment of this.reviewCommentsBuffer) {
-      const comments = await this.getCommentsAtRange(
-        pullNumber,
-        comment.path,
-        comment.startLine,
-        comment.endLine
-      )
-      for (const c of comments) {
-        if (c.body.includes(COMMENT_TAG)) {
-          try {
-            await octokit.pulls.deleteReviewComment({
-              owner: repo.owner,
-              repo: repo.repo,
-
-              comment_id: c.id
-            })
-          } catch (e) {
-            warning(`Failed to delete review comment: ${e}`)
-          }
-        }
-      }
     }
 
     await this.deletePendingReview(pullNumber)
@@ -2069,7 +2046,7 @@ ${chain}
     try {
       const comments = await this.listComments(target)
       for (const cmt of comments) {
-        if (cmt.body && cmt.body.includes(tag)) {
+        if (cmt.user?.type==='Bot' && cmt.user.login?.toLowerCase()===(process.env.GITHUB_APP_NAME||'prix-ai-automation').toLowerCase()+'[bot]' && cmt.body && cmt.body.includes(tag)) {
           return cmt
         }
       }

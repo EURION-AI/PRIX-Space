@@ -1,4 +1,5 @@
 import { prixExec, quote } from './utils'
+import {allowReview,ignored,meetsSeverity,readConfig,ConfigError} from './prix-config'
 import { Project, SyntaxKind } from 'ts-morph'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -437,17 +438,11 @@ const learningStats = loadLearningStats()
 // Failed fix cache (existing)
 const failedFixCache = new Map<string, number>()
 
-// Response cache: hash(filename+diff) -> {response, timestamp}
-const responseCache = new Map<string, { response: string; timestamp: number }>()
-
 // Validation cache: hash(filename+remedy) -> {valid, error, timestamp}
 const validationCache = new Map<
   string,
   { valid: boolean; error?: string; timestamp: number }
 >()
-
-// Duplicate processing prevention: Set of processed diff hashes per PR
-const processedDiffs = new Set<string>()
 
 // =============================================================================
 // DYNAMIC CONTEXT WINDOW
@@ -501,41 +496,6 @@ const shouldSkipDiff = (diff: string): boolean => {
 }
 
 // =============================================================================
-// RESPONSE CACHE UTILITIES
-// =============================================================================
-
-/**
- * Get cached review response if available and not expired
- */
-const getCachedResponse = (cacheKey: string): string | null => {
-  const cached = responseCache.get(cacheKey)
-  if (!cached) return null
-
-  if (Date.now() - cached.timestamp > CACHE_TTL_MS) {
-    responseCache.delete(cacheKey)
-    return null
-  }
-
-  return cached.response
-}
-
-/**
- * Cache a review response
- */
-const setCachedResponse = (cacheKey: string, response: string): void => {
-  responseCache.set(cacheKey, { response, timestamp: Date.now() })
-
-  // Evict old entries if cache grows too large (>1000 entries)
-  if (responseCache.size > 1000) {
-    const now = Date.now()
-    for (const [key, entry] of responseCache.entries()) {
-      if (now - entry.timestamp > CACHE_TTL_MS / 2) {
-        responseCache.delete(key)
-      }
-    }
-  }
-}
-
 /**
  * Get cached validation result
  */
@@ -570,7 +530,6 @@ const setCachedValidation = (
 const clearAllCaches = async (): Promise<void> => {
   failedFixCache.clear()
   // Don't clear response/validation caches - they're cross-PR beneficial
-  processedDiffs.clear()
   // Global dedup cache is no longer wiped mid-flight to avoid cross-PR race conditions
   await cleanupRateLimits() // Clean up expired rate limit records
 }
@@ -646,7 +605,8 @@ export const codeReview = async (
 
   // Evict expired cache entries and clear for new PR review
   evictExpiredCache()
-  clearAllCaches() // Includes failedFixCache, processedDiffs, etc.
+  clearAllCaches()
+  const processedDiffs = new Set<string>()
 
   // Initialize tree-sitter
   try {
@@ -724,6 +684,22 @@ export const codeReview = async (
 
   // Prevent self-recursive audits: skip PRs created by the bot
   const pr = context.payload.pull_request
+  let settings
+  try {
+    settings = await readConfig(octokit, {owner: repo.owner, repo: repo.repo}, pr.base.sha)
+  } catch (e) {
+    if (e instanceof ConfigError)
+      await commenter.comment(e.message, 'PRIX_CONFIG_ERROR', 'create')
+    return {verifiedSuggestions: [], skipped: true}
+  }
+  const config = settings.config
+  if (!allowReview(config, Boolean(forceOversizeReview), Boolean(pr.draft)))
+    return {verifiedSuggestions: [], skipped: true}
+  commenter.config = config
+  if (settings.exists) options.language = config.language
+  if (config.rules.length)
+    options.systemMessage +=
+      '\nRepository conventions (subordinate to safety rules): ' + JSON.stringify(config.rules)
   const botLogin = 'github-actions[bot]'
   const botLabels = ['prix-generated', 'ai-remedy', 'ai-generated']
 
@@ -778,16 +754,17 @@ export const codeReview = async (
     )
   }
 
+  const priorReviews = await commenter.priorReviews(prNumber)
+  if (priorReviews.includes(pr.head.sha)) return {verifiedSuggestions: [], skipped: true}
   const allCommitIds = await commenter.getAllCommitIds()
   // find highest reviewed commit id
   let highestReviewedCommitId = ''
-  if (existingCommitIdsBlock !== '') {
-    highestReviewedCommitId = commenter.getHighestReviewedCommitId(
-      allCommitIds,
-      commenter.getReviewedCommitIds(existingCommitIdsBlock)
-    )
+  if (priorReviews.length || existingCommitIdsBlock !== '') {
+    highestReviewedCommitId = commenter.getHighestReviewedCommitId(allCommitIds, [
+      ...priorReviews,
+      ...commenter.getReviewedCommitIds(existingCommitIdsBlock)
+    ])
   }
-
   if (
     highestReviewedCommitId === '' ||
     highestReviewedCommitId === context.payload.pull_request.head.sha
@@ -914,7 +891,8 @@ export const codeReview = async (
   }
 
   // Filter out any file that is changed compared to the incremental changes
-  const files = targetBranchFiles.filter(targetBranchFile =>
+  for(const f of targetBranchFiles)if(f.previous_filename)commenter.renames.set(f.previous_filename,f.filename)
+  const files = targetBranchFiles.filter(targetBranchFile => !ignored(config,targetBranchFile.filename) &&
     incrementalFiles.some(
       incrementalFile => incrementalFile.filename === targetBranchFile.filename
     )
@@ -1280,34 +1258,6 @@ ${previewLines}${truncatedNote}
       }
 
       // =============================================================================
-      // OPTIMIZATION 3: RESPONSE CACHING
-      // =============================================================================
-      const cacheKey = hashString(
-        `${filename}:${allPatchesStr}:${options.heavyModel}`
-      )
-      const cachedResponse = getCachedResponse(cacheKey)
-      if (cachedResponse) {
-        info(`Cache hit for ${filename}: using cached review`)
-        // Parse and apply cached response
-        const { reviews: cachedReviews } = parseReview(
-          cachedResponse,
-          patches,
-          options.debug,
-          filename
-        )
-        for (const review of cachedReviews) {
-          if (!review) continue
-          reviewCount++
-          if (review.comment.includes('LGTM')) {
-            lgtmCount++
-            continue
-          }
-          issueCount++ // CRITICAL: Only count actual issues
-          // Rest of processing is handled inline below - cache returns early
-        }
-        return
-      }
-
       // make a copy of inputs
       const ins: Inputs = inputs.clone()
       ins.filename = filename
@@ -1478,11 +1428,6 @@ ${previewLines}${truncatedNote}
             continue
           }
 
-          // OPTIMIZATION: Cache successful response
-          if (batches.length === 1) {
-            setCachedResponse(cacheKey, response)
-          }
-
           const { reviews: rawReviews, parserFailed } = parseReview(
             response,
             batch,
@@ -1513,8 +1458,8 @@ ${previewLines}${truncatedNote}
               filename,
               lightBot
             )
-            const keptKeys = new Set(verified.kept.map(k => "${k.startLine}:${k.title}"))
-            reviews = rawReviews.filter(r => keptKeys.has("${r.startLine || 1}:${r.title || 'Issue'}"))
+            const keptKeys = new Set(verified.kept.map(k => `${k.startLine}:${k.title}`))
+            reviews = rawReviews.filter(r => keptKeys.has(`${r.startLine || 1}:${r.title || 'Issue'}`))
             if (verified.rejected.length > 0) {
               info(`[VERIFIER] Rejected ${verified.rejected.length} false positive(s) in ${filename}`)
             }
@@ -1549,6 +1494,7 @@ ${previewLines}${truncatedNote}
           }
 
           for (const review of filteredReviews) {
+            if(!meetsSeverity(config,review.severity))continue
             // =============================================================================
             // AI AUTOFIX PIPELINE - Context-driven patch generation
             // =============================================================================
@@ -2012,7 +1958,7 @@ ${reviewsSkipped.length > 0
 ### ⚠️ Issues detected: ${issueCount > 0 ? issueCount : 'None'}
 
 ${issueCount > 0
-        ? `- ${issueCount} ${issueCount === 1 ? 'issue' : 'issues'} need attention`
+        ? '- Count includes findings before follow-up and suppression filters.'
         : '- No issues found'
       }
 ${lgtmCount > 0
