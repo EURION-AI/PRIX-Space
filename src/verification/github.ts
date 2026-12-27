@@ -5,7 +5,21 @@ import {canAccessSelectedRepo} from '../eligibility'
 import {readConfig} from '../prix-config'
 import {createInstallationOctokit} from '../mount'
 import {validProposal} from '../proposal-validation'
-import {Denied, enqueue, paid, type Job} from './queue'
+import {
+  Denied,
+  enqueue,
+  paid,
+  settle,
+  startDispatch,
+  type Job
+} from './queue'
+import {
+  dispatchVerificationWorkflow,
+  hasVerificationWorkflow,
+  mintJobToken,
+  renderActionsWorkflow,
+  WORKFLOW_PATH
+} from './actions'
 import type {Policy, External} from './evidence'
 import {renderReport} from './evidence'
 import {draft} from './publisher'
@@ -346,6 +360,56 @@ export async function handleVerify(
       await reply('Test draft ready for review · ' + url)
       return
     }
+    if (args.length === 1 && args[0] === '--setup') {
+      const id = Number(installation?.id)
+      if (
+        !comment.user ||
+        !(await canAccessSelectedRepo(r, id)) ||
+        !(await writer(api, repo, comment.user.login, comment.user.id))
+      )
+        throw new Denied(
+          'Write access to a selected personal repository is required.'
+        )
+      const {data: pr} = await api.pulls.get({...repo, pull_number: number})
+      if (pr.state !== 'open' || pr.base.repo.id !== r.id)
+        throw new Denied('PR unavailable.')
+      const defaultBranch = pr.base.repo.default_branch || 'main'
+      const already = await hasVerificationWorkflow(api, repo, defaultBranch)
+      if (already) {
+        await reply(
+          `\`${WORKFLOW_PATH}\` is already installed on \`${defaultBranch}\`. Run \`!prix verify\` or \`!prix verify --full\`.`
+        )
+        return
+      }
+      const {data: baseRef} = await api.git.getRef({
+        ...repo,
+        ref: 'heads/' + defaultBranch
+      })
+      const targetPr = {
+        ...pr,
+        head: {ref: defaultBranch, sha: baseRef.object.sha, repo: pr.base.repo}
+      }
+      const url = await draft(
+        api,
+        repo,
+        targetPr,
+        WORKFLOW_PATH,
+        renderActionsWorkflow(),
+        'verify-setup',
+        'Adds the PRIX GitHub Actions verification workflow so `!prix verify` runs on your own repository runner with zero external worker hosting.',
+        async () => {
+          if (
+            !(await canAccessSelectedRepo(r, id)) ||
+            !(await writer(api, repo, comment.user!.login, comment.user!.id))
+          )
+            throw new Denied('Access changed before creating setup PR.')
+        }
+      )
+      await reply(
+        `PRIX verification workflow PR ready · ${url}\n\nMerge it into \`${defaultBranch}\`, then run \`!prix verify\` or \`!prix verify --full\`.`
+      )
+      return
+    }
     const full = args[0] === '--full',
       rest = full ? args.slice(1) : args
     if (
@@ -356,7 +420,9 @@ export async function handleVerify(
         /^[1-9]\d{0,14}$/.test(rest[1])
       )
     )
-      throw new Denied('Use `!prix verify [--full] [--test COMMENT_ID]`.')
+      throw new Denied(
+        'Use `!prix verify [--full] [--test COMMENT_ID]` or `!prix verify --setup`.'
+      )
     const id = Number(installation?.id)
     if (
       !comment.user ||
@@ -389,6 +455,11 @@ export async function handleVerify(
     const pr = await current()
     if (pr.state !== 'open' || pr.base.repo.id !== r.id)
       throw new Denied('PR unavailable.')
+    const defaultBranch = pr.base.repo.default_branch || 'main'
+    if (!(await hasVerificationWorkflow(api, repo, defaultBranch)))
+      throw new Denied(
+        `Missing \`${WORKFLOW_PATH}\` on \`${defaultBranch}\`. Run \`!prix verify --setup\` to open a setup PR (no operation used).`
+      )
     const policy = await plan(ctx, pr, full, Number(rest[1]) || undefined)
     const latest = await current()
     if (
@@ -416,7 +487,7 @@ export async function handleVerify(
     )
     if (!job) return
     const posted = await reply(
-      'PRIX verification queued · ' +
+      'PRIX verification queued on GitHub Actions · ' +
         job.scope +
         ' · `' +
         job.candidate.slice(0, 10) +
@@ -426,6 +497,29 @@ export async function handleVerify(
       job.id,
       posted.data.id
     ])
+    const active = await startDispatch(job.id)
+    if (!active) return
+    try {
+      const token = mintJobToken({
+        jobId: active.id,
+        lease: active.lease,
+        repositoryId: active.repository_id,
+        deadline: active.deadline
+      })
+      await dispatchVerificationWorkflow(api, repo, defaultBranch, {
+        jobId: active.id,
+        token
+      })
+    } catch {
+      await settle(active, 'partial', 'dispatch-failed')
+      await api.issues
+        .updateComment({
+          ...repo,
+          comment_id: posted.data.id,
+          body: `PRIX could not trigger \`${WORKFLOW_PATH}\` on \`${defaultBranch}\`. Ensure the GitHub App has \`actions: write\` permission and the workflow is enabled.`
+        })
+        .catch(() => {})
+    }
   } catch (e) {
     await reply(
       e instanceof Denied

@@ -1,7 +1,9 @@
 import {db} from '../supabase'
 import {withTransaction} from '../billing/ledger'
 import {verifyEligibility} from '../eligibility'
+import {isActionsCallbackConfigured} from './actions'
 import type {Policy} from './evidence'
+
 export type RequestJob = {
   github_id: number
   repository_id: number
@@ -31,6 +33,7 @@ export type Job = RequestJob & {
   result: any
 }
 export class Denied extends Error {}
+
 export async function invalidateVerification(
   repo: number,
   pr: number,
@@ -59,18 +62,18 @@ export async function invalidateVerification(
     ]
   )
 }
+
 export const paid = (plan: string) => ['pro', 'pro_plus', 'team'].includes(plan)
+
 export async function online() {
-  if ((process.env.PRIX_WORKER_TOKEN?.length ?? 0) < 32) return false
-  return !!(
-    await db.query(
-      "SELECT 1 FROM verification_workers WHERE seen_at>now()-interval '45 seconds'"
-    )
-  ).rows.length
+  return isActionsCallbackConfigured()
 }
+
 export async function enqueue(input: RequestJob, isPrivate: boolean) {
   if (!(await online()))
-    throw new Denied('Verification worker offline. No operation used.')
+    throw new Denied(
+      'GitHub Actions verification callback is not configured. No operation used.'
+    )
   await expire()
   return withTransaction(async c => {
     const d = await verifyEligibility(
@@ -124,37 +127,37 @@ export async function enqueue(input: RequestJob, isPrivate: boolean) {
     return rows[0] as Job
   })
 }
+
 export async function expire() {
   await db.query(`UPDATE verification_jobs SET state='partial',step='timeout',updated_at=now(),lease=null
  WHERE state IN ('queued','running') AND (deadline<=now() OR (attempts>=2 AND lease_until<=now()))`)
 }
-export async function claim() {
-  await db.query(
-    'INSERT INTO verification_workers(singleton) VALUES(true) ON CONFLICT(singleton) DO UPDATE SET seen_at=now()'
-  )
-  await expire()
+
+export async function startDispatch(id: string) {
   await db.query(
     "DELETE FROM verification_jobs WHERE created_at<now()-interval '30 days'"
   )
   return (
-    await db.query(`WITH next AS (
- SELECT id FROM verification_jobs WHERE (state='queued' OR (state='running' AND lease_until<=now()))
- AND (report_id IS NOT NULL OR created_at<now()-interval '30 seconds')
- AND attempts<2 AND deadline>now() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
- UPDATE verification_jobs j SET state='running',step='preparing',lease=gen_random_uuid(),
- attempts=attempts+1,lease_until=now()+interval '60 seconds',updated_at=now()
- FROM next WHERE next.id=j.id RETURNING j.*`)
+    await db.query(
+      `UPDATE verification_jobs
+ SET state='running',step='preparing',lease=gen_random_uuid(),
+ attempts=attempts+1,lease_until=deadline,updated_at=now()
+ WHERE id=$1 AND state='queued' AND deadline>now() RETURNING *`,
+      [id]
+    )
   ).rows[0] as Job | undefined
 }
+
 export async function renew(id: string, lease: string, step: string) {
   return (
     await db.query(
-      `UPDATE verification_jobs SET step=$3,lease_until=now()+interval '60 seconds',updated_at=now()
+      `UPDATE verification_jobs SET step=$3,lease_until=GREATEST(lease_until, LEAST(deadline, now()+interval '5 minutes')),updated_at=now()
  WHERE id=$1 AND lease=$2 AND state='running' AND deadline>now() AND lease_until>now() RETURNING *`,
       [id, lease, step]
     )
   ).rows[0] as Job | undefined
 }
+
 export async function settle(
   j: Job,
   state: string,
@@ -169,6 +172,7 @@ export async function settle(
     )
   ).rows[0] as Job | undefined
 }
+
 export async function cancel(owner: number, id: string) {
   return (
     await db.query(
@@ -178,6 +182,7 @@ export async function cancel(owner: number, id: string) {
     )
   ).rows[0] as Job | undefined
 }
+
 export function publicJob(j: Job) {
   return {
     id: j.id,

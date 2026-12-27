@@ -1,12 +1,12 @@
 import {z} from 'zod'
-import {getSessionFromRequest, timingSafeCompare} from '../auth/session'
+import {getSessionFromRequest} from '../auth/session'
 import {db} from '../supabase'
 import {currentAccount} from '../period'
+import {verifyJobToken} from './actions'
 import {authorize, externalChecks, overlay} from './github'
 import {assess, evidence, phases, renderReport} from './evidence'
 import {
   cancel,
-  claim,
   Denied,
   expire,
   online,
@@ -17,33 +17,6 @@ import {
   type Job
 } from './queue'
 
-async function archive(job: Job, sha: string, token: string) {
-  const signal = AbortSignal.timeout(25000)
-  const response = await fetch(
-    'https://api.github.com/repos/' + job.repo + '/tarball/' + sha,
-    {headers: {Authorization: 'Bearer ' + token}, redirect: 'manual', signal}
-  )
-  const url = new URL(response.headers.get('location') ?? '')
-  if (response.status !== 302 || url.origin !== 'https://codeload.github.com')
-    throw Error()
-  const data = await fetch(url, {signal, redirect: 'error'})
-  if (!data.ok || !data.body) throw Error()
-  const reader = data.body.getReader()
-  let bytes = 0
-  const chunks: Uint8Array[] = []
-  try {
-    while (true) {
-      const item = await reader.read()
-      if (item.done) break
-      bytes += item.value.length
-      if (bytes > 16 * 1024 * 1024) throw Error()
-      chunks.push(item.value)
-    }
-  } finally {
-    await reader.cancel()
-  }
-  return Buffer.concat(chunks)
-}
 async function publish(j: Job, body: string) {
   try {
     const {api, repo} = await authorize(j)
@@ -61,77 +34,74 @@ async function publish(j: Job, body: string) {
     /* Keep the durable dashboard result if comment delivery fails. */
   }
 }
-const message = z.strictObject({
+
+const callbackBody = z.strictObject({
   id: z.uuid(),
-  lease: z.uuid(),
-  step: z.enum(phases),
-  action: z.enum([
-    'heartbeat',
-    'baseline',
-    'candidate',
-    'overlay',
-    'finish',
-    'abort'
-  ]),
+  step: z.enum(phases).default('preparing'),
+  action: z.enum(['config', 'heartbeat', 'finish', 'abort']),
   evidence: evidence.optional()
 })
+
 export function registerVerification(router: any) {
-  router.post('/verification/worker', async (req: any, res: any) => {
-    const token = process.env.PRIX_WORKER_TOKEN
-    if (
-      !token ||
-      token.length < 32 ||
-      !timingSafeCompare(req.headers.authorization, 'Bearer ' + token)
-    )
-      return res.sendStatus(403)
+  /**
+   * GitHub Actions per-job callback endpoint.
+   * Authenticated strictly by a short-lived HMAC token scoped to one
+   * (jobId, lease, repositoryId). No global worker secret is exposed.
+   */
+  router.post('/verification/callback', async (req: any, res: any) => {
+    const authHeader =
+      typeof req.headers?.authorization === 'string'
+        ? req.headers.authorization
+        : ''
+    const rawToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length)
+      : ''
+    const claims = verifyJobToken(rawToken)
+    if (!claims) return res.sendStatus(403)
     res.setHeader('Cache-Control', 'no-store')
+
+    const parsed = callbackBody.safeParse(req.body)
+    if (!parsed.success) return res.sendStatus(400)
+    const m = parsed.data
+    if (m.id !== claims.jobId) return res.sendStatus(403)
+
     try {
-      if (req.body?.action === 'claim') {
-        const j = await claim()
-        return res.json(
-          j
-            ? {
-                id: j.id,
-                lease: j.lease,
-                deadline: j.deadline,
-                policy: {
-                  runner: j.policy.runner,
-                  build: j.policy.build,
-                  types: j.policy.types,
-                  install: j.policy.install,
-                  tests: j.policy.tests,
-                  focus: j.policy.focus,
-                  coverage: j.policy.coverage
-                }
-              }
-            : null
-        )
+      const j = await renew(claims.jobId, claims.lease, m.step)
+      if (!j || Number(j.repository_id) !== claims.repositoryId) {
+        return res.sendStatus(409)
       }
-      const parsed = message.safeParse(req.body)
-      if (!parsed.success) return res.sendStatus(400)
-      const m = parsed.data
-      const j = await renew(m.id, m.lease, m.step)
-      if (!j) return res.sendStatus(409)
       try {
-        const {api, repo, pr, token} = await authorize(j)
+        const {api, repo, pr} = await authorize(j)
+        if (m.action === 'config') {
+          const items = await overlay(j, api, repo)
+          return res.json({
+            id: j.id,
+            baseline: j.baseline,
+            candidate: j.candidate,
+            deadline: j.deadline,
+            policy: {
+              runner: j.policy.runner,
+              build: j.policy.build,
+              types: j.policy.types,
+              install: j.policy.install,
+              tests: j.policy.tests,
+              focus: j.policy.focus,
+              coverage: j.policy.coverage
+            },
+            overlay: items
+          })
+        }
         if (m.action === 'abort') {
           const done = await settle(j, 'partial', 'unavailable')
           if (done)
             await publish(
               done,
-              'PRIX verification incomplete. An archive, runtime or worker was unavailable. Check the dashboard before retrying.'
+              'PRIX verification incomplete. The GitHub Actions runner aborted or dependencies were unavailable. Check the workflow logs and dashboard before retrying.'
             )
           return res.json({ok: true})
         }
         if (m.action === 'heartbeat') {
-          await db.query('UPDATE verification_workers SET seen_at=now()')
           return res.json({ok: true})
-        }
-        if (m.action === 'overlay') return res.json(await overlay(j, api, repo))
-        if (m.action === 'baseline' || m.action === 'candidate') {
-          const bytes = await archive(j, j[m.action], token)
-          if (!(await renew(j.id, j.lease, m.step))) return res.sendStatus(409)
-          return res.type('application/octet-stream').send(bytes)
         }
         if (!m.evidence) return res.sendStatus(400)
         const external = await externalChecks(api, repo, pr, j.policy)
@@ -151,6 +121,7 @@ export function registerVerification(router: any) {
       return res.sendStatus(503)
     }
   })
+
   router.post('/verification/jobs', async (req: any, res: any) => {
     const session = getSessionFromRequest(req)
     if (!session) return res.sendStatus(401)
@@ -174,7 +145,12 @@ export function registerVerification(router: any) {
         paid(account?.plan) && account.installation_status === 'connected'
       const connected = enabled && (await online())
       if (!enabled)
-        return res.json({enabled: false, connected: false, jobs: []})
+        return res.json({
+          enabled: false,
+          connected: false,
+          mode: 'github-actions',
+          jobs: []
+        })
       await expire()
       const jobs = (
         await db.query(
@@ -182,7 +158,7 @@ export function registerVerification(router: any) {
           [id, account.github_installation_id, account.selected_repos ?? []]
         )
       ).rows.map(publicJob)
-      return res.json({enabled, connected, jobs})
+      return res.json({enabled, connected, mode: 'github-actions', jobs})
     } catch {
       return res.sendStatus(503)
     }

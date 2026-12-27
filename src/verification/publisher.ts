@@ -7,7 +7,7 @@ export async function draft(
   pr: any,
   path: string,
   content: string,
-  kind: 'tests' | 'ci',
+  kind: 'tests' | 'ci' | 'verify-setup',
   body: string,
   recheck: () => Promise<void>
 ) {
