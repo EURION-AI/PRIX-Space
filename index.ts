@@ -3,13 +3,23 @@ import * as express from 'express'
 import {json, Request, Response, NextFunction} from 'express'
 
 import {Options} from './src/options'
+import {handleCiCommand} from './src/ci-command'
+import {handleTestCommand} from './src/test-command'
+import {handleVerify} from './src/verification/github'
+import {invalidateVerification} from './src/verification/queue'
+import {handleIntelligenceCommand} from './src/intelligence/commands'
+import {publishOrUpdateWalkthrough} from './src/intelligence/walkthrough'
+import {handleConnectedCommand} from './src/connected/commands'
+import {handleAutonomousCommand} from './src/autonomous/commands'
+import {handleBacklogCommand} from './src/backlog/commands'
+import {ConfigError, readConfig} from './src/prix-config'
 import {Prompts} from './src/prompts'
 import {run as runAudit} from './src/review'
 import {run as runChat} from './src/review-comment'
 import {als, getCurrentContext} from './src/context'
 import {octokit, setOctokit} from './src/octokit'
 import {recordPROutcome, type VerifiedSuggestion} from './src/review'
-import {checkoutRepo} from './src/checkout'
+import {triage} from './src/follow-ups'
 import {rmSync} from 'fs'
 import {join, basename} from 'path'
 import {tmpdir} from 'os'
@@ -175,12 +185,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   console.log('[GITHUB APP CONFIG] Required webhook subscriptions:')
   console.log('  - issue_comment.created (for !prix commands on Issues/PRs)')
   console.log('  - pull_request (for PR reviews)')
-  console.log('  - pull_request_review (for PR review comments)')
+  console.log('  - pull_request_review_comment (for PR review comments)')
   console.log('  - issues (for issue events)')
   console.log('[GITHUB APP CONFIG] Required repository permissions:')
   console.log('  - Issues: Read & Write')
   console.log('  - Pull Requests: Read & Write')
-  console.log('  - Contents: Read')
+  console.log('  - Contents: Read & Write for draft PRs')
+  console.log('  - Actions: Read for CI diagnosis')
   console.log('  - Metadata: Read')
   console.log('[GITHUB APP CONFIG] Configuration validation complete')
   console.log('')
@@ -254,9 +265,17 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
   }
 
   // 1. Event Listeners for PR Audit
+  app.on(['pull_request.synchronize','pull_request.edited','pull_request.closed'],async ctx=>{
+    const number = ctx.payload.pull_request.number
+    // Delayed webhook deliveries can describe a superseded revision.
+    await invalidateVerification(ctx.payload.repository.id, number, async () =>
+      (await ctx.octokit.pulls.get({...ctx.repo(),pull_number:number})).data
+    ).catch(()=>app.log.warn('Could not invalidate verification'))
+  })
   app.on(
     [
       'pull_request.opened',
+      'pull_request.ready_for_review',
       'pull_request.synchronize',
       'pull_request.reopened'
     ],
@@ -353,16 +372,15 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
               },
               async () => {
                 try {
-                  // Reviews fetch files via GitHub API; only clone locally when auto-remedy PRs require git
-                  if (options.createRemedyPR || options.enableAutoPR) {
-                    await checkoutRepo(tempDir)
-                  }
+                  // Automatic reviews are read-only. Repairs require an explicit command.
+                  options.createRemedyPR = false
+                  options.enableAutoPR = false
                   setOctokit(context.octokit)
                   const auditResult=await runAudit(context,options,prompts,userPlan)
 
                   // Track reviewed SHA to skip redundant reviews on reopen
                   const prReviewKey = `${repo.owner}/${repo.repo}:${prNumber}`
-                  reviewedPRs.set(prReviewKey, payload.pull_request.head.sha)
+                  if (!auditResult.skipped) reviewedPRs.set(prReviewKey, payload.pull_request.head.sha)
 
                   if (!auditResult.skipped) {
                     trackEvent('PR_REVIEW_COMPLETED', {
@@ -386,6 +404,37 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
                       app.log.error(
                         `Failed to log audit completion: ${logErr.message}`
                       )
+                    }
+
+                    // Publish or update the single tracked PR walkthrough comment for substantial PRs
+                    try {
+                      const prFilesRes = await context.octokit.pulls.listFiles({
+                        owner: repo.owner,
+                        repo: repo.repo,
+                        pull_number: prNumber,
+                        per_page: 50
+                      })
+                      const wtFiles = (prFilesRes.data || []).map((f: any) => ({
+                        filename: f.filename,
+                        status: f.status,
+                        additions: Number(f.additions || 0),
+                        deletions: Number(f.deletions || 0)
+                      }))
+                      await publishOrUpdateWalkthrough({
+                        api: context.octokit,
+                        owner: repo.owner,
+                        repo: repo.repo,
+                        repoFullName,
+                        githubId,
+                        installationId: Number(payload.installation?.id || 0),
+                        repositoryId: Number(payload.repository.id),
+                        prNumber,
+                        commitSha: payload.pull_request.head.sha,
+                        prTitle: payload.pull_request.title,
+                        files: wtFiles
+                      })
+                    } catch (wtErr: any) {
+                      app.log.warn(`Walkthrough skipped: ${wtErr?.message || 'error'}`)
                     }
                   }
 
@@ -559,7 +608,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         prNumber,
         commentId,
         commenter,
-        body: commentBody,
         timestamp: new Date().toISOString()
       })
 
@@ -573,10 +621,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       const parsed = parsePrixCommand(commentBody)
       console.log('[PR REVIEW COMMAND] Parsed command', {
         isPrixCommand: parsed.isPrixCommand,
-        command: parsed.command,
-        args: parsed.args
+        command: parsed.command
       })
 
+      if (parsed.command === 'triage') {
+        await triage(context,parsed.args).catch(()=>app.log.warn('Could not record follow-up'))
+        return
+      }
       // Handle !prix fix command
       if (parsed.isPrixCommand && parsed.command === 'fix') {
         console.log('[PR REVIEW COMMAND] Processing fix command')
@@ -671,7 +722,6 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
         repo: repoFullName,
         issueNumber,
         commenter,
-        body: commentBody,
         isPR: !!payload.issue?.pull_request,
         timestamp: new Date().toISOString()
       })
@@ -701,9 +751,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       const parsed = parsePrixCommand(commentBody)
       console.log('[ISSUE COMMAND] Parsed command', {
         isPrixCommand: parsed.isPrixCommand,
-        command: parsed.command,
-        args: parsed.args,
-        rawCommand: parsed.rawCommand
+        command: parsed.command
       })
 
       if (!parsed.isPrixCommand) {
@@ -744,6 +792,59 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             commenter,
             getOptions
           )
+          break
+        case 'readiness':
+          if (parsed.args.includes('--release')) {
+            await handleConnectedCommand(context, parsed).catch(()=>app.log.warn('Release readiness failed'))
+            break
+          }
+          await handleVerify(context,parsed.args,true).catch(()=>app.log.warn('Verification could not be published'))
+          break
+        case 'verify':
+          await handleVerify(context,parsed.args,false).catch(()=>app.log.warn('Verification could not be published'))
+          break
+        case 'impact':
+        case 'contracts':
+          await handleConnectedCommand(context, parsed).catch(()=>app.log.warn('Connected command failed'))
+          break
+        case 'heal':
+        case 'implement':
+        case 'completeness':
+          await handleAutonomousCommand(context, parsed).catch(()=>app.log.warn('Autonomous command failed'))
+          break
+        case 'refactor':
+        case 'optimize':
+        case 'split':
+        case 'rebase':
+        case 'migrate':
+        case 'issue':
+        case 'release':
+        case 'explain':
+        case 'benchmark':
+        case 'coverage':
+        case 'reproduce':
+        case 'clean':
+        case 'onboarding':
+        case 'checklist':
+          await handleBacklogCommand(context, parsed).catch(()=>app.log.warn('Backlog command failed'))
+          break
+        case 'audit':
+        case 'remember':
+        case 'ask':
+        case 'docs':
+          await handleIntelligenceCommand(context, parsed).catch(()=>app.log.warn('Intelligence command could not complete'))
+          break
+        case 'test':
+        case 'config':
+        case 'ci':
+          try {
+            if (parsed.command === 'ci') await handleCiCommand(context, parsed.args,getOptions)
+            else await handleTestCommand(context, parsed, getOptions)
+          } catch (e) {
+            app.log.warn('Could not complete repository command')
+            await context.octokit.issues.createComment({...repo,issue_number:issueNumber,
+              body:e instanceof ConfigError ? e.message : 'PRIX could not complete this request. Check repository access and retry.'}).catch(()=>{})
+          }
           break
         case 'merge':
           await handleMergeCommand(
@@ -1754,7 +1855,7 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
             } else if (prResult?.success && prResult.prUrl) {
               const skippedReport =
                 skippedCount > 0 ? ` (${skippedCount} skipped)` : ''
-              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${successfullyFixedCount} of ${existingSuggestions.length} issues fixed${skippedReport}*`
+              finalMessage = `✅ **Automated fixes generated and PR created!**\n\n- **PR:** #${prResult.prNumber}\n- **Branch:** \`${prResult.branchName}\`\n- **URL:** ${prResult.prUrl}\n\n*${successfullyFixedCount} of ${existingSuggestions.length} issues fixed${skippedReport}*\n\nRun \`!prix verify\` on the helper PR to compare it with its base (Pro or higher, one operation).`
             } else {
               finalMessage = `❌ **Failed to create remedy PR**\n\n${prResult?.error || 'Unknown error during PR creation'}\n\nPlease check the logs for details.`
             }
@@ -2065,6 +2166,12 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
       return
     }
 
+    const settings = await readConfig(context.octokit,repo,prData.base.sha).catch(()=>null)
+    if (!settings?.config.features.merge_resolution) {
+      await context.octokit.issues.createComment({...repo,issue_number:issueNumber,
+        body:settings?'Merge resolution is disabled in the base .prix.yml.':'Could not validate the base .prix.yml. Check settings before retrying.'})
+      return
+    }
     if (prData.state !== 'open') {
       await context.octokit.issues.createComment({
         owner: repo.owner,
@@ -2305,6 +2412,13 @@ export default (app: Probot, {getRouter}: ApplicationFunctionOptions) => {
 - \`!prix plan\` - Generate an implementation plan for the issue
 
 **On Pull Requests:**
+- \`!prix ci --fix\` - Propose a one-line compiler or lint repair for review. Pro or higher, one fix allowance. Use \`!prix ci --approve COMMENT_ID\` to open a draft PR.
+- \`!prix verify [--full] [--test COMMENT_ID]\` - Compare pinned revisions in isolated workers. Pro or higher, one operation. Cancel from the dashboard.
+- \`!prix readiness\` - Recheck GitHub status and show the latest verification report without spending another operation.
+- \`!prix test\` - Propose tests. Choose one of \`--unit\`, \`--integration\`, \`--edge-cases\` or \`--coverage\`. Uses one fix allowance.
+- \`!prix config\` - Show effective base settings (write access required).
+- Reply to a PRIX finding with \`!prix triage fixed reason\` or \`!prix triage reopen reason\` to track follow-ups.
+- \`!prix ci\` - Diagnose GitHub Actions failures (write access required). Add \`--explain\` for details. No AI quota used.
 - \`!prix fix\` - Generate automated fixes for the PR (requires authorization)
 - \`!prix merge\` - Resolve merge conflicts via a helper PR (\`--new-pr\` to open a fresh PR against base)
 - \`!prix review\` - Force review of oversized PRs (Pro only)
