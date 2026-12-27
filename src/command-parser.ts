@@ -7,7 +7,42 @@
 
 export interface ParsedCommand {
   isPrixCommand: boolean
-  command: 'plan' | 'fix' | 'review' | 'merge' | 'help' | null
+  command:
+    | 'plan'
+    | 'fix'
+    | 'review'
+    | 'merge'
+    | 'ci'
+    | 'test'
+    | 'config'
+    | 'triage'
+    | 'verify'
+    | 'readiness'
+    | 'audit'
+    | 'remember'
+    | 'ask'
+    | 'docs'
+    | 'impact'
+    | 'contracts'
+    | 'heal'
+    | 'implement'
+    | 'completeness'
+    | 'refactor'
+    | 'optimize'
+    | 'split'
+    | 'rebase'
+    | 'migrate'
+    | 'issue'
+    | 'release'
+    | 'explain'
+    | 'benchmark'
+    | 'coverage'
+    | 'reproduce'
+    | 'clean'
+    | 'onboarding'
+    | 'checklist'
+    | 'help'
+    | null
   args: string[]
   rawCommand: string
 }
@@ -49,10 +84,41 @@ export const parsePrixCommand = (commentBody: string): ParsedCommand => {
     fix: 'fix',
     review: 'review',
     merge: 'merge',
+    ci: 'ci',
+    test: 'test',
+    config: 'config',
+    triage: 'triage',
+    verify: 'verify',
+    readiness: 'readiness',
+    audit: 'audit',
+    remember: 'remember',
+    ask: 'ask',
+    docs: 'docs',
+    impact: 'impact',
+    contracts: 'contracts',
+    heal: 'heal',
+    implement: 'implement',
+    completeness: 'completeness',
+    refactor: 'refactor',
+    optimize: 'optimize',
+    split: 'split',
+    rebase: 'rebase',
+    migrate: 'migrate',
+    issue: 'issue',
+    release: 'release',
+    explain: 'explain',
+    benchmark: 'benchmark',
+    coverage: 'coverage',
+    reproduce: 'reproduce',
+    clean: 'clean',
+    onboarding: 'onboarding',
+    checklist: 'checklist',
     help: 'help'
   }
 
-  const command = commandMap[commandStr] || null
+  const command = Object.hasOwn(commandMap, commandStr)
+    ? commandMap[commandStr]
+    : null
 
   return {
     isPrixCommand: true,
