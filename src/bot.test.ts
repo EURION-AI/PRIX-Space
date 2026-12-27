@@ -23,7 +23,7 @@ jest.mock('openai', () => {
   }
 })
 
-import {Bot, buildFallbackChain} from './bot'
+import {Bot, buildFallbackChain, extractResponseText} from './bot'
 import {AIOptions, Options} from './options'
 
 describe('PRIX OpenRouter Bot (buildFallbackChain & chatWithTools)', () => {
@@ -164,5 +164,47 @@ describe('PRIX OpenRouter Bot (buildFallbackChain & chatWithTools)', () => {
     expect(result.hitBudget).toBe(true)
     expect(result.toolCalls).toHaveLength(1)
     expect(result.text).toContain('"confirmed":false')
+  })
+
+  it('extractResponseText strips reasoning tags and handles array content parts', () => {
+    expect(
+      extractResponseText({
+        choices: [{message: {content: '<think>hmm</think>{"title":"ok"}'}}]
+      })
+    ).toBe('{"title":"ok"}')
+
+    expect(
+      extractResponseText({
+        choices: [
+          {
+            message: {
+              content: [
+                {type: 'text', text: '<reasoning>step</reasoning>'},
+                {type: 'text', text: 'LGTM'}
+              ]
+            }
+          }
+        ]
+      })
+    ).toBe('LGTM')
+  })
+
+  it('retries once when a provider returns empty content', async () => {
+    mockCreate
+      .mockResolvedValueOnce({
+        model: 'nvidia/nemotron-3.5-lightning:free',
+        choices: [{finish_reason: 'length', message: {content: '', reasoning: 'long thought'}}]
+      })
+      .mockResolvedValueOnce({
+        model: 'openrouter/free',
+        choices: [{finish_reason: 'stop', message: {content: 'LGTM'}}]
+      })
+
+    const options = new Options(false, false, false, '10', false, false, [], '', 'openrouter/free', 'openrouter/free', '0', '1', '5000', '2', '2')
+    const bot = new Bot(options, new AIOptions('openrouter/free'))
+    const [text] = await bot.chat('Review this', {})
+
+    expect(mockCreate).toHaveBeenCalledTimes(2)
+    expect(text).toBe('LGTM')
   })
 })

@@ -1217,6 +1217,7 @@ ${previewLines}${truncatedNote}
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
     let parserFailureCount = 0
+    let emptyResponseCount = 0
     let autofixCount = 0
 
     const doReview = async (
@@ -1424,7 +1425,8 @@ ${previewLines}${truncatedNote}
           // lastIds = newIds // Maintain conversation context between batches
 
           if (response === '') {
-            info(`review: nothing obtained from AI for batch ${batchIndex + 1}`)
+            emptyResponseCount++
+            info(`review: nothing obtained from AI for batch ${batchIndex + 1} (${filename})`)
             continue
           }
 
@@ -2007,14 +2009,15 @@ ${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
     }
 
     if (issueCount === 0) {
-      if (parserFailureCount > 0) {
+      if (parserFailureCount > 0 || emptyResponseCount > 0) {
         await commenter.submitReview(
           prNumber,
           commits[commits.length - 1].sha,
           buildParserFailedMsg(
             filesAndChanges,
-            parserFailureCount,
-            reviewsSkipped
+            parserFailureCount + emptyResponseCount,
+            reviewsSkipped,
+            emptyResponseCount
           )
         )
       } else {
@@ -2416,12 +2419,14 @@ function parseReview(
 
   // Handle LGTM/no-issues case
   const normalizedResponse = response.trim().toLowerCase()
+  const hasJsonObject = response.includes('{') && response.includes('}')
   if (
-    normalizedResponse === 'lgtm' ||
-    normalizedResponse.includes('lgtm!') ||
-    normalizedResponse.includes('no issues') ||
-    normalizedResponse.includes('looks good') ||
-    response.trim() === ''
+    response.trim() === '' ||
+    (!hasJsonObject &&
+      (normalizedResponse === 'lgtm' ||
+        normalizedResponse.includes('lgtm!') ||
+        normalizedResponse.includes('no issues') ||
+        normalizedResponse.includes('looks good')))
   ) {
     info('Parser: No issues found (LGTM or empty)')
     recordParserMetric(normalizedResponse.includes('lgtm') ? 'lgtm' : 'empty')

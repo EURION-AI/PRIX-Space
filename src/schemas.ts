@@ -85,6 +85,18 @@ export function validateReviewResponse(data: any): {
     }
 
     if (validIssues.length === 0) {
+      if (totalIssues === 0) {
+        return {
+          valid: true,
+          parsed: {
+            ...data,
+            issues: [],
+            confidence: typeof data.confidence === 'number' ? data.confidence : 1
+          } as ReviewResponse,
+          issuesRecovered: 0,
+          totalIssues: 0
+        }
+      }
       return {
         valid: false,
         error: `No valid issues found. Errors: ${errors.join('; ')}`,
@@ -194,92 +206,235 @@ export function parseStructuredResponse(raw: string): {
     return {success: false, error: 'Null or empty response'}
   }
 
-  let jsonStr = raw
-
-  const jsonMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
-  if (jsonMatch) {
-    jsonStr = jsonMatch[1]
-  }
-
-  if (jsonStr.includes('\n')) {
-    const ndjsonResult = tryParseNDJSON(jsonStr)
-    if (ndjsonResult.issues.length > 0) {
-      return {success: true, data: ndjsonResult}
-    }
-  }
-
-  if (!jsonMatch && raw.trimStart().startsWith('[')) {
-    const braceStart = raw.indexOf('{')
-    const braceEnd = raw.lastIndexOf('}')
-    if (braceStart !== -1 && braceEnd !== -1 && braceEnd > braceStart) {
-      jsonStr = raw.substring(braceStart, braceEnd + 1)
-      if (jsonStr.startsWith('{')) {
-        let depth = 0
-        let isMultiObject = false
-        for (let i = 0; i < jsonStr.length; i++) {
-          const ch = jsonStr[i]
-          if (ch === '{' || ch === '[') depth++
-          else if (ch === '}' || ch === ']') depth--
-          else if (depth === 0 && (ch === ',' || ch === '\n')) {
-            const rest = jsonStr.substring(i + 1).trimStart()
-            if (rest.startsWith('{')) {
-              isMultiObject = true
-              break
-            }
-          }
-        }
-        if (isMultiObject) {
-          jsonStr = '[' + jsonStr.replace(/\n+/g, ',') + ']'
-        }
-      }
-    }
-  }
-
-  jsonStr = jsonStr
+  // Strip reasoning tags emitted by reasoning-capable providers (DeepSeek, Nemotron, Qwen, etc.)
+  const cleanedRaw = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
     .replace(/[\uFFFD]/g, '')
     .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
-
-  jsonStr = jsonStr
-    .replace(/,\s*}/g, '}')
-    .replace(/,\s*]/g, ']')
-    .replace(/\\/g, '\\\\')
     .trim()
+
+  if (!cleanedRaw) {
+    return {success: false, error: 'Empty response after stripping reasoning tags', parserFailed: true}
+  }
+
+  let jsonStr = cleanedRaw
+
+  const jsonMatch = cleanedRaw.match(/```(?:json|jsonl|ndjson)?\s*([\s\S]*?)\s*```/i)
+  if (jsonMatch) {
+    jsonStr = jsonMatch[1].trim()
+  }
+
+  const SEVERITY_ALIASES: Record<string, ReviewIssue['severity']> = {
+    critical: 'critical',
+    high: 'major',
+    severe: 'critical',
+    blocker: 'critical',
+    major: 'major',
+    medium: 'minor',
+    moderate: 'minor',
+    minor: 'minor',
+    low: 'info',
+    info: 'info',
+    informational: 'info',
+    error: 'error',
+    warning: 'warning',
+    warn: 'warning',
+    performance: 'performance',
+    security: 'security',
+    bug: 'bug'
+  }
+
+  const TYPE_ALIASES: Record<string, ReviewIssue['type']> = {
+    security: 'security',
+    auth: 'security',
+    authorization: 'security',
+    vulnerability: 'security',
+    bug: 'bug',
+    defect: 'bug',
+    performance: 'performance',
+    perf: 'performance',
+    mutation: 'mutation',
+    syntax: 'syntax',
+    'null-safety': 'null-safety',
+    null: 'null-safety',
+    async: 'async',
+    concurrency: 'async',
+    race: 'async',
+    memory: 'memory',
+    'best-practice': 'best-practice',
+    logic: 'logic',
+    contract: 'logic',
+    error: 'error',
+    warning: 'warning',
+    refactor: 'refactor',
+    style: 'style',
+    maintainability: 'maintainability',
+    reliability: 'reliability',
+    usability: 'usability',
+    accessibility: 'accessibility'
+  }
+
+  function normalizeIssue(rawItem: any): any {
+    const item = rawItem?.issue && typeof rawItem.issue === 'object' ? rawItem.issue : rawItem
+    if (!item || typeof item !== 'object') return item
+
+    const startLineRaw =
+      item.startLine ?? item.start_line ?? item.line ?? item.lineNumber ?? item.line_number
+    const startLineNum = Number(startLineRaw)
+    const startLine = Number.isFinite(startLineNum) && startLineNum >= 1 ? Math.floor(startLineNum) : undefined
+
+    const endLineRaw = item.endLine ?? item.end_line ?? startLine
+    const endLineNum = Number(endLineRaw)
+    const endLine =
+      startLine !== undefined
+        ? Number.isFinite(endLineNum) && endLineNum >= startLine
+          ? Math.floor(endLineNum)
+          : startLine
+        : undefined
+
+    const rawSeverity = typeof item.severity === 'string' ? item.severity.trim().toLowerCase() : ''
+    const severity = SEVERITY_ALIASES[rawSeverity] || item.severity
+
+    const rawType = typeof (item.type ?? item.category) === 'string'
+      ? String(item.type ?? item.category).trim().toLowerCase()
+      : ''
+    const type = TYPE_ALIASES[rawType] || (rawSeverity === 'security' ? 'security' : 'bug')
+
+    const title =
+      typeof item.title === 'string' && item.title.trim()
+        ? item.title.trim()
+        : typeof item.summary === 'string' && item.summary.trim()
+          ? item.summary.trim().slice(0, 120)
+          : undefined
+
+    const description =
+      typeof (item.description ?? item.message ?? item.explanation ?? item.detail) === 'string'
+        ? String(item.description ?? item.message ?? item.explanation ?? item.detail).trim()
+        : title
+
+    const impact =
+      typeof item.impact === 'string' && item.impact.trim()
+        ? item.impact.trim()
+        : description
+          ? description.slice(0, 220)
+          : undefined
+
+    let confidence = item.confidence
+    if (typeof confidence === 'string') {
+      const c = confidence.trim().toLowerCase()
+      if (c === 'high') confidence = 0.9
+      else if (c === 'medium' || c === 'med') confidence = 0.7
+      else if (c === 'low') confidence = 0.4
+      else {
+        const parsedNum = Number(c)
+        confidence = Number.isFinite(parsedNum) ? parsedNum : 0.7
+      }
+    }
+    if (typeof confidence === 'number' && confidence > 1 && confidence <= 100) {
+      confidence = confidence / 100
+    }
+    if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
+      confidence = 0.7
+    }
+
+    const fix =
+      typeof (item.fix ?? item.suggestion ?? item.recommendation ?? item.remedy) === 'string'
+        ? String(item.fix ?? item.suggestion ?? item.recommendation ?? item.remedy)
+        : undefined
+
+    return {
+      ...item,
+      severity,
+      type,
+      title,
+      description,
+      impact,
+      fix,
+      confidence,
+      startLine,
+      endLine
+    }
+  }
 
   function normalizeParsed(data: any): any {
     if (Array.isArray(data)) {
-      const issues = data.map((item: any) => item.issue || item)
-      return {issues, confidence: 0.5}
+      const issues = data.map(normalizeIssue)
+      return {issues, confidence: 0.7}
     }
-    // Some formats have issues directly as object keys
-    if (data && typeof data === 'object' && !Array.isArray(data.issues)) {
-      // Check if it has issue-like keys
-      if (data.startLine || data.severity || data.title) {
-        return {issues: [data], confidence: data.confidence || 0.5}
+    if (data && typeof data === 'object') {
+      if (Array.isArray(data.issues)) {
+        return {
+          ...data,
+          issues: data.issues.map(normalizeIssue),
+          confidence: typeof data.confidence === 'number' ? data.confidence : 0.7
+        }
       }
-      // Check for wrapped format: {issue: {...}, issue: {...}}
+      if (data.startLine || data.start_line || data.line || data.severity || data.title) {
+        const normalized = normalizeIssue(data)
+        return {issues: [normalized], confidence: normalized.confidence ?? 0.7}
+      }
       const keys = Object.keys(data)
       const wrappedIssues = keys
-        .map(k => (k.match(/^issue\d*$/) ? data[k] : null))
+        .map(k => (k.match(/^issue\d*$/) ? normalizeIssue(data[k]) : null))
         .filter(Boolean)
       if (wrappedIssues.length > 0) {
-        return {issues: wrappedIssues, confidence: 0.5}
+        return {issues: wrappedIssues, confidence: 0.7}
       }
     }
     return data
   }
 
-  try {
-    let parsed = JSON.parse(jsonStr)
-    parsed = normalizeParsed(parsed)
-    const validation = validateReviewResponse(parsed)
+  const tryCleanParse = (candidate: string): {success: boolean; data?: ReviewResponse} | null => {
+    try {
+      const trimmed = candidate.replace(/,\s*}/g, '}').replace(/,\s*]/g, ']').trim()
+      const parsed = normalizeParsed(JSON.parse(trimmed))
+      const validation = validateReviewResponse(parsed)
+      if (validation.valid && validation.parsed) {
+        return {success: true, data: validation.parsed}
+      }
+    } catch {}
+    return null
+  }
 
-    if (validation.valid && validation.parsed) {
-      return {success: true, data: validation.parsed}
+  // Attempt 1: Clean JSON parse BEFORE any backslash escaping (preserves valid \", \n, \t)
+  const direct = tryCleanParse(jsonStr)
+  if (direct) return direct
+
+  // Attempt 2: Parse extracted NDJSON lines (one object per line) with normalization
+  if (jsonStr.includes('\n')) {
+    const ndjsonResult = tryParseNDJSON(jsonStr, normalizeIssue)
+    if (ndjsonResult.issues.length > 0) {
+      return {success: true, data: ndjsonResult}
     }
-  } catch {}
+  }
+
+  // Attempt 3: Extract balanced JSON object/array from surrounding prose
+  if (!jsonMatch) {
+    const objStart = cleanedRaw.indexOf('{')
+    const objEnd = cleanedRaw.lastIndexOf('}')
+    if (objStart !== -1 && objEnd > objStart) {
+      const sliced = cleanedRaw.slice(objStart, objEnd + 1)
+      const fromSlice = tryCleanParse(sliced)
+      if (fromSlice) return fromSlice
+    }
+    const arrStart = cleanedRaw.indexOf('[')
+    const arrEnd = cleanedRaw.lastIndexOf(']')
+    if (arrStart !== -1 && arrEnd > arrStart) {
+      const fromArr = tryCleanParse(cleanedRaw.slice(arrStart, arrEnd + 1))
+      if (fromArr) return fromArr
+    }
+  }
+
+  // Attempt 4: Legacy repair pass (trailing commas, unquoted keys, unescaped backslashes)
+  const repairedInput = jsonStr
+    .replace(/,\s*}/g, '}')
+    .replace(/,\s*]/g, ']')
+    .replace(/\\/g, '\\\\')
+    .trim()
 
   try {
-    const repaired = attemptJSONRepair(jsonStr)
+    const repaired = attemptJSONRepair(repairedInput)
     let parsed = JSON.parse(repaired)
     parsed = normalizeParsed(parsed)
     const validation = validateReviewResponse(parsed)
@@ -290,7 +445,7 @@ export function parseStructuredResponse(raw: string): {
   } catch {}
 
   try {
-    const partial = extractPartialIssues(raw)
+    const partial = extractPartialIssues(cleanedRaw, normalizeIssue)
     if (partial.issues.length > 0) {
       return {success: true, data: partial}
     }
@@ -320,14 +475,17 @@ function attemptJSONRepair(jsonStr: string): string {
   return repaired
 }
 
-function extractPartialIssues(raw: string): ReviewResponse {
+function extractPartialIssues(
+  raw: string,
+  normalize: (item: any) => any = item => item
+): ReviewResponse {
   const issues: ReviewIssue[] = []
 
   const sanitized = raw
     .replace(/[\uFFFD]/g, '')
     .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
 
-  const ndjsonResult = tryParseNDJSON(sanitized)
+  const ndjsonResult = tryParseNDJSON(sanitized, normalize)
   if (ndjsonResult.issues.length > 0) {
     return ndjsonResult
   }
@@ -342,19 +500,23 @@ function extractPartialIssues(raw: string): ReviewResponse {
           .replace(/[\uFFFD]/g, '')
           .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
 
-        const fixed = attemptJSONRepair(repairedMatch)
         let rawIssue: any
         try {
-          rawIssue = JSON.parse(fixed)
+          rawIssue = JSON.parse(repairedMatch)
         } catch {
-          const retry = fixed
-            .replace(/\\"/g, '"')
-            .replace(/\\`/g, '`')
-            .replace(/"__main__\\":/g, '"__main__":')
-          rawIssue = JSON.parse(retry)
+          const fixed = attemptJSONRepair(repairedMatch)
+          try {
+            rawIssue = JSON.parse(fixed)
+          } catch {
+            const retry = fixed
+              .replace(/\\"/g, '"')
+              .replace(/\\`/g, '`')
+              .replace(/"__main__\\":/g, '"__main__":')
+            rawIssue = JSON.parse(retry)
+          }
         }
 
-        const issue = rawIssue.issue || rawIssue
+        const issue = normalize(rawIssue.issue || rawIssue)
 
         if (issue.startLine && issue.severity && issue.title) {
           issues.push(issue as ReviewIssue)
@@ -369,7 +531,10 @@ function extractPartialIssues(raw: string): ReviewResponse {
   }
 }
 
-function tryParseNDJSON(raw: string): ReviewResponse {
+function tryParseNDJSON(
+  raw: string,
+  normalize: (item: any) => any = item => item
+): ReviewResponse {
   const issues: ReviewIssue[] = []
   const lines = raw.split('\n')
 
@@ -386,10 +551,15 @@ function tryParseNDJSON(raw: string): ReviewResponse {
       .replace(/[^\x20-\x7E\x0A\x0D\x09\x80-\u{10FFFF}]/gu, '')
 
     try {
-      const repaired = attemptJSONRepair(sanitizedLine)
-      const obj = JSON.parse(repaired)
-      if (obj && obj.startLine && obj.severity && obj.title) {
-        issues.push(obj as ReviewIssue)
+      let obj: any
+      try {
+        obj = JSON.parse(sanitizedLine)
+      } catch {
+        obj = JSON.parse(attemptJSONRepair(sanitizedLine))
+      }
+      const normalized = normalize(obj)
+      if (normalized && normalized.startLine && normalized.severity && normalized.title) {
+        issues.push(normalized as ReviewIssue)
       }
     } catch {}
   }

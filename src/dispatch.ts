@@ -70,12 +70,32 @@ export async function dispatch(payload: any, send: (p: any) => Promise<any>) {
     return {hold, mode: policy.mode, reservation, period: row.period}
   })
   const request = {...payload}
-  if (!hold || mode === 'lite') {
-    request.model = hold ? 'openai/gpt-oss-20b' : 'openrouter/free'
+  if (!hold) {
+    // Allow optional OPENROUTER_FREE_MODELS override while keeping openrouter/free as last fallback.
+    const configuredFree = (process.env.OPENROUTER_FREE_MODELS || '')
+      .split(',')
+      .map(m => m.trim())
+      .filter(Boolean)
+    if (configuredFree.length > 0) {
+      const chain = Array.from(new Set([...configuredFree, 'openrouter/free']))
+      request.model = chain[0]
+      if (chain.length > 1) request.models = chain.slice(1)
+      else delete request.models
+    } else {
+      request.model = 'openrouter/free'
+      delete request.models
+    }
+  } else if (mode === 'lite') {
+    request.model = 'openai/gpt-oss-20b'
     delete request.models
   }
+  const providerCfg = {...payload.provider}
+  if (!hold) {
+    // Free-tier providers vary in optional parameter support; avoid 404s from strict param filtering.
+    delete providerCfg.require_parameters
+  }
   request.provider = {
-    ...payload.provider,
+    ...providerCfg,
     max_price: {prompt: hold ? 1 : 0, completion: hold ? 4 : 0, request: 0, image: 0}
   }
   let response: any

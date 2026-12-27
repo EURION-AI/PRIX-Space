@@ -45,19 +45,24 @@ export function buildParserFailedMsg(
     [string, string, string, Array<[number, number, string]>]
   >,
   parserFailureCount: number,
-  reviewsSkipped: string[]
+  reviewsSkipped: string[],
+  emptyResponseCount = 0
 ): string {
   const reviewedFiles = filesAndChanges.map(([f]) => `- \`${f}\``).join('\n')
   const skipped =
     reviewsSkipped.length > 0
       ? `\n\nSkipped generated files:\n${reviewsSkipped.map(f => `- ${f}`).join('\n')}`
       : ''
-  return `⚠️ **Review incomplete** — AI output could not be fully parsed
+  const reason =
+    emptyResponseCount > 0
+      ? 'The AI provider returned an empty or truncated response for one or more files. Please retry with `!prix review`.'
+      : 'The AI model response could not be fully parsed due to formatting or encoding differences. Please retry with `!prix review`.'
+  return `⚠️ **Review incomplete** — AI output could not be completed
 
-The AI model detected issues but encoding corruption or formatting errors prevented extraction. This is a known issue with certain LLM providers.
+${reason}
 
 - Files reviewed: ${filesAndChanges.length}
-- Files with parser errors: ${parserFailureCount}
+- Batches needing retry: ${parserFailureCount}
 
 Reviewed:
 ${reviewedFiles}${skipped}`

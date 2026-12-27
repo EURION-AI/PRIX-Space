@@ -75,16 +75,36 @@ describe('model admission and settlement', () => {
       mockSql.mock.calls.find(([s]) => s.includes('ai_reserved_usd=ai_reserved_usd-'))?.[1].slice(0, 4)
     ).toEqual([5, expect.any(Number), spend === 1 ? 0 : 0.001, 57])
   })
-  test('free is always zero-price, including fallbacks', async () => {
-    const send = jest.fn().mockResolvedValue({})
-    await run(0, send, false, 'free')
-    expect(send.mock.calls[0][0].provider.max_price).toEqual({
-      prompt: 0,
-      completion: 0,
-      request: 0,
-      image: 0
-    })
-    expect(send.mock.calls[0][0].models).toBeUndefined()
+  test('free is always zero-price, drops require_parameters, and supports OPENROUTER_FREE_MODELS override', async () => {
+    const prev = process.env.OPENROUTER_FREE_MODELS
+    try {
+      delete process.env.OPENROUTER_FREE_MODELS
+      const send = jest.fn().mockResolvedValue({})
+      await run(0, send, false, 'free')
+      expect(send.mock.calls[0][0].provider.max_price).toEqual({
+        prompt: 0,
+        completion: 0,
+        request: 0,
+        image: 0
+      })
+      expect(send.mock.calls[0][0].models).toBeUndefined()
+      expect(send.mock.calls[0][0].provider.require_parameters).toBeUndefined()
+
+      process.env.OPENROUTER_FREE_MODELS = 'qwen/free-a, google/free-b'
+      send.mockClear()
+      await run(0, send, false, 'free')
+      expect(send.mock.calls[0][0].model).toBe('qwen/free-a')
+      expect(send.mock.calls[0][0].models).toEqual(['google/free-b', 'openrouter/free'])
+      expect(send.mock.calls[0][0].provider.max_price).toEqual({
+        prompt: 0,
+        completion: 0,
+        request: 0,
+        image: 0
+      })
+    } finally {
+      if (prev === undefined) delete process.env.OPENROUTER_FREE_MODELS
+      else process.env.OPENROUTER_FREE_MODELS = prev
+    }
   })
   test.each([0.75, 1])('tools denied at %s', async n => {
     const send = jest.fn()

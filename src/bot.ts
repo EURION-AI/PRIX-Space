@@ -120,6 +120,35 @@ class TokenThrottler {
   }
 }
 
+export function stripReasoningTags(text: string): string {
+  if (!text) return ''
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
+    .trim()
+}
+
+export function extractResponseText(response: any): string {
+  const message = response?.choices?.[0]?.message
+  if (!message) return ''
+  const content = message.content
+  if (typeof content === 'string') {
+    return stripReasoningTags(content)
+  }
+  // Some OpenRouter providers return content as an array of parts
+  if (Array.isArray(content)) {
+    const joined = content
+      .map((part: any) => {
+        if (typeof part === 'string') return part
+        if (part && typeof part.text === 'string') return part.text
+        return ''
+      })
+      .join('')
+    return stripReasoningTags(joined)
+  }
+  return ''
+}
+
 export function buildFallbackChain(
   primaryModel: string,
   explicitFallbacks?: string[]
@@ -284,7 +313,7 @@ export class Bot {
     }
   ): Promise<{text: string; response: any}> {
     const limits = new TokenLimits(this.currentModel)
-    const maxTokens = Math.min(opts?.maxTokens ?? 1800, limits.responseTokens)
+    const maxTokens = Math.min(opts?.maxTokens ?? 4000, limits.responseTokens)
     const allModels = [this.currentModel, ...this.fallbackModels]
     const provider = this.buildProviderConfig(Boolean(opts?.requireParameters))
 
@@ -346,7 +375,17 @@ export class Bot {
       }
     )
 
-    const text = response?.choices?.[0]?.message?.content || ''
+    const choice = response?.choices?.[0]
+    const text = extractResponseText(response)
+    if (!text) {
+      const hasReasoning = Boolean(
+        choice?.message?.reasoning || choice?.message?.reasoning_content
+      )
+      warning(
+        `Empty content from provider [${response?.model || this.currentModel}] ` +
+          `(finish_reason=${choice?.finish_reason ?? 'unknown'}, hasReasoning=${hasReasoning})`
+      )
+    }
     if (response?.model && response.model !== this.currentModel) {
       debug(`OpenRouter routed request to model: ${response.model}`)
     }
@@ -629,8 +668,17 @@ export class Bot {
     messages.push({role: 'user', content: message})
 
     try {
-      const {text, response} = await this.requestCompletion(messages)
+      let {text, response} = await this.requestCompletion(messages)
       this.recordUsage(response, message, text)
+      // OpenRouter free routing can occasionally land on a provider that returns empty content
+      // (e.g., reasoning-token truncation or transient stall). Retry once to get a healthy route.
+      if (!text) {
+        warning(`Retrying empty AI response once (previous model=${response?.model || this.currentModel})`)
+        const retry = await this.requestCompletion(messages)
+        text = retry.text
+        response = retry.response
+        this.recordUsage(response, message, text)
+      }
       info(`AI response time: ${Date.now() - start} ms`)
 
       if (text) {
