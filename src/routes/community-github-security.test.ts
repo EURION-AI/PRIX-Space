@@ -210,8 +210,8 @@ describe('Community & Affiliate Security & Regression Tests', () => {
         if (sql.includes('FROM affiliate_users')) {
           return {rowCount: 1, rows: [{id: 'a1', reward_claimed: false, paid_referral_count: 99}]}
         }
-        if (sql.includes('SELECT plan, plan_expires_at, subscription_provider, subscription_id FROM users')) {
-          return {rowCount: 1, rows: [{plan: currentPlan, plan_expires_at: '2027-01-01T00:00:00.000Z'}]}
+        if (sql.includes('SELECT plan, plan_expires_at, subscription_provider, subscription_id, subscription_status FROM users')) {
+          return {rowCount: 1, rows: [{plan: currentPlan, plan_expires_at: '2027-01-01T00:00:00.000Z', subscription_status: 'none'}]}
         }
         return {rowCount: 1, rows: []}
       })
@@ -230,6 +230,47 @@ describe('Community & Affiliate Security & Regression Tests', () => {
       )
       expect(overwriteUpdate).toBeUndefined()
     }
+  })
+
+  it('blocks claim during active managed sub (409) but allows after expiry', async () => {
+    const router = createMockRouter()
+    registerCommunityRoutes(router, logger)
+
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM affiliate_users')) {
+        return {rowCount: 1, rows: [{id: 'a1', reward_claimed: false, paid_referral_count: 5}]}
+      }
+      if (sql.includes('FROM users')) {
+        return {
+          rowCount: 1,
+          rows: [{plan: 'pro', subscription_provider: 'razorpay', subscription_id: 'sub_1', subscription_status: 'active'}]
+        }
+      }
+      return {rowCount: 0, rows: []}
+    })
+    const activeRes = await router.call('POST', '/affiliate/claim', {
+      headers: authHeaders(888),
+      body: {plan: 'pro'}
+    })
+    expect(activeRes.statusCode).toBe(409)
+
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM affiliate_users')) {
+        return {rowCount: 1, rows: [{id: 'a1', reward_claimed: false, paid_referral_count: 5}]}
+      }
+      if (sql.includes('FROM users')) {
+        return {
+          rowCount: 1,
+          rows: [{plan: 'free', subscription_provider: 'razorpay', subscription_id: 'sub_old', subscription_status: 'expired'}]
+        }
+      }
+      return {rowCount: 0, rows: []}
+    })
+    const expiredRes = await router.call('POST', '/affiliate/claim', {
+      headers: authHeaders(888),
+      body: {plan: 'pro'}
+    })
+    expect(expiredRes.statusCode).toBe(200)
   })
 
   it('validates feedback message length and email format', async () => {

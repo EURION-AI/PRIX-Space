@@ -112,7 +112,7 @@ function evaluateAccount(
         return {
           eligible: false,
           plan,
-          reason: `❌ **Issue Planning Limit Reached**\n\nYou've used all ${issues_planned_monthly}/3 issue plans this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+          reason: `❌ **Issue Planning Limit Reached**\n\nYou've used all ${issues_planned_monthly}/3 issue plans this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Earn 1 Free Month of Starter or Pro** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
           usageUsed: issues_planned_monthly,
           usageLimit: 3
         }
@@ -125,7 +125,7 @@ function evaluateAccount(
         return {
           eligible: false,
           plan,
-          reason: `❌ **Auto Fix Limit Reached**\n\nYou've used all ${auto_prs_monthly}/3 auto fixes this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+          reason: `❌ **Auto Fix Limit Reached**\n\nYou've used all ${auto_prs_monthly}/3 auto fixes this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Earn 1 Free Month of Starter or Pro** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
           usageUsed: auto_prs_monthly,
           usageLimit: 3
         }
@@ -138,7 +138,7 @@ function evaluateAccount(
       return {
         eligible: false,
         plan,
-        reason: `❌ **Daily Review Limit Reached**\n\nYou've hit your daily limit of 5 PR reviews. Come back tomorrow!\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+        reason: `❌ **Daily Review Limit Reached**\n\nYou've hit your daily limit of 5 PR reviews. Come back tomorrow!\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Earn 1 Free Month of Starter or Pro** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
         dailyUsed: prs_reviewed_daily,
         dailyLimit: 5
       }
@@ -147,7 +147,7 @@ function evaluateAccount(
       return {
         eligible: false,
         plan,
-        reason: `❌ **Monthly Review Limit Reached**\n\nYou've used ${prs_reviewed_monthly}/15 reviews this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Get PRIX Free Forever** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
+        reason: `❌ **Monthly Review Limit Reached**\n\nYou've used ${prs_reviewed_monthly}/15 reviews this month.\n\n🚀 **Upgrade to Starter or Pro** → [${UPGRADE_LINK}](${UPGRADE_LINK})\n🎁 **Earn 1 Free Month of Starter or Pro** through our Affiliate Program → [${AFFILIATE_LINK}](${AFFILIATE_LINK})`,
         usageUsed: prs_reviewed_monthly,
         usageLimit: 15
       }

@@ -144,7 +144,7 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
       }
 
       const userRes = await client.query(
-        'SELECT plan, plan_expires_at, subscription_provider, subscription_id FROM users WHERE github_id = $1 FOR UPDATE',
+        'SELECT plan, plan_expires_at, subscription_provider, subscription_id, subscription_status FROM users WHERE github_id = $1 FOR UPDATE',
         [session.githubId]
       )
       const currentPlan = userRes.rows[0]?.plan || 'free'
@@ -161,7 +161,8 @@ export function registerCommunityRoutes(router: any, logger: {error: (msg: strin
           )
         ).rows[0] ||
         (userRes.rows[0]?.subscription_id &&
-          ['paypal', 'razorpay'].includes(userRes.rows[0].subscription_provider))
+          ['paypal', 'razorpay'].includes(userRes.rows[0].subscription_provider) &&
+          userRes.rows[0].subscription_status !== 'expired')
       ) {
         await client.query('ROLLBACK')
         return res

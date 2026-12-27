@@ -148,8 +148,8 @@ async function attributeReferralIfNew(
     const aff = affRes.rows[0]
     const ipHash = process.env.IP_SALT ? hashIP(clientIp) : 'hashed_unavailable'
     const dup = await db.query(
-      'SELECT id FROM referrals WHERE referred_github_id = $1 OR (referred_ip_hash = $2 AND referred_ip_hash != $3)',
-      [profile.githubId, ipHash, 'hashed_unavailable']
+      'SELECT id FROM referrals WHERE referred_github_id = $1 OR (affiliate_id = $3 AND referred_ip_hash = $2 AND referred_ip_hash != $4)',
+      [profile.githubId, ipHash, aff.id, 'hashed_unavailable']
     )
     if (dup.rowCount && dup.rowCount > 0) return
 
