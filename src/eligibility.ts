@@ -48,11 +48,29 @@ export async function verifyEligibility(
   if (decision.eligible) decision.period = new Date(d.last_reset_at).getTime()
   return decision
 }
+// Read repository entitlements without consuming AI quota.
+export async function canAccessSelectedRepo(
+  repo: {owner: {id: number; type: string}; full_name: string; private: boolean},
+  installationId: number
+) {
+  if (repo.owner.type !== 'User' || !installationId) return false
+  return withTransaction(async client => {
+    const account = await currentAccount(repo.owner.id, client, true)
+    return evaluateAccount(
+      account,
+      repo.full_name,
+      repo.private,
+      'access',
+      true,
+      installationId
+    ).eligible
+  })
+}
 function evaluateAccount(
   d: any,
   repoFullName: string,
   isPrivate: boolean,
-  operationType: OperationType,
+  operationType: OperationType | 'access',
   lock: boolean,
   installationId?: number
 ): EligibilityResult {
@@ -81,6 +99,10 @@ function evaluateAccount(
   // Private Repo Check
   if (isPrivate && (plan === 'free' || plan === 'starter')) {
     return {eligible: false, reason: 'Private repositories require Pro or higher.', plan}
+  }
+
+  if (operationType === 'access') {
+    return {eligible: ['free', 'starter', 'pro', 'pro_plus', 'team'].includes(plan), plan}
   }
 
   // ─── FREE TIER ───────────────────────────────────────────────
@@ -254,12 +276,33 @@ function evaluateAccount(
 }
 
 // Serialize admission per owner, then release the lock before doing any external work.
-export async function admit(context: any, type: OperationType, forced = false, expectedPlan?: string) {
+export class DuplicateTestRequest extends Error {}
+export async function admit(
+  context: any,
+  type: OperationType,
+  forced = false,
+  expectedPlan?: string,
+  testCommentId?: number,
+  requestKind: 'test'|'fix'='test'
+) {
   const repo = context.payload.repository
   const id = Number(repo.owner.id)
   const store = als.getStore()
-  if (!store || repo.owner.type === 'Organization') throw new Error('Personal installation required')
+  if (!store || repo.owner.type === 'Organization')
+    throw new Error('Personal installation required')
   const admitted = await withTransaction(async client => {
+    if (testCommentId !== undefined) {
+      if (type !== 'fix' || !Number.isSafeInteger(testCommentId) || testCommentId <= 0)
+        throw Error('Invalid test request')
+      // Serialize before acquiring a foreign-key lock on the owner row.
+      await client.query('SELECT github_id FROM users WHERE github_id=$1 FOR UPDATE', [id])
+      const claim = await client.query(
+        `INSERT INTO audit_logs(github_id,repo_name,pr_number,operation_type,test_comment_id)
+         VALUES ($1,$2,$3,$5,$4) ON CONFLICT DO NOTHING RETURNING id`,
+        [id, repo.full_name, context.payload.issue.number, testCommentId,requestKind]
+      )
+      if (!claim.rows.length) throw new DuplicateTestRequest()
+    }
     const result = await verifyEligibility(
       id,
       repo.full_name,
@@ -289,7 +332,6 @@ export async function admit(context: any, type: OperationType, forced = false, e
   }
   return admitted.plan
 }
-
 export async function incrementConsumption(
   githubId: number,
   type: AuditOperationType,
