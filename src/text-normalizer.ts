@@ -73,8 +73,8 @@ export function cleanDescription(text: string): string {
   let cleaned = stripMarkdown(text)
   cleaned = normalizeReviewLanguage(cleaned)
 
-  // Remove confidence statements (handled separately)
-  cleaned = cleaned.replace(/confidence\s*:\s*(high|medium|low)/gi, '')
+  // Remove confidence statements (handled separately) and collapse leftover whitespace
+  cleaned = cleaned.replace(/confidence\s*:\s*(high|medium|low)/gi, '').replace(/\s+/g, ' ')
 
   return cleaned.trim()
 }
