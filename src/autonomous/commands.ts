@@ -1,0 +1,111 @@
+/**
+ * Phase 5 GitHub Commands:
+ *   - !prix heal [finding_id]
+ *   - !prix implement
+ *   - !prix completeness [requirement]
+ */
+
+import type {ParsedCommand} from '../command-parser'
+import {authorizeUserRepo, IntelligenceAuthError, verifyCollaboratorWriteAccess} from '../intelligence/auth'
+import {getStoredIndexEntries, indexRepository} from '../intelligence/indexer'
+import {createAutonomousRun, traceFeatureCompleteness} from './workflows'
+
+export async function handleAutonomousCommand(context: any, parsed: ParsedCommand): Promise<void> {
+  const {repository, issue, comment} = context.payload
+  const repo = context.repo()
+  const issueNumber: number = issue.number
+  const reply = (body: string) =>
+    context.octokit.issues.createComment({...repo, issue_number: issueNumber, body})
+
+  try {
+    const feature =
+      parsed.command === 'implement'
+        ? 'issue_implement'
+        : parsed.command === 'heal'
+          ? 'autonomous_heal'
+          : 'feature_completeness'
+
+    const ctx = await authorizeUserRepo(
+      Number(repository.owner?.id || 0),
+      repository.full_name,
+      Number(repository.id),
+      feature
+    )
+    const hasWrite = await verifyCollaboratorWriteAccess(
+      ctx.api,
+      ctx.owner,
+      ctx.repo,
+      comment.user?.login || '',
+      Number(comment.user?.id || 0)
+    )
+    if (!hasWrite) {
+      await reply('Write, maintain, or admin permission is required for autonomous workflow commands.')
+      return
+    }
+
+    let stored = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId, ctx.commitSha)
+    if (!stored.entries.length) {
+      const built = await indexRepository(ctx)
+      stored = {commitSha: built.commitSha, entries: built.entries, state: null}
+    }
+
+    if (parsed.command === 'completeness') {
+      const requirement = parsed.args.join(' ').trim() || issue.title || 'feature'
+      const traced = traceFeatureCompleteness(requirement, stored.entries)
+      await reply(
+        [
+          `## PRIX Feature Completeness — \`${traced.status}\``,
+          `**Requirement:** ${traced.requirement}`,
+          '',
+          '### Evidence',
+          ...(traced.evidence.length ? traced.evidence.map(e => `- ${e}`) : ['_None detected._']),
+          '',
+          '### Gaps',
+          ...(traced.gaps.length ? traced.gaps.map(g => `- ${g}`) : ['_No gaps detected._'])
+        ].join('\n')
+      )
+      return
+    }
+
+    const kind = parsed.command === 'heal' ? 'heal' : 'implement'
+    const plan = {
+      kind: kind as 'heal' | 'implement',
+      baseSha: ctx.commitSha,
+      targetRef: `${kind}:${issueNumber}:${parsed.args.join(' ').slice(0, 60)}`,
+      summary:
+        kind === 'heal'
+          ? `Bounded self-healing plan for #${issueNumber} pinned to commit ${ctx.commitSha.slice(0, 8)}.`
+          : `Bounded issue-to-implementation plan for #${issueNumber} pinned to commit ${ctx.commitSha.slice(0, 8)}.`,
+      acceptanceCriteria: [issue.title || 'Satisfy linked issue acceptance criteria'],
+      affectedFiles: stored.entries.slice(0, 5).map(e => e.filePath),
+      estimatedCostUsd: kind === 'heal' ? 0.35 : 0.5,
+      maxIterations: 3,
+      maxFiles: 5,
+      maxPatchBytes: 24000,
+      verificationSteps: ['Generate regression test', 'Run isolated build & tests', 'Open draft PR for human review']
+    }
+    const created = await createAutonomousRun({
+      githubId: ctx.githubId,
+      installationId: ctx.installationId,
+      repositoryId: ctx.repositoryId,
+      repoFullName: ctx.repoFullName,
+      plan,
+      requestId: Number(comment.id)
+    })
+    await reply(
+      [
+        `## PRIX ${kind === 'heal' ? 'Self-Healing' : 'Implementation'} Plan`,
+        `**Run ID:** \`${created.run.id}\` · **Status:** \`${created.run.status}\` · **Commit:** \`${ctx.commitSha.slice(0, 8)}\``,
+        `**Plan Hash:** \`${String(created.run.plan_hash).slice(0, 16)}\` · **Max iterations:** ${plan.maxIterations} · **Max files:** ${plan.maxFiles}`,
+        '',
+        'Approval is strictly tied to this exact commit SHA and plan hash. Approve it in **Dashboard → Autonomous Runs** to execute.'
+      ].join('\n')
+    )
+  } catch (err: any) {
+    if (err instanceof IntelligenceAuthError) {
+      await reply(err.message).catch(() => {})
+      return
+    }
+    await reply('PRIX could not complete this autonomous workflow command.').catch(() => {})
+  }
+}
