@@ -5,9 +5,10 @@ import {withTransaction} from './billing/ledger'
 import {als} from './context'
 
 export type OperationType = 'review' | 'fix' | 'plan'
+export type AuditOperationType = OperationType | 'merge'
 
 export interface AuditMetrics {
-  operationType?: OperationType
+  operationType?: AuditOperationType
   modelUsed?: string | null
   tokensUsed?: number
   costUsd?: number
@@ -291,7 +292,7 @@ export async function admit(context: any, type: OperationType, forced = false, e
 
 export async function incrementConsumption(
   githubId: number,
-  type: 'review' | 'fix' | 'plan',
+  type: AuditOperationType,
   client?: {query: (text: string, params?: any[]) => Promise<any>},
   metrics?: AuditMetrics
 ): Promise<void> {
@@ -299,6 +300,7 @@ export async function incrementConsumption(
   const columnMap = {
     review: {monthly: 'prs_reviewed_monthly', total: 'prs_reviewed_total'},
     fix: {monthly: 'auto_prs_monthly', total: 'auto_prs_total'},
+    merge: {monthly: 'auto_prs_monthly', total: 'auto_prs_total'},
     plan: {monthly: 'issues_planned_monthly', total: 'issues_planned_total'}
   }
 
@@ -343,7 +345,7 @@ export async function logAuditCompletion(
   prNumber: number,
   metrics?: AuditMetrics
 ): Promise<void> {
-  const operationType: OperationType = metrics?.operationType ?? 'review'
+  const operationType: AuditOperationType = metrics?.operationType ?? 'review'
   const modelUsed = metrics?.modelUsed ?? null
   const tokensUsed = Math.max(0, Math.round(Number(metrics?.tokensUsed ?? 0)))
   const costUsd = Math.max(0, Number(metrics?.costUsd ?? 0))

@@ -7,7 +7,7 @@
 
 export interface ParsedCommand {
   isPrixCommand: boolean
-  command: 'plan' | 'fix' | 'review' | 'help' | null
+  command: 'plan' | 'fix' | 'review' | 'merge' | 'help' | null
   args: string[]
   rawCommand: string
 }
@@ -48,6 +48,7 @@ export const parsePrixCommand = (commentBody: string): ParsedCommand => {
     plan: 'plan',
     fix: 'fix',
     review: 'review',
+    merge: 'merge',
     help: 'help'
   }
 
