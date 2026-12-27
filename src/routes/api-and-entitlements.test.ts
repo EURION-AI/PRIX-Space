@@ -160,7 +160,7 @@ describe('routes/api security & mounting', () => {
 
     // Verify all Phase 2–6 routes mounted
     for (const p of [
-      '/verification/worker',
+      '/verification/callback',
       '/verification/jobs',
       '/entitlements',
       '/intelligence/index',

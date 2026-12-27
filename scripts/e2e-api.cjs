@@ -8,7 +8,7 @@ Object.assign(process.env, {
   API_BASE_URL: 'https://provider.invalid/v1',
   OPENROUTER_API_KEY: 'fixture-only',
   RETRIES: '0',
-  PRIX_WORKER_TOKEN: 'fixture-private-worker-credential-only',
+  // GitHub Actions callback verification uses SESSION_SECRET / PRIX_API_SECRET
   SESSION_SECRET: 'only-for-local-browser-fixtures-123456',
   APP_URL: 'http://127.0.0.1:3438',
   PRIX_API_SECRET: 'local-proxy',
@@ -125,8 +125,7 @@ global.fetch = async (url, options) => {
   if(path.startsWith('/repos/tester/one/tarball/'))return new Response(null,{status:302,headers:{location:'https://codeload.github.com/fixture/'+path.split('/').pop()}})
   if(path.startsWith('/fixture/')){
     if(options.headers?.Authorization)throw Error('Credential leak')
-    const {fixture}=require('./test-sandbox.cjs')
-    return new Response(fixture({'value.js':'module.exports='+(path.endsWith('a')?'1':'2'),'value.test.js':"require('node:test')('value',()=>require('node:assert/strict').equal(require('./value'),2))"}))
+    return new Response(Buffer.alloc(0))
   }
   if (path==='/v1/chat/completions'){
     providerCalls.push(JSON.parse(options.body))

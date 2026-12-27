@@ -114,7 +114,7 @@ def test(browser):
     assert post('paypal/webhook',notice)['duplicate']
     assert profile()['planExpiresAt']==period and profile()['plan']=='pro'
     print('PASS PayPal approval pending, sale and replay, upgrade return, capture and unchanged renewal')
-    assert ctx.request.post(site+'/api/verification/worker',data={'action':'claim'},headers={'Origin':site}).status==404
+    assert ctx.request.post(site+'/api/verification/callback',data={'action':'heartbeat'},headers={'Origin':site}).status==404
     import base64
     def encode(b):return base64.urlsafe_b64encode(b).decode().rstrip('=')
     now=int(time.time())
@@ -130,15 +130,7 @@ def test(browser):
     page.get_by_role('article').filter(has_text='tester/one #92').get_by_role('button',name='Cancel run').click()
     page.get_by_role('article').filter(has_text='tester/one #92').get_by_text('cancelled',exact=True).wait_for()
     assert post('verification/jobs',{'action':'list'})['jobs'][0]['state']=='cancelled'
-    print('PASS private worker path, dashboard reconnect and owner cancellation')
-    if os.getenv('PRIX_E2E_DOCKER')=='1':
-        subprocess.run(['node','worker/run.cjs','--once'],check=True,timeout=150,env=dict(os.environ,PRIX_API_ORIGIN=api,PRIX_WORKER_TOKEN='fixture-private-worker-credential-only'))
-        job=next(j for j in post('verification/jobs',{'action':'list'})['jobs'] if j['pr']==91)
-        assert job['state']=='completed' and job['published'] and job['result']['verified'],job
-        assert job['result']['rows'][0]['outcome']=='resolved'
-        page.reload()
-        page.get_by_text('Full suite verified',exact=True).wait_for()
-        print('PASS webhook to API queue to Docker worker to verified PR comment and dashboard')
+    print('PASS private callback path, dashboard reconnect and owner cancellation')
     ctx.close()
 if __name__=='__main__':
     servers=[]
