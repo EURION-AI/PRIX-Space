@@ -55,6 +55,7 @@ import {
 } from './dedup'
 import {annotateDiffWithLineNumbers} from './diff-utils'
 import {verifyIssues} from './verifier'
+import {buildRelatedContext} from './cross-file-context'
 import { Inputs } from './inputs'
 import { analyzeStatic, formatStaticAnalysisFindings } from './static-analyzer'
 import { Options, AIOptions } from './options'
@@ -1209,6 +1210,10 @@ ${previewLines}${truncatedNote}
   if (!options.disableReview) {
     // OPTIMIZATION: No summarization filtering - review all changed files directly
     const filesAndChangesReview = filesAndChanges
+    const siblingFiles = filesAndChangesReview.map(([name, content]) => ({
+      filename: name,
+      content
+    }))
     const reviewsSkipped: string[] = []
 
     // failed reviews array
@@ -1297,7 +1302,17 @@ ${previewLines}${truncatedNote}
         info(`Using light model for ${filename}: ${routingReason}`)
       }
 
-      // Review uses diff-only prompts — no file context needed
+      // Attach compact definitions of imported/called helpers from sibling PR files
+      // (zero extra GitHub API calls; prevents cross-file blind-spot false positives)
+      const relatedContext = buildRelatedContext(
+        filename,
+        fileContent,
+        patches,
+        siblingFiles
+      )
+      if (relatedContext) {
+        ins.relatedContext = relatedContext
+      }
 
       const batches: Array<Array<[number, number, string]>> = []
       let currentBatch: Array<[number, number, string]> = []
@@ -1447,7 +1462,7 @@ ${previewLines}${truncatedNote}
               severity: (r.severity || 'minor') as any,
               type: (r.type || 'bug') as any,
               title: r.title || 'Issue',
-              description: r.comment || '',
+              description: r.description || r.comment || '',
               impact: r.impact || '',
               confidence: typeof r.confidence === 'number' ? r.confidence : 0.7,
               startLine: r.startLine || 1,
@@ -1458,7 +1473,9 @@ ${previewLines}${truncatedNote}
               annotatedBatch,
               rawBatchPatch,
               filename,
-              lightBot
+              lightBot,
+              undefined,
+              relatedContext || undefined
             )
             const keptKeys = new Set(verified.kept.map(k => `${k.startLine}:${k.title}`))
             reviews = rawReviews.filter(r => keptKeys.has(`${r.startLine || 1}:${r.title || 'Issue'}`))

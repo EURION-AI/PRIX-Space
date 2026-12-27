@@ -9,6 +9,24 @@
 import {z} from 'zod'
 import type {ReviewIssue} from './schemas'
 import {isLineInDiffHunks} from './diff-utils'
+import {isTestFile} from './cross-file-context'
+
+const SPECULATIVE_UNSEEN_PATTERNS: RegExp[] = [
+  /\bunless the implementation\b/i,
+  /\bwithout (?:evidence|seeing|verifying|checking)\b[\s\S]{0,60}\b(?:implementation|source|definition|helper|function|code|behavior)\b/i,
+  /\bassumes?\b[\s\S]{0,90}\bwithout evidence\b/i,
+  /\bif the implementation does not\b/i,
+  /\bunknown whether (?:the )?(?:implementation|function|helper)\b/i
+]
+
+export function isSpeculativeUnseenAssumption(
+  issue: ReviewIssue,
+  filename: string
+): boolean {
+  if (!isTestFile(filename)) return false
+  const text = `${issue.title || ''}\n${issue.description || ''}`
+  return SPECULATIVE_UNSEEN_PATTERNS.some(re => re.test(text))
+}
 
 const VerifierDecisionSchema = z.object({
   decisions: z.array(
@@ -48,7 +66,8 @@ KEEP an issue ONLY if ALL are true:
 REJECT an issue if:
 - It complains about formatting, naming, comments, or missing JSDoc.
 - It hallucinates a variable, function, or line that does not match the diff.
-- The diff already handles the condition.
+- The diff or related PR context already handles the condition.
+- It speculates about an unseen implementation (e.g., "unless the implementation...", "without evidence", "assumes ... behavior") rather than proving a bug from the shown code — especially in test files.
 - It is low-value noise.
 
 Return JSON matching the exact schema.`
@@ -85,19 +104,27 @@ export async function verifyIssues(
   rawPatch: string,
   filename: string,
   client: VerifierClient,
-  enabled: boolean = process.env.OPENROUTER_ENABLE_VERIFIER !== 'false'
+  enabled: boolean = process.env.OPENROUTER_ENABLE_VERIFIER !== 'false',
+  relatedContext?: string
 ): Promise<VerifyResult> {
   if (issues.length === 0) return {kept: [], rejected: []}
 
   const rejected: Array<{issue: ReviewIssue; reason: string}> = []
   const candidates: ReviewIssue[] = []
 
-  // Step 1: Deterministic line-range sanity check (zero tokens)
+  // Step 1: Deterministic sanity checks (zero tokens)
   for (const issue of issues) {
     if (rawPatch && !isLineInDiffHunks(issue.startLine, rawPatch, 8)) {
       rejected.push({
         issue,
         reason: `Line ${issue.startLine} is outside changed hunks`
+      })
+      continue
+    }
+    if (isSpeculativeUnseenAssumption(issue, filename)) {
+      rejected.push({
+        issue,
+        reason: 'Speculative assumption about unseen implementation in test file'
       })
       continue
     }
@@ -126,6 +153,9 @@ export async function verifyIssues(
     '```diff',
     annotatedDiff.slice(0, 12000),
     '```',
+    ...(relatedContext
+      ? ['', 'Related PR Context (other changed files):', relatedContext.slice(0, 2400)]
+      : []),
     '',
     'Candidate Issues:',
     JSON.stringify(compactCandidates, null, 2)

@@ -16,7 +16,8 @@ export class Inputs {
     public error?: string,
     public staticAnalysis?: string,
     public issues?: string,
-    public previousFindings?: string
+    public previousFindings?: string,
+    public relatedContext?: string
   ) {}
 
   clone(): Inputs {
@@ -37,7 +38,8 @@ export class Inputs {
       this.error,
       this.staticAnalysis,
       this.issues,
-      this.previousFindings
+      this.previousFindings,
+      this.relatedContext
     )
   }
 
@@ -60,7 +62,8 @@ export class Inputs {
       ['$error', this.error],
       ['$static_analysis', this.staticAnalysis],
       ['$issues', this.issues],
-      ['$previous_findings', this.previousFindings]
+      ['$previous_findings', this.previousFindings],
+      ['$related_context', this.relatedContext]
     ]
     for (const [key, val] of subs) {
       if (val) {

@@ -1,5 +1,6 @@
 import {
   verifyIssues,
+  isSpeculativeUnseenAssumption,
   detectAiAuthoredPR,
   selectJudgeModel,
   judgeAllIssues,
@@ -89,6 +90,59 @@ describe('verifier (Pass-2 critic)', () => {
     const res = await verifyIssues([makeIssue()], patch, patch, 'src/db.ts', client, false)
     expect(res.kept).toHaveLength(1)
     expect(chatStructured).not.toHaveBeenCalled()
+  })
+
+  test('rejects speculative unseen-implementation claims in test files (gng#2#11)', async () => {
+    const chatStructured = jest.fn()
+    const client: VerifierClient = {chatStructured, chat: jest.fn()}
+    const testPatch =
+      "@@ -10,4 +10,4 @@\n+test('matches', () => {\n+  const out = filterProductsByPattern([{name: 'Starter Widget'}], 'widget')\n+  assert.equal(out.length, 1)\n+})"
+
+    const speculative = makeIssue({
+      type: 'logic',
+      title: 'Case-sensitive pattern match assumption',
+      description:
+        "FilterProductsByPattern is called with pattern 'widget' but the product name is 'Starter Widget'. Unless the implementation explicitly normalizes case, JavaScript string matching is case-sensitive. The test assumes case-insensitive behavior without evidence."
+    })
+
+    expect(isSpeculativeUnseenAssumption(speculative, 'tests/search.test.js')).toBe(true)
+    expect(isSpeculativeUnseenAssumption(speculative, 'src/services/search.js')).toBe(false)
+
+    const res = await verifyIssues(
+      [speculative],
+      testPatch,
+      testPatch,
+      'tests/search.test.js',
+      client,
+      true
+    )
+
+    expect(res.kept).toHaveLength(0)
+    expect(res.rejected).toHaveLength(1)
+    expect(res.rejected[0].reason).toMatch(/speculative assumption/i)
+    expect(chatStructured).not.toHaveBeenCalled()
+  })
+
+  test('passes relatedContext into verifier user prompt', async () => {
+    const chatStructured = jest.fn().mockResolvedValue({
+      decisions: [{index: 0, keep: false, reason: 'Helper already uses /i flag'}]
+    })
+    const client: VerifierClient = {chatStructured, chat: jest.fn()}
+
+    const res = await verifyIssues(
+      [makeIssue({startLine: 11, title: 'Possible case mismatch', description: 'Check case handling'})],
+      patch,
+      patch,
+      'tests/search.test.js',
+      client,
+      true,
+      "### src/services/search.js\n```\nconst matcher = new RegExp(rawPattern, 'i');\n```"
+    )
+
+    expect(chatStructured).toHaveBeenCalledTimes(1)
+    expect(chatStructured.mock.calls[0][1]).toContain('Related PR Context')
+    expect(chatStructured.mock.calls[0][1]).toContain("new RegExp(rawPattern, 'i')")
+    expect(res.kept).toHaveLength(0)
   })
 })
 

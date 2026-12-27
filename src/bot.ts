@@ -403,7 +403,7 @@ export class Bot {
     schema: z.ZodType<T>,
     schemaName: string,
     jsonSchema: Record<string, unknown>,
-    maxTokens: number = 1800
+    maxTokens: number = 4000
   ): Promise<T | null> {
     const start = Date.now()
     const strictEnabled = process.env.OPENROUTER_STRICT_SCHEMA !== 'false'
@@ -415,7 +415,7 @@ export class Bot {
 
     const parseCandidate = (raw: string): T | null => {
       if (!raw) return null
-      const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+      const cleaned = stripReasoningTags(raw)
       const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/)
       const jsonText = fenced ? fenced[1] : cleaned
       const firstBrace = jsonText.indexOf('{')

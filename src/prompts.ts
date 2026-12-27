@@ -27,8 +27,13 @@ File: $filename
 ## Diff:
 $patches
 
+<!-- $related_context -->
 $static_analysis
 <!-- $previous_findings -->
+
+## Evidence Rules:
+- Report only issues supported by the diff or related PR context above.
+- Do NOT speculate about how an imported or unseen function behaves (especially in test files). If a function's implementation is not shown and contradicts nothing visible, do NOT report it as a bug.
 
 ## Severity:
 - **critical**: Security vulns, data leaks, crashes, syntax errors — blocks production
@@ -139,6 +144,8 @@ $diff
     const sanitized = inputs.clone()
     sanitized.title = sanitizeForPrompt(sanitized.title || '')
     sanitized.description = sanitizeForPrompt(sanitized.description || '')
+    const relatedContext = inputs.relatedContext || ''
+    sanitized.relatedContext = ''
     let prompt = this.reviewFileDiff
     if (inputs.previousFindings) {
       prompt = prompt.replace(
@@ -148,7 +155,15 @@ $diff
     } else {
       sanitized.previousFindings = ''
     }
-    return sanitized.render(prompt)
+    const rendered = sanitized.render(prompt)
+    if (relatedContext) {
+      return rendered.replace(
+        '<!-- $related_context -->',
+        () =>
+          `\n## Related PR Context (other changed files — read-only reference):\n${relatedContext}\n`
+      )
+    }
+    return rendered
   }
 
   fixSuggestion = `The code suggestion for \`$filename\` failed CI:
