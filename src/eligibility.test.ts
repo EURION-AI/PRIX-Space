@@ -1,4 +1,5 @@
 import {
+  canAccessSelectedRepo,
   incrementConsumption,
   logAuditCompletion,
   resetUserConsumption
@@ -26,6 +27,32 @@ describe('AI spend & audit log persistence (eligibility.ts)', () => {
         release: mockRelease
       })
     })
+  })
+
+  it.each([
+    ['free', false, 1, true],
+    ['free', false, 6, false],
+    ['free', true, 1, false],
+    ['starter', true, 1, false],
+    ['pro', true, 6, true],
+    ['pro_plus', true, 1, true],
+    ['team', true, 1, true],
+    ['unknown', false, 1, false]
+  ] as const)('CI access on %s private=%s selection=%s', async (plan, isPrivate, position, expected) => {
+    const repo = {owner: {id: 1, type: 'User'}, full_name: 'a/b', private: isPrivate}
+    const account = {
+      plan, last_reset_at: new Date(), last_daily_reset: new Date(),
+      selected_repos: [...Array(position - 1).fill('other'), repo.full_name],
+      github_installation_id: 3, installation_status: 'connected',
+      prs_reviewed_daily: 500, monthly_grand_total: 9999
+    }
+    mockQuery.mockResolvedValue({rows: [account]})
+    await expect(canAccessSelectedRepo(repo, 3)).resolves.toBe(expected)
+    await expect(canAccessSelectedRepo(repo, 4)).resolves.toBe(false)
+    await expect(canAccessSelectedRepo({...repo, full_name: 'removed'}, 3)).resolves.toBe(false)
+    account.installation_status = 'suspended'
+    await expect(canAccessSelectedRepo(repo, 3)).resolves.toBe(false)
+    expect(mockQuery.mock.calls.some(([sql]) => /^UPDATE/i.test(sql))).toBe(false)
   })
 
   it('persists ai_spend_usd and ai_tokens_monthly in incrementConsumption', async () => {
