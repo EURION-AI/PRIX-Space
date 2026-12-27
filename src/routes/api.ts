@@ -15,6 +15,11 @@ import {registerAuthRoutes} from './auth'
 import {registerGithubRoutes} from './github-routes'
 import {registerBillingRoutes} from './billing'
 import {registerCommunityRoutes} from './community'
+import {registerVerification} from '../verification/routes'
+import {registerIntelligenceRoutes} from '../intelligence/routes'
+import {registerConnectedRoutes} from '../connected/routes'
+import {registerAutonomousRoutes} from '../autonomous/routes'
+import {registerTeamRoutes} from '../teams/routes'
 
 export function requirePrixApiAuth(req: any, res: any, next: any): void {
   const secret = process.env.PRIX_API_SECRET
@@ -80,6 +85,11 @@ export function registerPrixApiRoutes(router: any, logger: {error: (msg: string)
   // Modular Hardened Sub-Routers
   registerAuthRoutes(router, logger)
   registerGithubRoutes(router, logger)
+  registerVerification(router)
+  registerIntelligenceRoutes(router)
+  registerConnectedRoutes(router)
+  registerAutonomousRoutes(router)
+  registerTeamRoutes(router)
   for (const path of ['/razorpay/checkout', '/paypal/checkout', '/subscription/upgrade']) {
     router.post(path, requirePrixApiAuth, (req: any, res: any, next: any) => {
       if (req.headers['x-prix-region'] !== req.body?.region)
