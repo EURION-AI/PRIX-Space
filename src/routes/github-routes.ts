@@ -7,7 +7,7 @@
 
 import {db} from '../supabase'
 import {canAccessSelectedRepo} from '../eligibility'
-import {ConfigError,configSource,parseConfig} from '../prix-config'
+import {ConfigError,configSource,parseConfig,template} from '../prix-config'
 import {createHash} from 'node:crypto'
 import {createAppOctokit, createInstallationOctokit} from '../mount'
 import {decryptSecretCookie, getSessionFromRequest, parseCookies} from '../auth/session'
@@ -228,7 +228,36 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
       )
         return res.status(403).json({error: 'Select an eligible personal repository.'})
       const base = r.default_branch
-      const {data: commit} = await api.repos.getCommit({...target, ref: base, per_page: 1})
+      let commit: any
+      try {
+        commit = (await api.repos.getCommit({...target, ref: base, per_page: 1})).data
+      } catch (commitErr: any) {
+        const isEmpty =
+          commitErr?.status === 409 &&
+          /empty/i.test(String(commitErr?.message || ''))
+        if (!isEmpty) throw commitErr
+        if (action === 'read') {
+          return res.json({
+            text: template,
+            exists: false,
+            empty: true,
+            baseSha: '',
+            config: parseConfig(template),
+            warning:
+              'This repository has no commits yet. Add an initial commit (like a README) on GitHub before opening a .prix.yml draft PR.'
+          })
+        }
+        if (action === 'validate') {
+          return res.json({
+            config: parseConfig(text),
+            empty: true,
+            warning: 'Valid YAML. Add an initial commit on GitHub before opening a draft PR.'
+          })
+        }
+        return res.status(409).json({
+          error: 'This repository has no commits yet. Add an initial commit before proposing .prix.yml.'
+        })
+      }
       const source = await configSource(api, target, commit.sha)
       if (action === 'read') {
         try {
@@ -291,10 +320,11 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         body: 'Review .prix.yml before merging. Settings take effect on the base branch.'
       })
       return res.json({url: created.data.html_url})
-    } catch (e) {
+    } catch (e: any) {
       if (e instanceof ConfigError && action === 'validate')
         return res.json({valid: false, warning: e.message})
       if (e instanceof ConfigError) return res.status(400).json({error: e.message})
+      logger.error(`GitHub config error: ${e?.status || ''} ${e?.message || 'unknown'}`)
       return res
         .status(502)
         .json({
