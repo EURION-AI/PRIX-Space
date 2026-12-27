@@ -13,7 +13,7 @@ jest.mock('../supabase', () => ({
   }
 }))
 
-import {registerAuthRoutes} from './auth'
+import {OAUTH_NEXT_COOKIE_NAME, registerAuthRoutes, sanitizeRelativeNext} from './auth'
 import {
   AFFILIATE_COOKIE_NAME,
   OAUTH_STATE_COOKIE_NAME,
@@ -337,5 +337,79 @@ describe('Auth Route Security & Concurrency Flows', () => {
     expect(downRes.statusCode).toBe(200)
     expect(downRes.body.user.plan).toBe('free')
     expect(downRes.body.user.usageLimitCap).toBe(PLAN_LIMITS.free)
+  })
+
+  it('sanitizes OAuth next redirects and blocks open redirects, loops, and control chars', () => {
+    expect(sanitizeRelativeNext('/checkout?plan=pro')).toBe('/checkout?plan=pro')
+    expect(sanitizeRelativeNext('/dashboard/settings/billing')).toBe('/dashboard/settings/billing')
+    expect(sanitizeRelativeNext('/dashboard?tab=team&invite=abc123')).toBe('/dashboard?tab=team&invite=abc123')
+    expect(sanitizeRelativeNext('https://evil.example/phish')).toBeNull()
+    expect(sanitizeRelativeNext('//evil.example/phish')).toBeNull()
+    expect(sanitizeRelativeNext('/\\evil.example')).toBeNull()
+    expect(sanitizeRelativeNext('/login?next=/checkout')).toBeNull()
+    expect(sanitizeRelativeNext('/api/auth/logout')).toBeNull()
+    expect(sanitizeRelativeNext('/checkout\r\nSet-Cookie: evil=1')).toBeNull()
+    expect(sanitizeRelativeNext('/' + 'a'.repeat(600))).toBeNull()
+  })
+
+  it('preserves validated checkout next redirect across GitHub OAuth and clears cookie on callback and error', async () => {
+    const router = createMockRouter()
+    registerAuthRoutes(router, logger)
+
+    const startRes = await router.call('GET', '/auth/github', {
+      query: {next: '/checkout?plan=pro&upgrade=true'}
+    })
+    const startCookies = startRes.getHeader('set-cookie') as string[]
+    expect(Array.isArray(startCookies)).toBe(true)
+    const parsedStart = parseCookies(startCookies.join('; '))
+    expect(parsedStart[OAUTH_NEXT_COOKIE_NAME]).toBe('/checkout?plan=pro&upgrade=true')
+    expect(startCookies.some(c => c.startsWith(`${OAUTH_NEXT_COOKIE_NAME}=`) && c.includes('HttpOnly') && c.includes('SameSite=Lax'))).toBe(true)
+
+    const unsafeRes = await router.call('GET', '/auth/github', {
+      query: {next: 'https://evil.example/steal'}
+    })
+    const unsafeCookie = unsafeRes.getHeader('set-cookie') as string
+    expect(typeof unsafeCookie).toBe('string')
+    expect(unsafeCookie).not.toContain(OAUTH_NEXT_COOKIE_NAME)
+
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('oauth/access_token')) return {ok: true, json: async () => ({access_token: 'tok_buyer'})}
+      return {ok: true, json: async () => ({id: 707, login: 'buyer', email: 'b@example.com'})}
+    }) as any
+
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('INSERT INTO users')) {
+        return {
+          rowCount: 1,
+          rows: [{
+            id: 'u_707',
+            github_id: 707,
+            username: 'buyer',
+            is_new: false,
+            github_installation_id: null,
+            installation_status: 'disconnected'
+          }]
+        }
+      }
+      return {rowCount: 1, rows: []}
+    })
+
+    const cbRes = await router.call('GET', '/auth/callback', {
+      query: {code: 'c_buy', state: 'st_buy'},
+      headers: {
+        cookie: `${OAUTH_STATE_COOKIE_NAME}=st_buy; ${OAUTH_NEXT_COOKIE_NAME}=${encodeURIComponent('/checkout?plan=pro&upgrade=true')}; ${AFFILIATE_COOKIE_NAME}=ref1`
+      }
+    })
+    expect(cbRes.redirectUrl).toBe('https://www.prixai.xyz/checkout?plan=pro&upgrade=true&message=account_exists_no_referral')
+    const cbCookies = cbRes.getHeader('set-cookie') as string[]
+    expect(cbCookies.some(c => c.startsWith(`${OAUTH_NEXT_COOKIE_NAME}=;`) && c.includes('Max-Age=0'))).toBe(true)
+
+    const errRes = await router.call('GET', '/auth/callback', {
+      query: {code: 'c_bad', state: 'mismatch'},
+      headers: {cookie: `${OAUTH_STATE_COOKIE_NAME}=expected; ${OAUTH_NEXT_COOKIE_NAME}=/checkout?plan=pro`}
+    })
+    expect(errRes.redirectUrl).toContain('error=invalid_state')
+    const errCookies = errRes.getHeader('set-cookie') as string[]
+    expect(errCookies.some(c => c.startsWith(`${OAUTH_NEXT_COOKIE_NAME}=;`) && c.includes('Max-Age=0'))).toBe(true)
   })
 })

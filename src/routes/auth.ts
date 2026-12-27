@@ -32,7 +32,32 @@ import {
 import {PLAN_LIMITS, validateRedirectUrl} from '../billing/constants'
 
 export const GH_TOKEN_COOKIE_NAME = 'prix_gh_token'
+export const OAUTH_NEXT_COOKIE_NAME = 'prix_oauth_next'
 const OAUTH_TIMEOUT_MS = 8_000
+
+/**
+ * Accepts only same-origin relative paths (prevents open redirects across OAuth).
+ * Rejects protocol-relative URLs, backslashes, control characters, `/api/*`, and `/login` loops.
+ */
+export function sanitizeRelativeNext(candidate: unknown): string | null {
+  if (typeof candidate !== 'string') return null
+  const trimmed = candidate.trim()
+  if (
+    !trimmed ||
+    trimmed.length > 512 ||
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('\\') ||
+    /[\x00-\x1f\x7f]/.test(trimmed)
+  ) {
+    return null
+  }
+  const pathname = trimmed.split(/[?#]/, 1)[0]
+  if (pathname === '/login' || pathname.startsWith('/login/') || pathname.startsWith('/api/')) {
+    return null
+  }
+  return trimmed
+}
 
 function getAppUrl(): string {
   return (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://www.prixai.xyz').replace(
@@ -222,15 +247,37 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
       url.searchParams.set('scope', 'read:user user:email repo')
     url.searchParams.set('state', state)
 
-    res.setHeader(
-      'Set-Cookie',
-      serializeCookie(OAUTH_STATE_COOKIE_NAME, state, {
-        maxAge: OAUTH_STATE_TTL_SECONDS,
-        httpOnly: true,
-        secure: isProd(),
-        sameSite: 'Lax'
-      })
-    )
+    const stateCookie = serializeCookie(OAUTH_STATE_COOKIE_NAME, state, {
+      maxAge: OAUTH_STATE_TTL_SECONDS,
+      httpOnly: true,
+      secure: isProd(),
+      sameSite: 'Lax'
+    })
+    const nextPath = sanitizeRelativeNext(req.query?.next)
+    const existingCookies = parseCookies(req.headers?.cookie)
+    if (nextPath) {
+      res.setHeader('Set-Cookie', [
+        stateCookie,
+        serializeCookie(OAUTH_NEXT_COOKIE_NAME, nextPath, {
+          maxAge: OAUTH_STATE_TTL_SECONDS,
+          httpOnly: true,
+          secure: isProd(),
+          sameSite: 'Lax'
+        })
+      ])
+    } else if (existingCookies[OAUTH_NEXT_COOKIE_NAME]) {
+      res.setHeader('Set-Cookie', [
+        stateCookie,
+        serializeCookie(OAUTH_NEXT_COOKIE_NAME, '', {
+          maxAge: 0,
+          httpOnly: true,
+          secure: isProd(),
+          sameSite: 'Lax'
+        })
+      ])
+    } else {
+      res.setHeader('Set-Cookie', stateCookie)
+    }
 
     if (req.query?.redirect === '1') {
       return res.redirect(url.toString())
@@ -247,38 +294,45 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
       secure: isProd(),
       sameSite: 'Lax'
     })
+    const clearNextCookie = serializeCookie(OAUTH_NEXT_COOKIE_NAME, '', {
+      maxAge: 0,
+      httpOnly: true,
+      secure: isProd(),
+      sameSite: 'Lax'
+    })
+    const clearAuthCookies = [clearStateCookie, clearNextCookie]
 
     try {
       const {code, state, error} = req.query || {}
       if (error || !code || typeof code !== 'string') {
-        res.setHeader('Set-Cookie', clearStateCookie)
+        res.setHeader('Set-Cookie', clearAuthCookies)
         return res.redirect(`${appUrl}/login?error=oauth_cancelled`)
       }
 
       const cookies = parseCookies(req.headers?.cookie)
       const storedState = cookies[OAUTH_STATE_COOKIE_NAME]
       if (!storedState || typeof state !== 'string' || !timingSafeCompare(storedState, state)) {
-        res.setHeader('Set-Cookie', clearStateCookie)
+        res.setHeader('Set-Cookie', clearAuthCookies)
         return res.redirect(`${appUrl}/login?error=invalid_state`)
       }
 
       const clientId = process.env.GITHUB_CLIENT_ID
       const clientSecret = process.env.GITHUB_CLIENT_SECRET
       if (!clientId || !clientSecret) {
-        res.setHeader('Set-Cookie', clearStateCookie)
+        res.setHeader('Set-Cookie', clearAuthCookies)
         return res.redirect(`${appUrl}/login?error=server_config`)
       }
 
       const token = await exchangeOAuthCode(code, clientId, clientSecret)
       if (!token) {
-        res.setHeader('Set-Cookie', clearStateCookie)
+        res.setHeader('Set-Cookie', clearAuthCookies)
         return res.redirect(`${appUrl}/login?error=token_exchange_failed`)
       }
 
       const {accessToken, ttl} = token
       const profile = await fetchGitHubProfile(accessToken)
       if (!profile || !Number.isFinite(profile.githubId) || profile.githubId <= 0) {
-        res.setHeader('Set-Cookie', clearStateCookie)
+        res.setHeader('Set-Cookie', clearAuthCookies)
         return res.redirect(`${appUrl}/login?error=github_user_failed`)
       }
 
@@ -339,6 +393,7 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
 
       const setCookies = [
         clearStateCookie,
+        clearNextCookie,
         serializeCookie(SESSION_COOKIE_NAME, sessionToken, {
           maxAge: ttl,
           httpOnly: true,
@@ -364,13 +419,21 @@ export function registerAuthRoutes(router: any, logger: {error: (msg: string) =>
       }
       res.setHeader('Set-Cookie', setCookies)
 
-      const target = hasInstall
-        ? `${appUrl}/dashboard${refMessage ? '?' + refMessage.slice(1) : ''}`
-        : `${appUrl}/dashboard?pending_install=true&app=${encodeURIComponent(appName)}${refMessage}`
+      const nextPath = sanitizeRelativeNext(cookies[OAUTH_NEXT_COOKIE_NAME])
+      let target: string
+      if (nextPath) {
+        const nextUrl = new URL(nextPath, appUrl)
+        if (refMessage) nextUrl.searchParams.set('message', 'account_exists_no_referral')
+        target = nextUrl.toString()
+      } else {
+        target = hasInstall
+          ? `${appUrl}/dashboard${refMessage ? '?' + refMessage.slice(1) : ''}`
+          : `${appUrl}/dashboard?pending_install=true&app=${encodeURIComponent(appName)}${refMessage}`
+      }
       return res.redirect(validateRedirectUrl(target, `${appUrl}/dashboard`))
     } catch (err: any) {
       logger.error(`Auth Callback Error: ${err.message}`)
-      res.setHeader('Set-Cookie', clearStateCookie)
+      res.setHeader('Set-Cookie', clearAuthCookies)
       return res.redirect(`${appUrl}/login?error=callback_error`)
     }
   })
