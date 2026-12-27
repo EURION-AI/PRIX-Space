@@ -1,3 +1,8 @@
+/**
+ * Bounded in-memory task queue (`p-limit`).
+ * Distinct from per-subsystem concurrency caps (`src/concurrency.ts`) and
+ * the durable Postgres verification job queue (`src/verification/queue.ts`).
+ */
 import pLimit from 'p-limit'
 
 const MAX_CONCURRENT = 10

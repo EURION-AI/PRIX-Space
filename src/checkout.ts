@@ -1,3 +1,7 @@
+/**
+ * Git Repository Checkout Helper (local `git clone`).
+ * Distinct from billing checkout (`src/billing/checkout.ts`) and API file checkout (`src/api-checkout.ts`).
+ */
 import {prixSpawn} from './utils'
 import {mkdirSync, existsSync, rmSync, writeFileSync} from 'fs'
 import {getCurrentContext} from './context'

@@ -1,8 +1,9 @@
 import {getCurrentContext} from './context'
 
 /**
- * File-based checkout using GitHub Contents API instead of git clone
- * Much faster, cheaper, and more reliable
+ * File-based Git checkout using GitHub Contents API instead of git clone.
+ * Distinct from billing checkout (`src/billing/checkout.ts`).
+ * Much faster, cheaper, and more reliable.
  */
 
 export interface FileInfo {
