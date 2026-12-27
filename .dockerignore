@@ -7,3 +7,7 @@ tmp_*
 npm-debug.log
 dist
 target
+worker
+.jest-cache
+.env.*
+supabase/.temp

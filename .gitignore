@@ -18,3 +18,4 @@ Thumbs.db
 
 # TypeScript build output
 /lib/
+/supabase/.temp/
