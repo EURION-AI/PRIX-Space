@@ -15,3 +15,6 @@ daily_stats.json
 learning_stats.json
 .DS_Store
 Thumbs.db
+
+# TypeScript build output
+/lib/
