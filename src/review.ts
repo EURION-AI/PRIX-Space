@@ -1005,9 +1005,25 @@ ${previewLines}${truncatedNote}
             actualPrompt += `\n\n[Prompt truncated from ${promptTokens} to ${dynamicLimit} token budget]`
           }
 
+          // Hybrid reasoning: keep small/routine diffs fast, give large or high-risk files
+          // a bounded reasoning budget (dispatch.ts automatically disables reasoning on Free).
+          const batchChangedLines = batch.reduce((sum, [, , p]) => {
+            return sum + p.split('\n').filter(l => (l.startsWith('+') && !l.startsWith('+++')) || (l.startsWith('-') && !l.startsWith('---'))).length
+          }, 0)
+          const minReasoningLines = Number(process.env.OPENROUTER_REASONING_MIN_LINES || 150)
+          const isHighRiskPath = /(?:auth|security|crypto|billing|payment|webhook|sql|migration|permission|rbac|token|session|ledger|checkout)/i.test(filename)
+          const useReasoning =
+            batchChangedLines >= minReasoningLines ||
+            (isHighRiskPath && batchChangedLines >= 30)
+          const reasoningCap = Number(process.env.OPENROUTER_REASONING_MAX_TOKENS || 512)
+          const chatOpts = useReasoning
+            ? { reasoning: { enabled: true, max_tokens: reasoningCap } }
+            : { reasoning: false as const }
+
           const [response, newIds] = await selectedBot.chat(
             actualPrompt,
-            {} // Stateless review - no conversation history to save tokens
+            {}, // Stateless review - no conversation history to save tokens
+            chatOpts
           )
 
           // Log review-specific token usage
@@ -1032,7 +1048,7 @@ ${previewLines}${truncatedNote}
           // Retry once on unparseable free-tier output (e.g. reasoning-only or truncated JSON)
           if (parsed.parserFailed) {
             info(`review: unparseable AI response for batch ${batchIndex + 1} (${filename}), retrying once`)
-            const [retryResponse] = await selectedBot.chat(actualPrompt, {})
+            const [retryResponse] = await selectedBot.chat(actualPrompt, {}, { reasoning: false })
             if (retryResponse === '') {
               emptyResponseCount++
               reviewsFailed.push(`${filename} (empty AI response on retry)`)

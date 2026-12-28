@@ -99,6 +99,10 @@ export async function dispatch(payload: any, send: (p: any) => Promise<any>) {
     delete providerCfg.require_parameters
     delete providerCfg.order
     delete providerCfg.allow_fallbacks
+    // Prevent free reasoning models from burning the full completion budget into empty content.
+    if (process.env.OPENROUTER_FREE_DISABLE_REASONING !== 'false') {
+      request.reasoning = {enabled: false}
+    }
   } else {
     const orderRaw = process.env.OPENROUTER_PROVIDER_ORDER?.trim()
     if (orderRaw) {

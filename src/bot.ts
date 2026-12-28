@@ -320,6 +320,7 @@ export class Bot {
       responseFormat?: Record<string, unknown>
       requireParameters?: boolean
       maxTokens?: number
+      reasoning?: boolean | {enabled: boolean; max_tokens?: number}
     }
   ): Promise<{text: string; response: any}> {
     const limits = new TokenLimits(this.currentModel)
@@ -347,9 +348,18 @@ export class Bot {
     // Request usage metadata (including exact USD cost when available)
     payload.usage = {include: true}
 
-    // Optional env flag to disable hidden chain-of-thought on standard completions
-    // (cuts latency & cost dramatically on reasoning models).
-    if (process.env.OPENROUTER_DISABLE_REASONING === 'true') {
+    // Selective reasoning control: explicit per-call override wins; otherwise fall back
+    // to OPENROUTER_DISABLE_REASONING env flag.
+    if (opts?.reasoning !== undefined) {
+      if (opts.reasoning === false) {
+        payload.reasoning = {enabled: false}
+      } else if (opts.reasoning === true) {
+        const cap = Number(process.env.OPENROUTER_REASONING_MAX_TOKENS || 0)
+        if (cap > 0) payload.reasoning = {enabled: true, max_tokens: cap}
+      } else {
+        payload.reasoning = opts.reasoning
+      }
+    } else if (process.env.OPENROUTER_DISABLE_REASONING === 'true') {
       payload.reasoning = {enabled: false}
     }
 
@@ -649,9 +659,13 @@ export class Bot {
     }
   }
 
-  chat = async (message: string, ids: Ids): Promise<[string, Ids]> => {
+  chat = async (
+    message: string,
+    ids: Ids,
+    opts?: {reasoning?: boolean | {enabled: boolean; max_tokens?: number}}
+  ): Promise<[string, Ids]> => {
     try {
-      return await this.chat_(message, ids)
+      return await this.chat_(message, ids, opts)
     } catch (e: unknown) {
       if (e instanceof AllModelsFailedError) {
         throw e
@@ -665,7 +679,8 @@ export class Bot {
 
   private readonly chat_ = async (
     message: string,
-    ids: Ids
+    ids: Ids,
+    opts?: {reasoning?: boolean | {enabled: boolean; max_tokens?: number}}
   ): Promise<[string, Ids]> => {
     const start = Date.now()
     if (!message) return ['', {}]
@@ -684,13 +699,15 @@ export class Bot {
     messages.push({role: 'user', content: message})
 
     try {
-      let {text, response} = await this.requestCompletion(messages)
+      let {text, response} = await this.requestCompletion(messages, {
+        reasoning: opts?.reasoning
+      })
       this.recordUsage(response, message, text)
       // OpenRouter free routing can occasionally land on a provider that returns empty content
-      // (e.g., reasoning-token truncation or transient stall). Retry once to get a healthy route.
+      // (e.g., reasoning-token truncation or transient stall). Retry once with reasoning off.
       if (!text) {
         warning(`Retrying empty AI response once (previous model=${response?.model || this.currentModel})`)
-        const retry = await this.requestCompletion(messages)
+        const retry = await this.requestCompletion(messages, {reasoning: false})
         text = retry.text
         response = retry.response
         this.recordUsage(response, message, text)
