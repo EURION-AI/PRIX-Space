@@ -26,7 +26,7 @@ export interface IssueDetails {
 export interface AutofixPrompt {
   systemPrompt: string
   userPrompt: string
-  expectedFormat: 'code_only' | 'diff' | 'function_replacement'
+  expectedFormat: 'code_only' | 'diff' | 'function_replacement' | 'search_replace'
 }
 
 /**
@@ -62,15 +62,22 @@ export function buildAutofixPrompt(
   context: ExtractedContext,
   issue: IssueDetails
 ): AutofixPrompt {
-  const systemPrompt = `Fix the issue. Return ONLY fixed code. No explanations, no markdown.
+  const systemPrompt = `Fix the issue using a minimal SEARCH/REPLACE edit block. Return ONLY the SEARCH/REPLACE block(s). No explanations, no markdown fences.
+
+Exact format:
+<<<<<<< SEARCH
+<exact existing lines to replace, verbatim including indentation>
+=======
+<replacement lines with exact matching indentation>
+>>>>>>> REPLACE
 
 Rules:
-- Preserve exact indentation (drop-in replacement)
-- Preserve existing behavior, types, and signatures
-- Match original code style (indentation, naming)
-- Keep same function/class structure and exports
-- No new imports inside function block
-- Return complete code with all closing braces
+- Copy SEARCH lines verbatim from the provided code so the match is unique (include 1-3 surrounding lines if needed)
+- Only change the lines necessary to fix the issue
+- Replace code IN-PLACE — NEVER append a duplicate function/method definition
+- If your fix introduces a new package/module/helper not listed in CURRENT IMPORTS, include a separate SEARCH/REPLACE block updating the import block
+- Preserve exact indentation, existing behavior, types, parameter names, rounding/integer math, and signatures
+- To delete lines, leave the section between ======= and >>>>>>> REPLACE empty
 - No markdown fences, no explanations, no issue description in output`
 
   const userPrompt = buildUserPrompt(context, issue)
@@ -78,9 +85,7 @@ Rules:
   return {
     systemPrompt,
     userPrompt,
-    expectedFormat: context.containingFunction
-      ? 'function_replacement'
-      : 'code_only'
+    expectedFormat: 'search_replace'
   }
 }
 
@@ -118,6 +123,14 @@ function buildUserPrompt(
   parts.push(stripMarkdownNoise(issue.description))
   parts.push('')
 
+  if (context.imports && context.imports.length > 0) {
+    parts.push(`CURRENT IMPORTS:`)
+    parts.push('```' + context.language)
+    parts.push(context.imports.join('\n'))
+    parts.push('```')
+    parts.push('')
+  }
+
   // Code context - ONLY show complete function, no misleading line ranges
   if (context.containingFunction) {
     parts.push(
@@ -151,29 +164,21 @@ function buildUserPrompt(
   // Requirements
   parts.push(`REQUIREMENTS:`)
   parts.push(`- Fix the ${issue.category} issue described above`)
-  parts.push(`- Preserve all existing behavior`)
-  parts.push(`- Do not remove any functionality`)
-  if (context.containingFunction) {
-    parts.push(`- Keep the same types and function signature`)
-    parts.push(`- Return the complete fixed function`)
-  } else {
-    parts.push(
-      `- Return ONLY the replacement for the target lines, NOT the entire file`
-    )
-    parts.push(
-      `- Do NOT include imports, surrounding context, or any code outside the target range`
-    )
-  }
+  parts.push(`- Preserve all existing behavior and signatures`)
+  parts.push(`- Do not remove any unrelated functionality`)
+  parts.push(
+    `- Return ONLY minimal <<<<<<< SEARCH / ======= / >>>>>>> REPLACE block(s) with verbatim SEARCH lines that uniquely match the code above`
+  )
   if (context.language === 'python') {
     parts.push(
       `- PRESERVE EXACT INDENTATION: Match the original indentation level exactly. Do not add or remove leading spaces. Python uses whitespace as syntax - wrong indentation WILL break the code.`
     )
   }
-  parts.push(`- NO explanations, ONLY code`)
+  parts.push(`- NO explanations, NO markdown fences, ONLY the SEARCH/REPLACE block(s)`)
   parts.push('')
 
   // Final instruction
-  parts.push(`RETURN THE FIXED CODE NOW:`)
+  parts.push(`RETURN THE SEARCH/REPLACE BLOCK NOW:`)
 
   return parts.join('\n')
 }
