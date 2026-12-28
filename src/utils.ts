@@ -30,7 +30,7 @@ export const prixExec = (
 export const prixSpawn = (
   cmd: string,
   args: string[] = [],
-  options: {cwd?: string; env?: NodeJS.ProcessEnv} = {}
+  options: {cwd?: string; env?: NodeJS.ProcessEnv; timeout?: number} = {}
 ): {stdout: string; stderr: string; status: number | null} => {
   const context = als.getStore()
   const cwd = options.cwd || context?.workingDir || process.cwd()
@@ -39,7 +39,8 @@ export const prixSpawn = (
     cwd,
     env: {...process.env, ...options.env},
     encoding: 'utf8',
-    maxBuffer: 10 * 1024 * 1024 // 10MB buffer
+    maxBuffer: 10 * 1024 * 1024, // 10MB buffer
+    ...(options.timeout ? {timeout: options.timeout} : {})
   })
 
   return {
