@@ -96,6 +96,21 @@ export async function dispatch(payload: any, send: (p: any) => Promise<any>) {
   if (!hold) {
     // Free-tier providers vary in optional parameter support; avoid 404s from strict param filtering.
     delete providerCfg.require_parameters
+    delete providerCfg.order
+    delete providerCfg.allow_fallbacks
+  } else if (String(request.model || '').startsWith('deepseek/')) {
+    // Paid DeepSeek traffic is pinned strictly to 1214 with explicit provider failover order.
+    const providerOrder = (process.env.OPENROUTER_PROVIDER_ORDER || 'primalabs,modelrun,wafer')
+      .split(',')
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean)
+    request.model = 'deepseek/deepseek-v4.1-flash-1214'
+    delete request.models
+    delete providerCfg.sort
+    if (providerOrder.length > 0) {
+      providerCfg.order = providerOrder
+      providerCfg.allow_fallbacks = true
+    }
   }
   request.provider = {
     ...providerCfg,

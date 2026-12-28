@@ -250,8 +250,18 @@ export class Bot {
 
   private buildProviderConfig(requireParameters: boolean): Record<string, any> | undefined {
     const sort = process.env.OPENROUTER_PROVIDER_SORT?.trim()
+    const orderRaw = process.env.OPENROUTER_PROVIDER_ORDER?.trim()
     const cfg: Record<string, any> = {}
-    if (sort && ['throughput', 'price', 'latency'].includes(sort)) {
+    if (this.currentModel.startsWith('deepseek/') || orderRaw) {
+      const order = (orderRaw || 'primalabs,modelrun,wafer')
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean)
+      if (order.length > 0) {
+        cfg.order = order
+        cfg.allow_fallbacks = true
+      }
+    } else if (sort && ['throughput', 'price', 'latency'].includes(sort)) {
       cfg.sort = sort
     }
     if (requireParameters) {

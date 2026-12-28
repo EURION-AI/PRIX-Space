@@ -103,17 +103,14 @@ export class Options {
     return Options.FREE_TIER_MODELS
   }
 
-  static readonly FREE_TIER_MODELS = [
-    'deepseek/deepseek-v4-flash-0731',
-    'deepseek/deepseek-v4.1-flash'
-  ]
+  static readonly FREE_TIER_MODELS: string[] = []
 
   // Primary model for paid tier (env-overridable)
   static get PAID_PRIMARY_MODEL(): string {
     return Options.getEnvPaidModel()
   }
-  // Paid fallback if primary fails
-  static readonly PAID_FALLBACK_MODEL = 'deepseek/deepseek-v4-flash-0731'
+  // Paid fallback if primary fails (pinned strictly to 1214)
+  static readonly PAID_FALLBACK_MODEL = 'deepseek/deepseek-v4.1-flash-1214'
 
   static get PAID_REVIEW_FALLBACKS(): string[] {
     return Options.getEnvFallbackModels()
@@ -132,9 +129,7 @@ export class Options {
   }
 
   static readonly HEAVY_MODELS = [
-    'deepseek/deepseek-v4.1-flash-1214',
-    'deepseek/deepseek-v4-flash-0731',
-    'deepseek/deepseek-v4.1-flash'
+    'deepseek/deepseek-v4.1-flash-1214'
   ]
 
   static readonly LIGHT_MODELS = [
