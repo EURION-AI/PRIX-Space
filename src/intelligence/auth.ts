@@ -19,9 +19,11 @@ export const SHA_RE = /^[a-f0-9]{40}$/i
 
 export class IntelligenceAuthError extends Error {
   status: number
-  constructor(message: string, status = 403) {
+  code?: string
+  constructor(message: string, status = 403, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -106,7 +108,11 @@ export async function authorizeUserRepo(
   }
 
   if (r.private && !getCapabilitiesForPlan(plan).privateRepos) {
-    throw new IntelligenceAuthError('Private repositories require Pro or higher.', 403)
+    throw new IntelligenceAuthError(
+      'Private repositories require Pro or higher.',
+      403,
+      'private_repo_restricted'
+    )
   }
 
   const defaultBranch = String(r.default_branch || 'main')

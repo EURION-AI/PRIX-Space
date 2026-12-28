@@ -44,7 +44,10 @@ import {generateAndSaveDocsProposal, publishDocsProposalAsDraftPr, type DocsKind
 
 function sendErr(res: any, err: any) {
   if (err instanceof IntelligenceAuthError) {
-    return res.status(err.status).json({error: err.message})
+    return res.status(err.status).json({
+      error: err.message,
+      ...(err.code ? {code: err.code} : {})
+    })
   }
   if (err instanceof MemoryValidationError) {
     return res.status(400).json({error: err.message})

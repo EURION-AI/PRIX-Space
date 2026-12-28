@@ -126,7 +126,90 @@ describe('GitHub Routes Security & Logical Guards', () => {
       body: {repo: 'a/6', action: 'add'}
     })
     expect(res.statusCode).toBe(403)
+    expect(res.body.code).toBe('repo_limit_reached')
+    expect(res.body.limit).toBe(5)
     expect(res.body.error).toContain('5')
+  })
+
+  it.each(['free', 'starter'])(
+    'returns private_repo_restricted when %s plan tries to enable a private repo',
+    async plan => {
+      const router = createMockRouter()
+      registerGithubRoutes(router, logger)
+
+      mockDbQuery.mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{plan, selected_repos: [], github_installation_id: 9999}]
+      })
+      global.fetch = jest.fn(async (url: any) => {
+        if (String(url).includes('/repositories')) {
+          return {
+            ok: true,
+            json: async () => ({
+              repositories: [
+                {id: 123, full_name: 'devuser/secret-app', private: true, owner: {id: 888}}
+              ]
+            })
+          }
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            installations: [
+              {id: 9999, account: {id: 888}, app_slug: 'prix-ai-automation', suspended_at: null}
+            ]
+          })
+        }
+      }) as any
+
+      const res = await router.call('POST', '/github/select-repo', {
+        headers: authHeaders(888, 'gho_valid_user_tok'),
+        body: {repo: 'devuser/secret-app', action: 'add', repositoryId: 123}
+      })
+      expect(res.statusCode).toBe(403)
+      expect(res.body.code).toBe('private_repo_restricted')
+      expect(res.body.requiredPlan).toBe('pro')
+      expect(res.body.plan).toBe(plan)
+    }
+  )
+
+  it('allows pro plan to enable a private repo they own', async () => {
+    const router = createMockRouter()
+    registerGithubRoutes(router, logger)
+
+    mockDbQuery
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{plan: 'pro', selected_repos: [], github_installation_id: 9999}]
+      })
+      .mockResolvedValueOnce({rowCount: 1, rows: [{github_id: 888}]})
+    global.fetch = jest.fn(async (url: any) => {
+      if (String(url).includes('/repositories')) {
+        return {
+          ok: true,
+          json: async () => ({
+            repositories: [
+              {id: 123, full_name: 'devuser/secret-app', private: true, owner: {id: 888}}
+            ]
+          })
+        }
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          installations: [
+            {id: 9999, account: {id: 888}, app_slug: 'prix-ai-automation', suspended_at: null}
+          ]
+        })
+      }
+    }) as any
+
+    const res = await router.call('POST', '/github/select-repo', {
+      headers: authHeaders(888, 'gho_valid_user_tok'),
+      body: {repo: 'devuser/secret-app', action: 'add', repositoryId: 123}
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.body.selectedRepos).toEqual(['devuser/secret-app'])
   })
 
   it('fails closed when installationId+repositoryId is set without a GitHub token cookie', async () => {

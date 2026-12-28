@@ -521,7 +521,10 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
       if (action === 'add') {
         if (!currentRepos.includes(repo) && plan === 'free' && currentRepos.length >= FREE_MAX_REPOS) {
           return res.status(403).json({
-            error: `Free plan supports up to ${FREE_MAX_REPOS} repositories. Upgrade to Starter or Pro for unlimited repositories.`
+            error: `Free plan supports up to ${FREE_MAX_REPOS} repositories. Upgrade to Starter or Pro for unlimited repositories.`,
+            code: 'repo_limit_reached',
+            limit: FREE_MAX_REPOS,
+            plan
           })
         }
       }
@@ -555,7 +558,12 @@ export function registerGithubRoutes(router: any, logger: {error: (msg: string) 
         )
           return res.status(409).json({error: 'Repository changed'})
         if (target?.private && ['free', 'starter'].includes(plan))
-          return res.status(403).json({error: 'Private repositories require Pro or higher'})
+          return res.status(403).json({
+            error: 'Private repositories require Pro or higher.',
+            code: 'private_repo_restricted',
+            requiredPlan: 'pro',
+            plan
+          })
         if (!target) {
           return res.status(409).json({
             error: `PRIX GitHub App does not have access to ${repo} yet.`,
