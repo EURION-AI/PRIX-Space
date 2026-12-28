@@ -6,7 +6,6 @@
  */
 
 import {ApiCheckout} from '../api-checkout'
-import {Project, DiagnosticCategory} from 'ts-morph'
 import {
   hasSearchReplaceBlocks,
   parseSearchReplaceBlocks,
@@ -154,11 +153,6 @@ export const applyPatchAPI = async (
       )
     }
 
-    // Verify the patch doesn't introduce syntax errors
-    const project = new Project({useInMemoryFileSystem: true})
-    const ext = request.filename.endsWith('.tsx') ? '.tsx' : '.ts'
-    const sourceFile = project.createSourceFile(`temp${ext}`, modifiedContent)
-
     // PYTHON INDENTATION VALIDATION: Prevent LLM from breaking Python indentation
     if (request.language === 'python') {
       const indentationErrors = validatePythonIndentation(modifiedContent)
@@ -173,51 +167,23 @@ export const applyPatchAPI = async (
       }
     }
 
-    // QUICK WORKAROUND: Skip validation entirely for autofix pipeline
-    // The git commit + PR review process will catch real issues anyway
-    // This addresses the issue where getPreEmitDiagnostics() returns BOTH
-    // syntax errors AND type errors, causing valid patches to be rejected
-
-    // Always pass validation to allow valid TypeScript code through
-    const hasSyntaxErrors = false
-
-    // Note: Original validation code is disabled but preserved for reference:
-    /*
-    const diagnostics = sourceFile.getPreEmitDiagnostics()
-    let hasSyntaxErrors = diagnostics.some(
-      d => d.getCategory() === DiagnosticCategory.Error
+    // Lightweight duplicate top-level symbol guard (catches accidental duplicate function insertions
+    // across TS/JS/Python/Go/Rust without spinning up a full ts-morph Project on every patch).
+    const dupes = findNewDuplicateSymbols(
+      currentFile.content,
+      modifiedContent,
+      request.language
     )
-    
-    if (hasSyntaxErrors) {
-      console.warn(`[PATCH] Syntax validation failed for ${request.filename}. Attempting heuristic cleanup...`)
-      
-      // Heuristic 1: Check if LLM still included markdown tags despite instructions
-      if (request.newCode.includes('```')) {
-        const cleanedCode = request.newCode.replace(/```(?:\w+)?/g, '').replace(/```/g, '').trim()
-        
-        // Re-calculate modifiedContent with cleaned code
-        const startIdx = request.functionStartLine ? request.functionStartLine - 1 : (request.lineStart! - 1)
-        const endIdx = request.functionEndLine ? request.functionEndLine : request.lineEnd!
-        const before = originalLines.slice(0, startIdx)
-        const after = originalLines.slice(endIdx)
-        
-        const retryContent = [...before, ...cleanedCode.split('\n'), ...after].join('\n')
-        const retryFile = project.createSourceFile(`retry${ext}`, retryContent)
-        
-        if (!retryFile.getPreEmitDiagnostics().some(d => d.getCategory() === DiagnosticCategory.Error)) {
-          console.log(`[PATCH] ✓ Heuristic cleanup (markdown stripping) fixed the syntax error.`)
-          modifiedContent = retryContent
-          hasSyntaxErrors = false
-        }
+    if (dupes.length > 0) {
+      return {
+        success: false,
+        error: `Patch rejected: introduced duplicate symbol definition(s): ${dupes.join(', ')}`
       }
     }
-    
-    if (hasSyntaxErrors) {
-      console.error(`[PATCH] ✗ Final syntax validation failed for ${request.filename}.`)
-      console.error(`[PATCH] Failed code snippet (first 100 chars): ${request.newCode.substring(0, 100)}...`)
-      throw new Error('Generated patch introduces syntax errors and was aborted for safety.')
-    }
-    */
+
+    // Syntax validation via ts-morph pre-emit diagnostics is intentionally skipped here
+    // because getPreEmitDiagnostics mixes missing-module type errors with syntax errors.
+    // We avoid constructing a full-file ts-morph Project on every patch (especially non-TS/large files).
 
     // Commit the change via API (unless dryRun)
     let commitSha: string | undefined = undefined
@@ -293,42 +259,39 @@ export async function rollbackPatchAPI(
  * Works by finding the first differing line between the original range and the LLM response.
  */
 function extractChangedLines(originalRange: string[], llmOutput: string[]): string[] | null {
-  // Try to find where the original range starts within the LLM output
-  const originalStr = originalRange.join('\n').trim()
-
-  // If the original range appears exactly in the LLM output, find the changed portion
-  const fullOutput = llmOutput.join('\n')
-
-  // Strategy 1: Find the first meaningful difference
-  // Walk line by line and find where they diverge
-  let diffStart = -1
-  for (let i = 0; i < Math.min(originalRange.length, llmOutput.length); i++) {
-    if (originalRange[i].trim() !== llmOutput[i].trim()) {
-      diffStart = i
-      break
-    }
+  if (originalRange.length === 0 || llmOutput.length === 0) {
+    return null
   }
 
-  if (diffStart === -1) {
+  // Trim common prefix
+  let prefix = 0
+  while (
+    prefix < originalRange.length &&
+    prefix < llmOutput.length &&
+    originalRange[prefix].trim() === llmOutput[prefix].trim()
+  ) {
+    prefix++
+  }
+
+  if (prefix === originalRange.length && prefix === llmOutput.length) {
     // No diff found - LLM returned identical content
     return null
   }
 
-  // Find the end of the changed section
-  let diffEnd = diffStart + 1
-  for (let i = diffStart + 1; i < llmOutput.length; i++) {
-    const origIdx = i - diffStart + diffStart
-    if (origIdx < originalRange.length && llmOutput[i].trim() === originalRange[origIdx].trim()) {
-      // Lines match again - the change is complete
-      break
-    }
-    diffEnd = i + 1
+  // Trim common suffix (handles insertions/deletions without losing sync!)
+  let origEnd = originalRange.length - 1
+  let outEnd = llmOutput.length - 1
+  while (
+    origEnd >= prefix &&
+    outEnd >= prefix &&
+    originalRange[origEnd].trim() === llmOutput[outEnd].trim()
+  ) {
+    origEnd--
+    outEnd--
   }
 
-  const changedLines = llmOutput.slice(diffStart, diffEnd)
-
-  // Basic sanity: don't extract absurdly long content
-  if (changedLines.length > originalRange.length * 3) {
+  const changedLines = llmOutput.slice(prefix, outEnd + 1)
+  if (changedLines.length === 0 || changedLines.length > originalRange.length * 3) {
     return null
   }
 
@@ -393,4 +356,53 @@ function validatePythonIndentation(code: string): IndentationError[] {
   }
 
   return errors
+}
+
+/**
+ * Count top-level function definitions and return any names whose count increased to > 1
+ * after patching (prevents shipping duplicate function declarations/compile errors).
+ */
+export function findNewDuplicateSymbols(
+  original: string,
+  modified: string,
+  language: string
+): string[] {
+  const patternFor = (lang: string): RegExp | null => {
+    switch (lang) {
+      case 'typescript':
+      case 'javascript':
+        return /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[<(]/gm
+      case 'python':
+        return /^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm
+      case 'go':
+        return /^func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\(/gm
+      case 'rust':
+        return /^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+|const\s+)*fn\s+([A-Za-z_]\w*)\s*[<(]/gm
+      default:
+        return null
+    }
+  }
+  const re = patternFor(language)
+  if (!re) return []
+
+  const countDefs = (src: string): Map<string, number> => {
+    const counts = new Map<string, number>()
+    re.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = re.exec(src)) !== null) {
+      const name = m[1]
+      counts.set(name, (counts.get(name) || 0) + 1)
+    }
+    return counts
+  }
+
+  const before = countDefs(original)
+  const after = countDefs(modified)
+  const introduced: string[] = []
+  for (const [name, cnt] of after.entries()) {
+    if (cnt > 1 && cnt > (before.get(name) || 0)) {
+      introduced.push(name)
+    }
+  }
+  return introduced
 }
