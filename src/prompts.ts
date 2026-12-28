@@ -34,7 +34,7 @@ $static_analysis
 ## Evidence Rules:
 - Report only issues supported by the diff or related PR context above.
 - Do NOT speculate about how an imported or unseen function behaves (especially in test files). If a function's implementation is not shown and contradicts nothing visible, do NOT report it as a bug.
-- Copy \`startLine\`/\`endLine\` verbatim from the numeric prefix on each diff line (e.g., \`+ 170: ...\` -> \`startLine: 170\`). Never estimate or extrapolate line numbers.
+- Copy \`startLine\`/\`endLine\` verbatim from the numeric prefix on each diff line (e.g., \`+170:...\` -> \`startLine: 170\`). Never estimate or extrapolate line numbers.
 
 ## Severity:
 - **critical**: Security vulns, data leaks, crashes, syntax errors — blocks production

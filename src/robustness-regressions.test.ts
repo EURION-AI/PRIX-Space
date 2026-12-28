@@ -82,7 +82,7 @@ describe('robustness regressions', () => {
         '+const b = 2'
       ].join('\n')
       const cleaned = cleanAndCondenseHunk(patch)
-      expect(cleaned).toBe('+ 1: const a = 1\n+ 4: const b = 2')
+      expect(cleaned).toBe('+1: const a = 1\n+4: const b = 2')
     })
 
     it('collapses multi-line imports including middle specifier lines', () => {
@@ -450,6 +450,7 @@ describe('robustness regressions', () => {
       'PRIX_FREE_HUNK_MAX_CHARS',
       'PRIX_FREE_MAX_BATCH_TOKENS',
       'PRIX_FREE_MAX_BATCHES',
+      'PRIX_FREE_MAX_BATCHES_PER_FILE',
       'PRIX_FREE_CONCURRENCY',
       'PRIX_STARTER_MAX_LINES',
       'PRIX_PRO_SOFT_MAX_LINES',
@@ -479,9 +480,10 @@ describe('robustness regressions', () => {
         isFreeTier: true,
         maxLinesFree: 1000,
         maxFiles: 12,
-        hunkMaxChars: 12000,
+        hunkMaxChars: 7500,
         maxBatchTokens: 8000,
         maxBatches: 6,
+        maxBatchesPerFile: 2,
         concurrency: 2
       })
       const pro = getReviewTierLimits('pro')
@@ -494,6 +496,7 @@ describe('robustness regressions', () => {
         hunkMaxChars: 24000,
         maxBatchTokens: 40000,
         maxBatches: 0,
+        maxBatchesPerFile: 0,
         concurrency: 0
       })
     })
@@ -511,7 +514,7 @@ describe('robustness regressions', () => {
       const free = getReviewTierLimits('free')
       expect(free.maxLinesFree).toBe(1500)
       expect(free.maxFiles).toBe(10)
-      expect(free.hunkMaxChars).toBe(12000)
+      expect(free.hunkMaxChars).toBe(7500)
       expect(free.maxBatchTokens).toBe(6000)
       expect(free.maxBatches).toBe(4)
       expect(free.concurrency).toBe(1)

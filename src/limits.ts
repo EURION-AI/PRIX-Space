@@ -61,6 +61,8 @@ export interface ReviewTierLimits {
   maxBatchTokens: number
   /** Max LLM review batch calls per PR (0 = unlimited). */
   maxBatches: number
+  /** Max LLM review batches spent on a single file on Free so huge files don't starve small high-risk files (0 = unlimited). */
+  maxBatchesPerFile: number
   /** Per-PR concurrent AI review calls on Free (0 = use global concurrency). */
   concurrency: number
 }
@@ -87,12 +89,15 @@ export function getReviewTierLimits(plan?: string | null): ReviewTierLimits {
     maxLinesHardCap: readIntEnv('PRIX_HARD_MAX_LINES', 60000, 1),
     maxFiles: isFreeTier ? readIntEnv('PRIX_FREE_MAX_FILES', 12, 0) : 0,
     hunkMaxChars: isFreeTier
-      ? readIntEnv('PRIX_FREE_HUNK_MAX_CHARS', 12000, 500)
+      ? readIntEnv('PRIX_FREE_HUNK_MAX_CHARS', 7500, 500)
       : readIntEnv('PRIX_PAID_HUNK_MAX_CHARS', 24000, 500),
     maxBatchTokens: isFreeTier
       ? readIntEnv('PRIX_FREE_MAX_BATCH_TOKENS', 8000, 1000)
       : readIntEnv('PRIX_PAID_MAX_BATCH_TOKENS', 40000, 1000),
     maxBatches: isFreeTier ? readIntEnv('PRIX_FREE_MAX_BATCHES', 6, 0) : 0,
+    maxBatchesPerFile: isFreeTier
+      ? readIntEnv('PRIX_FREE_MAX_BATCHES_PER_FILE', 2, 0)
+      : 0,
     concurrency: isFreeTier ? readIntEnv('PRIX_FREE_CONCURRENCY', 2, 1) : 0
   }
 }

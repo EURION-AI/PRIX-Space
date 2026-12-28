@@ -59,11 +59,12 @@ import {
   smartTruncateCode,
   smartTruncateText,
   splitOversizedHunk,
+  truncateOversizedLines,
   clampLine,
   capTailLines
 } from './boundary-utils'
 import {verifyIssues} from './verifier'
-import {buildRelatedContext} from './cross-file-context'
+import {buildRelatedContext, createCrossFileIndex} from './cross-file-context'
 import { Inputs } from './inputs'
 import { analyzeStatic, formatStaticAnalysisFindings } from './static-analyzer'
 import { Options, AIOptions } from './options'
@@ -723,7 +724,7 @@ export const codeReview = async (
 
         const patches: Array<[number, number, string]> = []
         const rawHunks = splitPatch(file.patch).flatMap(h =>
-          splitOversizedHunk(h, tierLimits.hunkMaxChars)
+          splitOversizedHunk(h, tierLimits.hunkMaxChars, file.filename)
         )
         for (const patch of rawHunks) {
           const patchLines = patchStartEndLine(patch)
@@ -739,7 +740,7 @@ ${patch}
 \`\`\`
 `
           } else {
-            const unifiedHunk = cleanAndCondenseHunk(patch)
+            const unifiedHunk = cleanAndCondenseHunk(patch, file.filename)
             if (unifiedHunk == null) {
               continue
             }
@@ -851,6 +852,7 @@ ${preview}
       filename: name,
       content
     }))
+    const crossFileIndex = createCrossFileIndex(siblingFiles)
     const reviewsSkipped: string[] = []
 
     // failed reviews array
@@ -866,6 +868,7 @@ ${preview}
     const doReview = async (
       filename: string,
       fileContent: string,
+      rawFileDiff: string,
       patches: Array<[number, number, string]>,
       project: Project,
       verifiedSuggestions: Array<{
@@ -894,8 +897,9 @@ ${preview}
 
       // =============================================================================
       // OPTIMIZATION 2: HEURISTIC SKIP (comments/whitespace only)
+      // Must inspect raw unified diff (NOT wrapped `---unified_diff---` markdown).
       // =============================================================================
-      if (shouldSkipDiff(allPatchesStr)) {
+      if (rawFileDiff && shouldSkipDiff(rawFileDiff, filename)) {
         info(`Skipping ${filename}: only comments/whitespace changes`)
         lgtmCount++
         return
@@ -942,12 +946,14 @@ ${preview}
       }
 
       // Attach compact definitions of imported/called helpers from sibling PR files
-      // (zero extra GitHub API calls; prevents cross-file blind-spot false positives)
+      // (zero extra GitHub API calls; uses PR-wide pre-indexed declarations)
       const relatedContext = buildRelatedContext(
         filename,
         fileContent,
         patches,
-        siblingFiles
+        siblingFiles,
+        undefined,
+        crossFileIndex
       )
       if (relatedContext) {
         ins.relatedContext = relatedContext
@@ -984,7 +990,18 @@ ${preview}
 
       let lastIds: Ids = {}
       let previousFindings = ''
+      let fileBatchesUsed = 0
       for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+        if (
+          tierLimits.maxBatchesPerFile > 0 &&
+          fileBatchesUsed >= tierLimits.maxBatchesPerFile
+        ) {
+          info(
+            `Free tier per-file batch cap (${tierLimits.maxBatchesPerFile}) reached for ${filename}; preserving remaining batches for other files`
+          )
+          skippedFiles.push(`${filename} (per-file batch cap)`)
+          break
+        }
         if (
           tierLimits.maxBatches > 0 &&
           freeBatchesUsed >= tierLimits.maxBatches
@@ -998,6 +1015,7 @@ ${preview}
         if (tierLimits.maxBatches > 0) {
           freeBatchesUsed++
         }
+        fileBatchesUsed++
         const batch = batches[batchIndex]
         if (batches.length > 1) {
           info(
@@ -1052,6 +1070,9 @@ ${preview}
           }
           batchIns.patches += `\n---end_change_section---\n`
         }
+
+        // Cap single ultra-long lines (e.g. minified blobs) without altering raw @@ headers
+        batchIns.patches = truncateOversizedLines(batchIns.patches, 4000)
 
         // perform review for this batch
         try {
@@ -1180,11 +1201,14 @@ ${preview}
           }
           const { reviews: rawReviews } = parsed
 
-          // Pass-2 PRIX verifier: cheap model cross-checks candidate issues against the diff
+          // Pass-2 PRIX verifier: feed RAW unified diff (with real @@ headers)
+          // so line annotation and isLineInDiffHunks work accurately.
           let reviews = rawReviews
           if (rawReviews.length > 0 && process.env.OPENROUTER_ENABLE_VERIFIER !== 'false') {
-            const rawBatchPatch = batch.map(b => b[2]).join('\n')
-            const annotatedBatch = annotateDiffWithLineNumbers(rawBatchPatch)
+            const rawDiffForVerify = rawFileDiff || ''
+            const annotatedBatch = rawDiffForVerify
+              ? annotateDiffWithLineNumbers(rawDiffForVerify)
+              : batch.map(b => b[2]).join('\n')
             const verifyCandidates = rawReviews.map(r => ({
               severity: (r.severity || 'minor') as any,
               type: (r.type || 'bug') as any,
@@ -1198,7 +1222,7 @@ ${preview}
             const verified = await verifyIssues(
               verifyCandidates,
               annotatedBatch,
-              rawBatchPatch,
+              rawDiffForVerify,
               filename,
               lightBot,
               undefined,
@@ -1673,13 +1697,14 @@ ${preview}
           : options.maxFiles
 
     const reviewPromises = []
-    for (const [filename, fileContent, , patches] of prioritizedFiles) {
+    for (const [filename, fileContent, fileDiff, patches] of prioritizedFiles) {
       if (effectiveMaxFiles <= 0 || reviewPromises.length < effectiveMaxFiles) {
         reviewPromises.push(
           aiConcurrencyLimit(async () => {
             await doReview(
               filename,
               fileContent,
+              fileDiff,
               patches,
               project,
               verifiedSuggestions

@@ -1,5 +1,6 @@
 import {cleanupRateLimits} from '../rate-limiter'
 import {Bot} from '../bot'
+import {getLanguageProfile, refineLanguageProfile} from '../language-profiles'
 
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 export const SMALL_DIFF_THRESHOLD_LINES = 5
@@ -11,16 +12,63 @@ export const validationCache = new Map<
   {valid: boolean; error?: string; timestamp: number}
 >()
 
-export const shouldSkipDiff = (diff: string): boolean => {
-  for (const line of diff.split('\n')) {
+export const shouldSkipDiff = (diff: string, filename?: string): boolean => {
+  const lines = diff.split('\n')
+  const profile = refineLanguageProfile(getLanguageProfile(filename), filename, lines)
+  const bc = profile.blockComment
+  let blockDepth = 0
+
+  for (const line of lines) {
     if (!line.startsWith('+') && !line.startsWith('-')) continue
+    if (line.startsWith('+++') || line.startsWith('---')) continue
     const content = line.slice(1).trim()
     if (content === '') continue
-    const isJustComment =
-      /^\/\/.*/.test(content) ||
-      /^\/\*.*/.test(content) ||
-      /^\*.*/.test(content)
-    if (!isJustComment) return false
+
+    // Scan block comment state across lines so bare `comment */` lines skip cleanly
+    let idx = 0
+    let hasCode = false
+    while (idx < content.length) {
+      if (blockDepth > 0 && bc) {
+        if (bc.nested && content.startsWith(bc.open, idx)) {
+          blockDepth++
+          idx += bc.open.length
+          continue
+        }
+        if (content.startsWith(bc.close, idx)) {
+          blockDepth--
+          idx += bc.close.length
+          continue
+        }
+        idx++
+        continue
+      }
+      if (content[idx] === ' ' || content[idx] === '\t') {
+        idx++
+        continue
+      }
+      if (bc && content.startsWith(bc.open, idx)) {
+        blockDepth = 1
+        idx += bc.open.length
+        continue
+      }
+      let hitLineComment = false
+      for (const lc of profile.lineComments) {
+        if (content.startsWith(lc, idx)) {
+          if (lc === '#' && content[idx + 1] === '!') break // preserve shebangs
+          hitLineComment = true
+          break
+        }
+      }
+      if (hitLineComment) break
+      // Legacy fallback: bare JSDoc `*` continuation lines inside/outside hunks
+      if (idx === 0 && /^\*(?:\s|$)/.test(content) && bc?.open === '/*') {
+        break
+      }
+      hasCode = true
+      break
+    }
+
+    if (hasCode) return false
   }
   return true
 }

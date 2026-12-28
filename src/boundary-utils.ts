@@ -1,4 +1,10 @@
 import * as crypto from 'crypto'
+import {
+  getLanguageProfile,
+  isLikelyRegexStart,
+  isRustLifetimeAt,
+  type LanguageProfile
+} from './language-profiles'
 
 /**
  * Shared boundary-aware splitting, truncation, hashing, and GitHub safety helpers.
@@ -37,7 +43,7 @@ export function clampLine(line: number, totalLines: number): number {
 }
 
 const TOP_LEVEL_DECL_RE =
-  /^(?:export\s+(?:default\s+)?(?:async\s+)?(?:function|class|interface|type|const|let|var|enum)\b|(?:async\s+)?function\b|class\b|interface\b|type\s+\w+\s*=|const\s+\w+\s*=\s*(?:async\s+)?(?:\([^)]*\)|\w+)\s*=>|(?:async\s+)?def\s+\w+\s*\(|func\s+(?:\([^)]*\)\s*)?\w+\s*\(|pub\s+(?:async\s+)?fn\s+\w+|fn\s+\w+|impl\b|describe\s*\(|it\s*\(|test\s*\()/
+  /^(?:export\s+(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:function|class|interface|type|const|let|var|enum)\b|(?:module\.)?exports\.\w+\s*=|(?:async\s+)?function\b|class\b|interface\b|type\s+\w+\s*=|const\s+\w+\s*=\s*(?:async\s+)?(?:\([^)]*\)|\w+)\s*=>|(?:async\s+)?def\s+\w+\s*\(|defmodule\s+[\w.]+|def\s+\w+|func\s+(?:\([^)]*\)\s*)?\w+\s*\(|pub(?:\([^)]*\))?\s+(?:async\s+)?(?:fn|struct|enum|trait|mod)\s+\w+|fn\s+\w+|impl\b|(?:public|private|protected|internal)\s+(?:static\s+)?(?:final\s+)?(?:abstract\s+)?(?:async\s+)?(?:synchronized\s+)?(?:class|interface|enum|record|[\w<>\[\]]+\s+\w+\s*\()|local\s+function\s+\w+|CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TABLE|TRIGGER|VIEW|INDEX)\b|describe\s*\(|it\s*\(|test\s*\(|resource\s+"|module\s+"|variable\s+")/i
 
 /**
  * Strip a leading unified-diff prefix ('+', '-', or ' ') without altering content.
@@ -48,33 +54,51 @@ function stripDiffLinePrefix(line: string): string {
     : line
 }
 
+function getIndentWidth(raw: string): number {
+  let width = 0
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (ch === ' ') width += 1
+    else if (ch === '\t') width += 4
+    else break
+  }
+  return width
+}
+
 /**
- * True when a line is a standalone comment, JSDoc line, Python comment (not shebang),
- * or decorator attached immediately above a top-level declaration.
+ * True when a line is a standalone comment, docstring line, Python comment (not shebang),
+ * or decorator/attribute attached immediately above a declaration.
  */
-function isStandaloneCommentOrDecorator(raw: string): boolean {
+function isStandaloneCommentOrDecorator(
+  raw: string,
+  profile: LanguageProfile
+): boolean {
   const t = raw.trim()
   if (!t) return false
-  if (t.startsWith('//')) return true
-  if (t.startsWith('/*') || t.startsWith('*') || t.startsWith('*/')) return true
-  if (t.startsWith('#') && !t.startsWith('#!')) return true
-  if (/^@[A-Za-z_][\w.]*(?:\([^)]*\))?$/.test(t)) return true
+  if (t.startsWith('#!')) return false
+  for (const prefix of profile.commentPrefixes) {
+    if (t.startsWith(prefix)) return true
+  }
+  if (/^@[A-Za-z_][\w.]*(?:\(.*\))?$/.test(t)) return true
+  if (/^#\[[^\]]*\]$/.test(t)) return true
   return false
 }
 
 /**
  * Walk backward from a declaration line index to include contiguous leading
- * comments/JSDoc/decorators so they stay attached to their declaration.
+ * comments/JSDoc/decorators/attributes so they stay attached to their declaration.
  */
 function backtrackLeadingComments(
   lines: string[],
   declIdx: number,
   minIdx: number,
-  isDiff: boolean
+  isDiff: boolean,
+  profile: LanguageProfile
 ): number {
   let idx = declIdx
   let inBlock = false
   let blockScanned = 0
+  const maxBlockScan = 80
 
   while (idx > minIdx) {
     const prevRaw = isDiff
@@ -87,24 +111,27 @@ function backtrackLeadingComments(
     if (inBlock) {
       idx--
       blockScanned++
-      if (prevTrim.includes('/*')) {
+      if (prevTrim.includes('/*') || prevTrim.includes('<!--')) {
         inBlock = false
         blockScanned = 0
-      } else if (blockScanned > 20) {
+      } else if (blockScanned > maxBlockScan) {
         // Avoid walking blindly past an unmatched closing marker
         return declIdx
       }
       continue
     }
 
-    if (prevTrim.endsWith('*/') && !prevTrim.startsWith('/*')) {
+    if (
+      (prevTrim.endsWith('*/') && !prevTrim.startsWith('/*')) ||
+      (prevTrim.endsWith('-->') && !prevTrim.startsWith('<!--'))
+    ) {
       inBlock = true
       blockScanned = 1
       idx--
       continue
     }
 
-    if (isStandaloneCommentOrDecorator(prevRaw)) {
+    if (isStandaloneCommentOrDecorator(prevRaw, profile)) {
       idx--
       continue
     }
@@ -117,30 +144,75 @@ function backtrackLeadingComments(
 }
 
 /**
- * Update a lightweight brace-depth counter for a single line, ignoring braces
- * inside quotes and simple comments.
+ * Update a profile-aware brace-depth counter for a single line, ignoring braces
+ * inside quotes, template literals, raw strings, regex literals, lifetimes, and comments.
  */
 function scanBraceDepth(
   line: string,
-  state: {depth: number; inBlockComment: boolean; inTemplate: boolean}
+  state: {
+    depth: number
+    blockDepth: number
+    inTemplate: boolean
+    inTripleQuote: '"""' | "'''" | null
+    inDollarQuote: string | null
+  },
+  profile: LanguageProfile
 ): void {
+  const bc = profile.blockComment
   let inSingle = false
   let inDouble = false
+  let inRegex = false
+  let inRegexClass = false
 
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]
     const next = line[i + 1]
 
-    if (state.inBlockComment) {
-      if (ch === '*' && next === '/') {
-        state.inBlockComment = false
-        i++
+    if (state.blockDepth > 0 && bc) {
+      if (bc.nested && line.startsWith(bc.open, i)) {
+        state.blockDepth++
+        i += bc.open.length - 1
+      } else if (line.startsWith(bc.close, i)) {
+        state.blockDepth--
+        i += bc.close.length - 1
       }
       continue
     }
 
-    if (inSingle) {
+    if (state.inDollarQuote !== null) {
+      if (line.startsWith(state.inDollarQuote, i)) {
+        i += state.inDollarQuote.length - 1
+        state.inDollarQuote = null
+      }
+      continue
+    }
+
+    if (state.inTripleQuote !== null) {
       if (ch === '\\') i++
+      else if (line.startsWith(state.inTripleQuote, i)) {
+        i += 2
+        state.inTripleQuote = null
+      }
+      continue
+    }
+
+    if (state.inTemplate) {
+      if (profile.id === 'js_ts' && ch === '\\') i++
+      else if (ch === '`') state.inTemplate = false
+      continue
+    }
+
+    if (inRegex) {
+      if (ch === '\\') i++
+      else if (ch === '[') inRegexClass = true
+      else if (ch === ']') inRegexClass = false
+      else if (ch === '/' && !inRegexClass) inRegex = false
+      continue
+    }
+
+    if (inSingle) {
+      if (profile.doubledSingleQuoteEscape && ch === "'" && next === "'") i++
+      else if (!profile.doubledSingleQuoteEscape && ch === '\\') i++
       else if (ch === "'") inSingle = false
       continue
     }
@@ -151,29 +223,56 @@ function scanBraceDepth(
       continue
     }
 
-    if (state.inTemplate) {
-      if (ch === '\\') i++
-      else if (ch === '`') state.inTemplate = false
+    if (bc && line.startsWith(bc.open, i)) {
+      state.blockDepth = 1
+      i += bc.open.length - 1
       continue
     }
 
-    if (ch === '/' && next === '*') {
-      state.inBlockComment = true
-      i++
+    let hitLineComment = false
+    for (const lc of profile.lineComments) {
+      if (line.startsWith(lc, i)) {
+        if (lc === '//' && i > 0 && line[i - 1] === ':') break
+        hitLineComment = true
+        break
+      }
+    }
+    if (hitLineComment) break
+
+    if (profile.supportsDollarQuote && ch === '$') {
+      const dm = line.slice(i).match(/^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)
+      if (dm) {
+        state.inDollarQuote = dm[0]
+        i += dm[0].length - 1
+        continue
+      }
+    }
+
+    if (profile.supportsTripleQuotes && (ch === '"' || ch === "'")) {
+      const triple = ch === '"' ? '"""' : "'''"
+      if (line.startsWith(triple, i)) {
+        state.inTripleQuote = triple
+        i += 2
+        continue
+      }
+    }
+
+    if (profile.supportsRegexLiterals && ch === '/' && isLikelyRegexStart(line, i)) {
+      inRegex = true
+      inRegexClass = false
       continue
     }
-    if (ch === '/' && next === '/') {
-      break
-    }
+
     if (ch === "'") {
-      inSingle = true
+      if (profile.supportsLifetimes && isRustLifetimeAt(line, i)) continue
+      if (profile.supportsSingleQuoteStrings) inSingle = true
       continue
     }
     if (ch === '"') {
       inDouble = true
       continue
     }
-    if (ch === '`') {
+    if (ch === '`' && profile.supportsBacktick) {
       state.inTemplate = true
       continue
     }
@@ -185,30 +284,43 @@ function scanBraceDepth(
 
 /**
  * Truncate source code at the cleanest structural boundary (top-level declaration,
- * closing brace returning to depth 0, blank line between blocks, or newline)
- * instead of slicing mid-function or mid-line.
+ * closing brace returning to depth 0, minimum-indent drop for brace-less / unknown
+ * languages, blank line, or newline) instead of slicing mid-function or mid-line.
+ * Strictly guarantees output length <= maxLength when maxLength >= 0.
  */
 export function smartTruncateCode(
   content: string,
   maxLength: number,
-  marker = '\n... [truncated at boundary]'
+  marker = '\n... [truncated at boundary]',
+  filename?: string
 ): string {
   const normalized = normalizeNewlines(content)
   if (normalized.length <= maxLength) return normalized
   if (maxLength <= 0) return ''
+  if (maxLength <= marker.length + 20) {
+    return normalized.slice(0, maxLength)
+  }
 
-  const budget =
-    maxLength > marker.length + 20 ? maxLength - marker.length : maxLength
+  const profile = getLanguageProfile(filename)
+  const budget = maxLength - marker.length
   const lines = normalized.split('\n')
 
   let offset = 0
-  const braceState = {depth: 0, inBlockComment: false, inTemplate: false}
+  const braceState = {
+    depth: 0,
+    blockDepth: 0,
+    inTemplate: false,
+    inTripleQuote: null as '"""' | "'''" | null,
+    inDollarQuote: null as string | null
+  }
 
   let bestTopDecl = -1
   let bestCloseBrace = -1
+  let bestIndentDrop = -1
   let bestTopBlank = -1
   let bestAnyBlank = -1
   let bestNewline = -1
+  let minSeenIndent = Infinity
   const minAccept = Math.floor(budget * 0.25)
 
   for (let i = 0; i < lines.length; i++) {
@@ -219,18 +331,36 @@ export function smartTruncateCode(
     if (offset > budget) break
 
     const depthBefore = braceState.depth
+    const indent = trimmed ? getIndentWidth(line) : Infinity
+    if (trimmed && indent < minSeenIndent) minSeenIndent = indent
+
     if (i > 0 && offset >= minAccept) {
       if (depthBefore === 0 && TOP_LEVEL_DECL_RE.test(trimmed)) {
-        const backIdx = backtrackLeadingComments(lines, i, 1, false)
+        const backIdx = backtrackLeadingComments(lines, i, 1, false, profile)
         let declOffset = offset
         for (let j = i - 1; j >= backIdx; j--) {
           declOffset -= lines[j].length + 1
         }
-        if (declOffset > 0 && declOffset >= Math.floor(minAccept * 0.5)) {
-          bestTopDecl = declOffset
-        } else {
-          bestTopDecl = offset
+        bestTopDecl =
+          declOffset > 0 && declOffset >= Math.floor(minAccept * 0.5)
+            ? declOffset
+            : offset
+      } else if (
+        trimmed &&
+        !profile.braceScoped &&
+        indent <= minSeenIndent &&
+        i > 0 &&
+        lines[i - 1].trim() === ''
+      ) {
+        const backIdx = backtrackLeadingComments(lines, i, 1, false, profile)
+        let dropOffset = offset
+        for (let j = i - 1; j >= backIdx; j--) {
+          dropOffset -= lines[j].length + 1
         }
+        bestIndentDrop =
+          dropOffset > 0 && dropOffset >= Math.floor(minAccept * 0.5)
+            ? dropOffset
+            : offset
       } else if (depthBefore === 0 && trimmed === '') {
         bestTopBlank = offset
       } else if (trimmed === '') {
@@ -238,7 +368,7 @@ export function smartTruncateCode(
       }
     }
 
-    scanBraceDepth(line, braceState)
+    scanBraceDepth(line, braceState, profile)
 
     if (lineEnd <= budget) {
       bestNewline = lineEnd
@@ -258,6 +388,7 @@ export function smartTruncateCode(
   let cut = -1
   if (bestTopDecl > 0) cut = bestTopDecl
   else if (bestCloseBrace > 0) cut = bestCloseBrace
+  else if (bestIndentDrop > 0) cut = bestIndentDrop
   else if (bestTopBlank > 0) cut = bestTopBlank
   else if (bestAnyBlank > 0) cut = bestAnyBlank
   else if (bestNewline > 0) cut = bestNewline
@@ -274,6 +405,27 @@ export function smartTruncateCode(
   }
 
   return slice + marker
+}
+
+/**
+ * Cap individual extremely long lines (e.g. minified bundles/data blobs) at prompt
+ * build time without altering unified-diff `@@` line counts.
+ */
+export function truncateOversizedLines(
+  text: string,
+  maxLineChars = 4000,
+  marker = ' ... [line truncated]'
+): string {
+  if (!text || maxLineChars <= marker.length + 16) return text
+  const lines = normalizeNewlines(text).split('\n')
+  let changed = false
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].length > maxLineChars) {
+      lines[i] = lines[i].slice(0, maxLineChars - marker.length) + marker
+      changed = true
+    }
+  }
+  return changed ? lines.join('\n') : text
 }
 
 /**
@@ -333,12 +485,17 @@ export function smartTruncateText(
  * Split an oversized unified diff hunk into smaller valid hunks with accurate
  * @@ headers, cutting at function/block/blank-line boundaries instead of mid-line.
  */
-export function splitOversizedHunk(hunk: string, maxChars: number): string[] {
+export function splitOversizedHunk(
+  hunk: string,
+  maxChars: number,
+  filename?: string
+): string[] {
   const normalized = normalizeNewlines(hunk)
   if (normalized.length <= maxChars || maxChars <= 200) {
     return [normalized]
   }
 
+  const profile = getLanguageProfile(filename)
   const lines = normalized.split('\n')
   const headerMatch = lines[0]?.match(
     /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
@@ -383,6 +540,9 @@ export function splitOversizedHunk(hunk: string, maxChars: number): string[] {
     let bestDecl = -1
     let bestClose = -1
     let bestBlank = -1
+    let bestLowIndent = -1
+    let bestLowIndentVal = Infinity
+    let bestCommentBreak = -1
 
     while (idx < bodyLines.length) {
       const line = bodyLines[idx]
@@ -393,17 +553,33 @@ export function splitOversizedHunk(hunk: string, maxChars: number): string[] {
 
       const relOffset = chunkLen
       if (idx > startIdx && relOffset >= Math.floor(bodyBudget * 0.45)) {
-        const content =
-          line.startsWith('+') || line.startsWith('-') || line.startsWith(' ')
-            ? line.slice(1)
-            : line
+        const content = stripDiffLinePrefix(line)
         const trimmed = content.trim()
+        const indent = trimmed ? getIndentWidth(content) : Infinity
         if (TOP_LEVEL_DECL_RE.test(trimmed)) {
           bestDecl = idx
         } else if (trimmed === '' && !line.startsWith('\\')) {
           bestBlank = idx
-        } else if (trimmed === '}' || trimmed === '};' || trimmed === '})') {
-          bestClose = idx + 1 // include closing brace in current chunk
+        } else if (
+          trimmed === '}' ||
+          trimmed === '};' ||
+          trimmed === '})' ||
+          trimmed === 'end' ||
+          /^<\/[A-Za-z][\w.-]*>\s*$/.test(trimmed)
+        ) {
+          bestClose = idx + 1 // include closing delimiter/tag in current chunk
+        } else if (trimmed && indent <= bestLowIndentVal) {
+          // Universal fallback for monolithic functions & unknown languages:
+          // pick the LATEST line at the lowest local indentation so chunks fill
+          // near 100% of budget instead of cutting early at 45%.
+          if (indent < bestLowIndentVal) {
+            bestLowIndentVal = indent
+            bestCommentBreak = -1
+          }
+          bestLowIndent = idx
+          if (isStandaloneCommentOrDecorator(content, profile)) {
+            bestCommentBreak = idx
+          }
         }
       }
 
@@ -414,9 +590,24 @@ export function splitOversizedHunk(hunk: string, maxChars: number): string[] {
     let splitEnd = idx
     if (idx < bodyLines.length) {
       if (bestDecl > startIdx) {
-        splitEnd = backtrackLeadingComments(bodyLines, bestDecl, startIdx + 1, true)
-      } else if (bestClose > startIdx && bestClose <= idx) splitEnd = bestClose
-      else if (bestBlank > startIdx) splitEnd = bestBlank
+        splitEnd = backtrackLeadingComments(bodyLines, bestDecl, startIdx + 1, true, profile)
+      } else if (bestClose > startIdx && bestClose <= idx) {
+        splitEnd = bestClose
+      } else if (bestBlank > startIdx) {
+        splitEnd = bestBlank
+      } else if (bestCommentBreak > startIdx) {
+        splitEnd = bestCommentBreak
+      } else if (bestLowIndent > startIdx) {
+        splitEnd = backtrackLeadingComments(bodyLines, bestLowIndent, startIdx + 1, true, profile)
+      }
+      // Never end a chunk on a dangling standalone comment or decorator/attribute
+      let backGuard = 0
+      while (splitEnd > startIdx + 1 && backGuard < 8) {
+        const lastRaw = stripDiffLinePrefix(bodyLines[splitEnd - 1])
+        if (!isStandaloneCommentOrDecorator(lastRaw, profile)) break
+        splitEnd--
+        backGuard++
+      }
     }
 
     const slice = bodyLines.slice(startIdx, splitEnd)

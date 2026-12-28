@@ -29,11 +29,13 @@ export interface PackedDiffResult {
 }
 
 /**
- * Rough, zero-dependency token estimator (~3.8 chars per token for code diffs).
+ * Rough, zero-dependency token estimator (~2.65 chars per token for line-numbered
+ * code diffs; conservative even on dense ASM/Clojure/Erlang/YAML syntax so
+ * multi-chunk batch packing avoids overflowing model/tier budgets).
  */
 export function estimateTokens(text: string): number {
   if (!text) return 0
-  return Math.ceil(text.length / 3.8)
+  return Math.ceil(text.length / 2.65)
 }
 
 /**

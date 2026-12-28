@@ -260,8 +260,31 @@ export function extractFileMetadata(
       }
     })
   } else if (language === 'python') {
+    let inPyImport = false
+    let pyImportModule = ''
     lines.forEach((line, idx) => {
       const lineNo = idx + 1
+      const trimmed = line.trim()
+      if (inPyImport) {
+        if (trimmed.includes(')')) {
+          inPyImport = false
+          pyImportModule = ''
+        } else {
+          const item = trimmed.replace(/,$/, '').split(/\s+as\s+/)[0].trim()
+          if (item && !item.startsWith('#') && pyImportModule) {
+            imports.push(`${pyImportModule}.${item}`)
+          }
+        }
+        return
+      }
+      const multiImp = line.match(/^\s*from\s+([A-Za-z0-9_.]+)\s+import\s*\((.*)$/)
+      if (multiImp) {
+        pyImportModule = multiImp[1]
+        imports.push(pyImportModule)
+        if (!pyImportModule.startsWith('.')) dependencies.push(pyImportModule.split('.')[0])
+        if (!multiImp[2].includes(')')) inPyImport = true
+        return
+      }
       const imp = line.match(/^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import|import\s+([A-Za-z0-9_.]+))/)
       if (imp) {
         const target = imp[1] || imp[2]
@@ -337,8 +360,32 @@ export function extractFileMetadata(
       else if (sqlDel) dbRefs.push({table: sqlDel[1].toLowerCase(), operation: 'delete', line: lineNo})
     })
   } else if (language === 'rust') {
+    let inRustUse = false
+    let rustUseRoot = ''
     lines.forEach((line, idx) => {
       const lineNo = idx + 1
+      const trimmed = line.trim()
+      if (inRustUse) {
+        if (trimmed.includes('}')) {
+          inRustUse = false
+          rustUseRoot = ''
+        } else if (trimmed && !trimmed.startsWith('//')) {
+          const item = trimmed.replace(/,$/, '').trim()
+          if (item && rustUseRoot) imports.push(`${rustUseRoot}::${item}`)
+        }
+        return
+      }
+      const useMulti = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([A-Za-z0-9_:]+)::\{(.*)$/)
+      if (useMulti) {
+        rustUseRoot = useMulti[1]
+        const root = rustUseRoot.split('::')[0]
+        imports.push(rustUseRoot)
+        if (root && !['std', 'core', 'alloc', 'crate', 'self', 'super'].includes(root)) {
+          dependencies.push(root)
+        }
+        if (!useMulti[2].includes('}')) inRustUse = true
+        return
+      }
       const useImp = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([A-Za-z0-9_:{}*, ]+);/)
       if (useImp) {
         const root = useImp[1].trim().split('::')[0]
@@ -372,6 +419,15 @@ export function extractFileMetadata(
         const exported = /\bpublic\b/.test(line)
         symbols.push({name: cls[1], kind: 'class', line: lineNo, exported})
         if (exported) exports.push(cls[1])
+      } else {
+        const method = line.match(
+          /^\s*(?:public|private|protected|internal)\s+(?:(?:static|final|abstract|override|virtual|async|synchronized|suspend|fun)\s+)*(?:[\w<>\[\]?,.]+\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/
+        )
+        if (method && !['if', 'for', 'while', 'switch', 'catch', 'return', 'new', 'super', 'this'].includes(method[1])) {
+          const exported = /\bpublic\b/.test(line)
+          symbols.push({name: method[1], kind: 'function', line: lineNo, exported})
+          if (exported) exports.push(method[1])
+        }
       }
       const mapping = line.match(/@(Get|Post|Put|Patch|Delete)Mapping\s*\(\s*(?:value\s*=\s*)?["']([^"']+)["']/)
       if (mapping) routes.push({method: mapping[1].toUpperCase(), path: mapping[2], line: lineNo})
