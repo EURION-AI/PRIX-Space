@@ -71,25 +71,26 @@ export async function dispatch(payload: any, send: (p: any) => Promise<any>) {
   })
   const request = {...payload}
   if (!hold) {
-    // Allow optional OPENROUTER_FREE_MODELS override while keeping healthy live-tested
-    // :free models ahead of openrouter/free (which can route to tiny 1.7B models).
+    // Allow OPENROUTER_FREE_MODELS override while keeping openrouter/free as last fallback.
     const configuredFree = (process.env.OPENROUTER_FREE_MODELS || '')
       .split(',')
       .map(m => m.trim())
       .filter(Boolean)
-    const defaultFree = [
-      'nvidia/nemotron-3.5-lightning:free',
-      'nvidia/nemotron-3.5-super-vl:free',
-      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-      'particle-ai/particle-1:free'
-    ]
-    const baseChain = configuredFree.length > 0 ? configuredFree : defaultFree
-    const chain = Array.from(new Set([...baseChain, 'openrouter/free']))
-    request.model = chain[0]
-    if (chain.length > 1) request.models = chain.slice(1)
-    else delete request.models
+    if (configuredFree.length > 0) {
+      const chain = Array.from(new Set([...configuredFree, 'openrouter/free']))
+      request.model = chain[0]
+      if (chain.length > 1) request.models = chain.slice(1)
+      else delete request.models
+    } else {
+      request.model = 'openrouter/free'
+      delete request.models
+    }
   } else if (mode === 'lite') {
-    request.model = 'deepseek/deepseek-v4.1-flash-1214'
+    request.model =
+      process.env.OPENROUTER_LITE_MODEL?.trim() ||
+      process.env.OPENROUTER_PAID_MODEL?.trim() ||
+      process.env.OPENROUTER_MODEL?.trim() ||
+      request.model
     delete request.models
   }
   const providerCfg = {...payload.provider}
@@ -98,18 +99,18 @@ export async function dispatch(payload: any, send: (p: any) => Promise<any>) {
     delete providerCfg.require_parameters
     delete providerCfg.order
     delete providerCfg.allow_fallbacks
-  } else if (String(request.model || '').startsWith('deepseek/')) {
-    // Paid DeepSeek traffic is pinned strictly to 1214 with explicit provider failover order.
-    const providerOrder = (process.env.OPENROUTER_PROVIDER_ORDER || 'primalabs,modelrun,wafer')
-      .split(',')
-      .map(s => s.trim().toLowerCase())
-      .filter(Boolean)
-    request.model = 'deepseek/deepseek-v4.1-flash-1214'
-    delete request.models
-    delete providerCfg.sort
-    if (providerOrder.length > 0) {
-      providerCfg.order = providerOrder
-      providerCfg.allow_fallbacks = true
+  } else {
+    const orderRaw = process.env.OPENROUTER_PROVIDER_ORDER?.trim()
+    if (orderRaw) {
+      const providerOrder = orderRaw
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean)
+      if (providerOrder.length > 0) {
+        delete providerCfg.sort
+        providerCfg.order = providerOrder
+        providerCfg.allow_fallbacks = true
+      }
     }
   }
   request.provider = {

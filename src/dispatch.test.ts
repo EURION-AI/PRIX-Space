@@ -62,19 +62,27 @@ describe('model admission and settlement', () => {
   })
   test.each([
     [0.74, 'primary'],
-    [0.75, 'deepseek/deepseek-v4.1-flash-1214'],
-    [0.76, 'deepseek/deepseek-v4.1-flash-1214'],
-    [1, 'nvidia/nemotron-3.5-lightning:free']
+    [0.75, 'primary'],
+    [0.76, 'primary'],
+    [1, 'openrouter/free']
   ] as const)('spent %s routes to %s', async (spend, model) => {
-    const send = jest.fn().mockResolvedValue({usage: {cost: spend === 1 ? 0 : 0.001, total_tokens: 57}})
-    await run(spend, send)
-    const req = send.mock.calls[0][0]
-    expect(req.model).toBe(model)
-    if (spend >= 0.75 && spend < 1) expect(req.models).toBeUndefined()
-    if (spend === 1) expect(req.models).toContain('openrouter/free')
-    expect(
-      mockSql.mock.calls.find(([s]) => s.includes('ai_reserved_usd=ai_reserved_usd-'))?.[1].slice(0, 4)
-    ).toEqual([5, expect.any(Number), spend === 1 ? 0 : 0.001, 57])
+    const prevLite = process.env.OPENROUTER_LITE_MODEL
+    const prevFree = process.env.OPENROUTER_FREE_MODELS
+    delete process.env.OPENROUTER_LITE_MODEL
+    delete process.env.OPENROUTER_FREE_MODELS
+    try {
+      const send = jest.fn().mockResolvedValue({usage: {cost: spend === 1 ? 0 : 0.001, total_tokens: 57}})
+      await run(spend, send)
+      const req = send.mock.calls[0][0]
+      expect(req.model).toBe(model)
+      if (spend >= 0.75) expect(req.models).toBeUndefined()
+      expect(
+        mockSql.mock.calls.find(([s]) => s.includes('ai_reserved_usd=ai_reserved_usd-'))?.[1].slice(0, 4)
+      ).toEqual([5, expect.any(Number), spend === 1 ? 0 : 0.001, 57])
+    } finally {
+      if (prevLite !== undefined) process.env.OPENROUTER_LITE_MODEL = prevLite
+      if (prevFree !== undefined) process.env.OPENROUTER_FREE_MODELS = prevFree
+    }
   })
   test('free is always zero-price, drops require_parameters, and supports OPENROUTER_FREE_MODELS override', async () => {
     const prev = process.env.OPENROUTER_FREE_MODELS
@@ -88,8 +96,8 @@ describe('model admission and settlement', () => {
         request: 0,
         image: 0
       })
-      expect(send.mock.calls[0][0].model).toBe('nvidia/nemotron-3.5-lightning:free')
-      expect(send.mock.calls[0][0].models).toContain('openrouter/free')
+      expect(send.mock.calls[0][0].model).toBe('openrouter/free')
+      expect(send.mock.calls[0][0].models).toBeUndefined()
       expect(send.mock.calls[0][0].provider.require_parameters).toBeUndefined()
 
       process.env.OPENROUTER_FREE_MODELS = 'qwen/free-a, google/free-b'

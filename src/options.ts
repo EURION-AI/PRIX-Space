@@ -52,9 +52,7 @@ export class Options {
   strictMode: boolean // When true, posts style/naming issues. When false, skips them to avoid "eslint bot syndrome"
 
   static getEnvModel(): string {
-    return (
-      process.env.OPENROUTER_MODEL?.trim() || 'deepseek/deepseek-v4.1-flash-1214'
-    )
+    return process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free'
   }
 
   static getEnvLightModel(): string {
@@ -109,8 +107,10 @@ export class Options {
   static get PAID_PRIMARY_MODEL(): string {
     return Options.getEnvPaidModel()
   }
-  // Paid fallback if primary fails (pinned strictly to 1214)
-  static readonly PAID_FALLBACK_MODEL = 'deepseek/deepseek-v4.1-flash-1214'
+  // Paid fallback if primary fails (env-driven)
+  static get PAID_FALLBACK_MODEL(): string {
+    return Options.getEnvPaidModel()
+  }
 
   static get PAID_REVIEW_FALLBACKS(): string[] {
     return Options.getEnvFallbackModels()
@@ -128,9 +128,9 @@ export class Options {
     return Options.getEnvPaidModel()
   }
 
-  static readonly HEAVY_MODELS = [
-    'deepseek/deepseek-v4.1-flash-1214'
-  ]
+  static get HEAVY_MODELS(): string[] {
+    return [Options.getEnvPaidModel(), ...Options.getEnvFallbackModels()].filter(Boolean)
+  }
 
   static readonly LIGHT_MODELS = [
     'llama-3.1-8b-instant',
@@ -169,9 +169,9 @@ export class Options {
 
     systemMessage = '',
 
-    lightModel = 'deepseek/deepseek-v4.1-flash-1214',
+    lightModel = Options.getEnvLightModel(),
 
-    heavyModel = 'deepseek/deepseek-v4.1-flash-1214',
+    heavyModel = Options.getEnvPaidModel(),
 
     modelTemperature = '0.0',
 
@@ -183,7 +183,7 @@ export class Options {
 
     githubConcurrencyLimit = '6',
 
-    apiBaseUrl = 'https://openrouter.ai/api/v1',
+    apiBaseUrl = process.env.API_BASE_URL || 'https://openrouter.ai/api/v1',
 
     language = 'en-US',
 
@@ -351,7 +351,7 @@ export class AIOptions {
   tokenLimits: TokenLimits
 
   constructor(
-    model = 'deepseek/deepseek-v4.1-flash-1214',
+    model = Options.getEnvModel(),
     tokenLimits: TokenLimits | null = null
   ) {
     this.model = model

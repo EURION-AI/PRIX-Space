@@ -252,8 +252,8 @@ export class Bot {
     const sort = process.env.OPENROUTER_PROVIDER_SORT?.trim()
     const orderRaw = process.env.OPENROUTER_PROVIDER_ORDER?.trim()
     const cfg: Record<string, any> = {}
-    if (this.currentModel.startsWith('deepseek/') || orderRaw) {
-      const order = (orderRaw || 'primalabs,modelrun,wafer')
+    if (orderRaw && this.currentModel.startsWith('deepseek/')) {
+      const order = orderRaw
         .split(',')
         .map(s => s.trim().toLowerCase())
         .filter(Boolean)
@@ -347,10 +347,9 @@ export class Bot {
     // Request usage metadata (including exact USD cost when available)
     payload.usage = {include: true}
 
-    // Disable hidden chain-of-thought by default on standard completions so reasoning
-    // models (DeepSeek v4.1 Flash, Nemotron 3.5) respond 4x-14x faster without burning
-    // completion tokens into empty content. Set OPENROUTER_DISABLE_REASONING=false to override.
-    if (process.env.OPENROUTER_DISABLE_REASONING !== 'false') {
+    // Optional env flag to disable hidden chain-of-thought on standard completions
+    // (cuts latency & cost dramatically on reasoning models).
+    if (process.env.OPENROUTER_DISABLE_REASONING === 'true') {
       payload.reasoning = {enabled: false}
     }
 

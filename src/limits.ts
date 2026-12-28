@@ -4,7 +4,7 @@ export class TokenLimits {
   responseTokens: number
   knowledgeCutOff: string
 
-  constructor(model = 'deepseek/deepseek-v4.1-flash-1214') {
+  constructor(model = process.env.OPENROUTER_MODEL || 'openrouter/free') {
     this.knowledgeCutOff = '2023-12-01'
 
     // Default for modern large context models
