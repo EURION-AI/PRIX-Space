@@ -4,7 +4,7 @@ export class TokenLimits {
   responseTokens: number
   knowledgeCutOff: string
 
-  constructor(model = 'openai/gpt-oss-120b:free') {
+  constructor(model = 'deepseek/deepseek-v4.1-flash-1214') {
     this.knowledgeCutOff = '2023-12-01'
 
     // Default for modern large context models

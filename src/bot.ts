@@ -337,6 +337,13 @@ export class Bot {
     // Request usage metadata (including exact USD cost when available)
     payload.usage = {include: true}
 
+    // Disable hidden chain-of-thought by default on standard completions so reasoning
+    // models (DeepSeek v4.1 Flash, Nemotron 3.5) respond 4x-14x faster without burning
+    // completion tokens into empty content. Set OPENROUTER_DISABLE_REASONING=false to override.
+    if (process.env.OPENROUTER_DISABLE_REASONING !== 'false') {
+      payload.reasoning = {enabled: false}
+    }
+
     const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0)
     const MAX_PAYLOAD_CHARS = 120000
     if (totalChars > MAX_PAYLOAD_CHARS) {

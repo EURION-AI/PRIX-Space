@@ -53,7 +53,7 @@ export class Options {
 
   static getEnvModel(): string {
     return (
-      process.env.OPENROUTER_MODEL?.trim() || 'openai/gpt-oss-120b:free'
+      process.env.OPENROUTER_MODEL?.trim() || 'deepseek/deepseek-v4.1-flash-1214'
     )
   }
 
@@ -104,9 +104,8 @@ export class Options {
   }
 
   static readonly FREE_TIER_MODELS = [
-    'openai/gpt-oss-120b:free',
-    'openai/gpt-oss-20b',
-    'qwen/qwen3-235b-a22b-2507'
+    'deepseek/deepseek-v4-flash-0731',
+    'deepseek/deepseek-v4.1-flash'
   ]
 
   // Primary model for paid tier (env-overridable)
@@ -114,7 +113,7 @@ export class Options {
     return Options.getEnvPaidModel()
   }
   // Paid fallback if primary fails
-  static readonly PAID_FALLBACK_MODEL = 'openai/gpt-oss-120b'
+  static readonly PAID_FALLBACK_MODEL = 'deepseek/deepseek-v4-flash-0731'
 
   static get PAID_REVIEW_FALLBACKS(): string[] {
     return Options.getEnvFallbackModels()
@@ -133,13 +132,9 @@ export class Options {
   }
 
   static readonly HEAVY_MODELS = [
-    'openai/gpt-oss-120b',
-
-    'openai/gpt-oss-120b:free',
-
-    'qwen/qwen3-235b-a22b-2507',
-
-    'openai/gpt-oss-20b'
+    'deepseek/deepseek-v4.1-flash-1214',
+    'deepseek/deepseek-v4-flash-0731',
+    'deepseek/deepseek-v4.1-flash'
   ]
 
   static readonly LIGHT_MODELS = [
@@ -179,9 +174,9 @@ export class Options {
 
     systemMessage = '',
 
-    lightModel = 'openai/gpt-oss-120b:free',
+    lightModel = 'deepseek/deepseek-v4.1-flash-1214',
 
-    heavyModel = 'openai/gpt-oss-120b:free',
+    heavyModel = 'deepseek/deepseek-v4.1-flash-1214',
 
     modelTemperature = '0.0',
 
@@ -193,7 +188,7 @@ export class Options {
 
     githubConcurrencyLimit = '6',
 
-    apiBaseUrl = 'https://api.groq.com/openai/v1',
+    apiBaseUrl = 'https://openrouter.ai/api/v1',
 
     language = 'en-US',
 
@@ -361,7 +356,7 @@ export class AIOptions {
   tokenLimits: TokenLimits
 
   constructor(
-    model = 'openai/gpt-oss-120b:free',
+    model = 'deepseek/deepseek-v4.1-flash-1214',
     tokenLimits: TokenLimits | null = null
   ) {
     this.model = model
