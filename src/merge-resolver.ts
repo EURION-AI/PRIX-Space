@@ -351,7 +351,16 @@ export async function runMergeResolution(params: {
   const resolutionBranch = `prix/resolve-pr-${prNumber}-${shortSha}-${shortBase}`
   const tempDir = path.join(tmpdir(), `prix-merge-${crypto.randomUUID()}`)
   const askpassPath = path.join(tmpdir(), `.git-askpass-${crypto.randomUUID()}${process.platform === 'win32' ? '.cmd' : ''}`)
-  const askpassEnv = {GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.username', GIT_CONFIG_VALUE_0: 'x-access-token', GIT_ASKPASS: askpassPath, GIT_TERMINAL_PROMPT: '0'}
+  const existingCfgCount = Number(process.env.GIT_CONFIG_COUNT || 0)
+  const safeCfgIdx = Number.isInteger(existingCfgCount) && existingCfgCount >= 0 ? existingCfgCount : 0
+  const askpassEnv: NodeJS.ProcessEnv = {
+    GIT_CONFIG_COUNT: String(safeCfgIdx + 1),
+    [`GIT_CONFIG_KEY_${safeCfgIdx}`]: 'credential.username',
+    [`GIT_CONFIG_VALUE_${safeCfgIdx}`]: 'x-access-token',
+    GIT_ASKPASS: askpassPath,
+    GIT_TERMINAL_PROMPT: '0'
+  }
+  const GIT_NETWORK_TIMEOUT_MS = 60_000
 
   const fail = (
     status: 'needs_manual' | 'failed',
@@ -388,14 +397,15 @@ export async function runMergeResolution(params: {
     let cloneRes = prixSpawn(
       'git',
       ['clone', '--quiet', '--no-checkout', '--filter=blob:none', baseCloneUrl, '.'],
-      {cwd: tempDir, env: askpassEnv}
+      {cwd: tempDir, env: askpassEnv, timeout: GIT_NETWORK_TIMEOUT_MS}
     )
     if (cloneRes.status !== 0) {
       rmSync(tempDir, {recursive: true, force: true})
       mkdirSync(tempDir, {recursive: true})
       cloneRes = prixSpawn('git', ['clone', '--quiet', '--no-checkout', baseCloneUrl, '.'], {
         cwd: tempDir,
-        env: askpassEnv
+        env: askpassEnv,
+        timeout: GIT_NETWORK_TIMEOUT_MS
       })
     }
     if (cloneRes.status !== 0) {
@@ -404,7 +414,8 @@ export async function runMergeResolution(params: {
 
     const fetchBase = prixSpawn('git', ['fetch', '--quiet', 'origin', baseSha], {
       cwd: tempDir,
-      env: askpassEnv
+      env: askpassEnv,
+      timeout: GIT_NETWORK_TIMEOUT_MS
     })
     if (fetchBase.status !== 0) {
       return fail('failed', `Failed to fetch target branch commit (${baseRef}).`)
@@ -412,7 +423,8 @@ export async function runMergeResolution(params: {
 
     let fetchHead = prixSpawn('git', ['fetch', '--quiet', 'origin', `refs/pull/${prNumber}/head`], {
       cwd: tempDir,
-      env: askpassEnv
+      env: askpassEnv,
+      timeout: GIT_NETWORK_TIMEOUT_MS
     })
     if (fetchHead.status === 0) {
       const fetchedSha = prixSpawn('git', ['rev-parse', 'FETCH_HEAD'], {cwd: tempDir}).stdout.trim()
