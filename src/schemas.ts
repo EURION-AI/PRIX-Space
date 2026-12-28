@@ -220,7 +220,17 @@ export function parseStructuredResponse(raw: string): {
 
   let jsonStr = cleanedRaw
 
-  const jsonMatch = cleanedRaw.match(/```(?:json|jsonl|ndjson)?\s*([\s\S]*?)\s*```/i)
+  // Unwrap double-encoded JSON strings returned by some OpenRouter providers
+  if (jsonStr.startsWith('"') && jsonStr.endsWith('"')) {
+    try {
+      const unwrapped = JSON.parse(jsonStr)
+      if (typeof unwrapped === 'string' && (unwrapped.includes('{') || unwrapped.includes('['))) {
+        jsonStr = unwrapped.trim()
+      }
+    } catch {}
+  }
+
+  const jsonMatch = jsonStr.match(/```(?:json|jsonl|ndjson)?\s*([\s\S]*?)\s*```/i)
   if (jsonMatch) {
     jsonStr = jsonMatch[1].trim()
   }

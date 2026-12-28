@@ -196,9 +196,17 @@ function runSemgrep(filePath: string): StaticAnalysisFinding[] {
  * Lightweight fallback heuristics for security/runtime footguns when CLI
  * linters are not installed.
  */
-function runLightHeuristics(content: string, ext: string): StaticAnalysisFinding[] {
+function runLightHeuristics(content: string, ext: string, filename = ''): StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = []
   const lines = content.split('\n')
+  const isJsTs = ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx' || ext === 'mjs' || ext === 'cjs'
+  const isTestOrSpec = /(?:^|\/)(?:tests?|__tests__|spec)\/|\.(?:test|spec)\.[a-z0-9]+$/i.test(
+    filename.replace(/\\/g, '/')
+  )
+  const usesHmac = isJsTs && /\bcreateHmac\s*\(/.test(content)
+  const hasTimingSafeEqual = isJsTs && /\btimingSafeEqual\s*\(/.test(content)
+  const hasProtoGuard = /__proto__|prototype|constructor/.test(content)
+  const hasPathContainment = /\.startsWith\s*\(/.test(content)
 
   lines.forEach((line, idx) => {
     const lineNum = idx + 1
@@ -217,7 +225,7 @@ function runLightHeuristics(content: string, ext: string): StaticAnalysisFinding
       })
     }
 
-    if (ext === 'ts' || ext === 'tsx' || ext === 'js' || ext === 'jsx') {
+    if (isJsTs) {
       if (/dangerouslySetInnerHTML/.test(line)) {
         findings.push({
           line: lineNum,
@@ -235,6 +243,125 @@ function runLightHeuristics(content: string, ext: string): StaticAnalysisFinding
           rule: 'sql-injection',
           tool: 'heuristic'
         })
+      }
+
+      // Timing-unsafe HMAC/signature comparison (skip .length, null/undefined/bool checks, and timingSafeEqual files)
+      if (
+        usesHmac &&
+        !hasTimingSafeEqual &&
+        /\b(?:sig(?:nature)?|expected|digest|mac|hmac)\b(?!\.length)\s*[!=]==\s*(?!(?:null|undefined|true|false)\b)[a-zA-Z_$][\w$]*/i.test(
+          line
+        )
+      ) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Timing-unsafe signature comparison — use crypto.timingSafeEqual()',
+          rule: 'timing-unsafe-comparison',
+          tool: 'heuristic'
+        })
+      }
+
+      // Auth token persisted in browser localStorage/sessionStorage
+      if (
+        !isTestOrSpec &&
+        /\b(?:localStorage|sessionStorage)\??\.setItem\s*\(\s*['"`][^'"`]*(?:token|jwt|session|secret|credential|auth|api[_-]?key|bearer)[^'"`]*['"`]/i.test(
+          line
+        )
+      ) {
+        findings.push({
+          line: lineNum,
+          severity: 'warning',
+          message: 'Auth token stored in browser storage — vulnerable to XSS; prefer HttpOnly cookies',
+          rule: 'insecure-token-storage',
+          tool: 'heuristic'
+        })
+      }
+
+      // Secret/token passed in URL query string
+      if (!isTestOrSpec && /[?&](?:access_token|auth_token|api_key|bearer|token|secret)=\s*\$\{/i.test(line)) {
+        findings.push({
+          line: lineNum,
+          severity: 'warning',
+          message: 'Credential or token passed in URL query string — may leak via logs or Referer headers',
+          rule: 'token-in-query-string',
+          tool: 'heuristic'
+        })
+      }
+
+      // Unencoded query parameter interpolated into request URL
+      if (/[?&][a-zA-Z0-9_-]+=\$\{(?!\s*encodeURIComponent\s*\()[^}]*\bquery\.[a-zA-Z0-9_]+[^}]*\}/.test(line)) {
+        findings.push({
+          line: lineNum,
+          severity: 'warning',
+          message: 'Unencoded query parameter interpolated into URL — wrap with encodeURIComponent()',
+          rule: 'unencoded-query-param',
+          tool: 'heuristic'
+        })
+      }
+
+      // Path traversal via fs.*(path.join(..., userVar)) without basename or startsWith guard
+      if (
+        /\bfs\.(?:readFile|readFileSync|createReadStream)\s*\(\s*path\.join\s*\([^,]+,\s*(?!path\.basename\s*\()/.test(
+          line
+        ) &&
+        !hasPathContainment
+      ) {
+        findings.push({
+          line: lineNum,
+          severity: 'error',
+          message: 'Possible path traversal — validate resolved path starts with allowed root directory',
+          rule: 'path-traversal',
+          tool: 'heuristic'
+        })
+      }
+
+      // Unbounded while (true) loop containing retry/continue in async context
+      if (/\bwhile\s*\(\s*true\s*\)/.test(line)) {
+        const window = lines.slice(idx, idx + 12).join('\n')
+        if (/\bcontinue\b/.test(window) && !/\bbreak\b/.test(window) && /\bawait\b/.test(window)) {
+          findings.push({
+            line: lineNum,
+            severity: 'warning',
+            message: 'Unbounded while(true) retry loop — add a maximum attempt limit and backoff',
+            rule: 'unbounded-retry-loop',
+            tool: 'heuristic'
+          })
+        }
+      }
+
+      // Prototype pollution risk in dynamic object merge without key guard
+      if (!isTestOrSpec && /\bObject\.keys\s*\(/.test(line) && !hasProtoGuard) {
+        const window = lines.slice(idx, idx + 12).join('\n')
+        if (/\[\s*key\s*\]\s*=/.test(window) && /\bmerge\w*\s*\(/i.test(window)) {
+          findings.push({
+            line: lineNum,
+            severity: 'error',
+            message: 'Possible prototype pollution — block __proto__, constructor, and prototype keys',
+            rule: 'prototype-pollution-risk',
+            tool: 'heuristic'
+          })
+        }
+      }
+
+      // Unescaped template literal interpolation inside HTML element
+      const htmlTagMatch = !isTestOrSpec
+        ? line.match(/`[^`]*<[a-z][a-z0-9-]*[^>]*\$\{[^}]+\}[^`]*`/i)
+        : null
+      if (htmlTagMatch) {
+        const interpolations = [...htmlTagMatch[0].matchAll(/\$\{([^}]+)\}/g)].map(m => m[1].trim())
+        const hasUnescaped = interpolations.some(
+          expr => !/^(?:escapeHtml|escape|sanitize|DOMPurify\.sanitize)\s*\(/.test(expr)
+        )
+        if (hasUnescaped) {
+          findings.push({
+            line: lineNum,
+            severity: 'error',
+            message: 'Unescaped value interpolated into HTML template literal — possible XSS risk',
+            rule: 'xss-template-html',
+            tool: 'heuristic'
+          })
+        }
       }
     }
 
@@ -279,7 +406,7 @@ export async function analyzeStatic(
     findings.push(...cliFindings)
   }
 
-  findings.push(...runLightHeuristics(content, ext))
+  findings.push(...runLightHeuristics(content, ext, filename))
 
   // Deduplicate identical (line, rule) findings
   const seen = new Set<string>()

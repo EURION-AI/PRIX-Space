@@ -51,4 +51,77 @@ describe('static-analyzer', () => {
     ])
     expect(out).toContain('ERROR [heuristic] line 12 [no-eval]: Boom')
   })
+
+  test('detects timing-unsafe HMAC, token storage, query token, unbounded retry, proto pollution, path traversal, unencoded query, and HTML XSS', async () => {
+    const hmacCode = [
+      "const crypto = require('node:crypto')",
+      "const expected = crypto.createHmac('sha256', secret).update(body).digest('hex')",
+      'return expected === signature'
+    ].join('\n')
+    expect((await analyzeStatic(hmacCode, 'src/webhook.js')).findings.map(f => f.rule)).toContain(
+      'timing-unsafe-comparison'
+    )
+
+    const sessionCode = [
+      "globalThis.localStorage?.setItem('auth_token', token)",
+      'const u = `${base}/dl?token=${encodeURIComponent(token)}`',
+      'while (true) { try { return await client.get() } catch { continue } }',
+      'for (const key of Object.keys(incoming)) { target[key] = incoming[key]; mergeState(target[key], incoming[key]) }'
+    ].join('\n')
+    const sessionRules = (await analyzeStatic(sessionCode, 'src/client-session.js')).findings.map(f => f.rule)
+    expect(sessionRules).toEqual(
+      expect.arrayContaining([
+        'insecure-token-storage',
+        'token-in-query-string',
+        'unbounded-retry-loop',
+        'prototype-pollution-risk'
+      ])
+    )
+
+    const apiCode = "const header = fs.readFileSync(path.join('/app/exports', template), 'utf8')"
+    expect((await analyzeStatic(apiCode, 'src/routes/api.js')).findings.map(f => f.rule)).toContain(
+      'path-traversal'
+    )
+
+    const proxyCode = "const p = `/admin/export-orders?template=${query.template || 'default.csv'}`"
+    expect((await analyzeStatic(proxyCode, 'src/routes/proxy.js')).findings.map(f => f.rule)).toContain(
+      'unencoded-query-param'
+    )
+
+    const htmlCode = 'return `<div class="preview" data-code="${code}">${note}</div>`'
+    expect((await analyzeStatic(htmlCode, 'src/views/banner.js')).findings.map(f => f.rule)).toContain(
+      'xss-template-html'
+    )
+  })
+
+  test('avoids false positives on safe patterns and test files', async () => {
+    const safeHmac = [
+      "const crypto = require('node:crypto')",
+      "const expected = crypto.createHmac('sha256', secret).update(body).digest()",
+      'return expected.length === actual.length && crypto.timingSafeEqual(expected, actual)'
+    ].join('\n')
+    expect((await analyzeStatic(safeHmac, 'src/safe.js')).findings).toHaveLength(0)
+
+    const nullCheckHmac = [
+      "const crypto = require('node:crypto')",
+      "const expected = crypto.createHmac('sha256', secret).update(body).digest('hex')",
+      'if (signature === undefined || signature === null) return false'
+    ].join('\n')
+    expect((await analyzeStatic(nullCheckHmac, 'src/nullcheck.js')).findings).toHaveLength(0)
+
+    const safeStorage = "globalThis.localStorage?.setItem('theme_mode', 'dark')"
+    expect((await analyzeStatic(safeStorage, 'src/prefs.js')).findings).toHaveLength(0)
+
+    const safeHtml = 'return `<span class="badge">${escapeHtml(label)}</span>`'
+    expect((await analyzeStatic(safeHtml, 'src/badge.js')).findings).toHaveLength(0)
+
+    const safeMerge = [
+      "const BLOCKED = new Set(['__proto__', 'constructor', 'prototype'])",
+      'for (const key of Object.keys(incoming)) { if (BLOCKED.has(key)) continue; target[key] = merge(target[key], incoming[key]) }'
+    ].join('\n')
+    expect((await analyzeStatic(safeMerge, 'src/merge.js')).findings).toHaveLength(0)
+
+    const testHtml = 'const html = `<div class="preview">${raw}</div>`'
+    expect((await analyzeStatic(testHtml, 'tests/banner.test.js')).findings).toHaveLength(0)
+  })
 })

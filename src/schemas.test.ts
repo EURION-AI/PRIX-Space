@@ -75,4 +75,26 @@ describe('parseStructuredResponse (provider-agnostic)', () => {
     expect(res.data?.issues).toHaveLength(1)
     expect(res.data?.issues[0].title).toBe('NaN date bypass')
   })
+
+  it('unwraps double-encoded JSON strings returned by some providers', () => {
+    const inner = JSON.stringify({
+      issues: [
+        {
+          severity: 'major',
+          type: 'security',
+          title: 'Timing attack',
+          description: 'Non-constant comparison',
+          impact: 'Timing oracle',
+          confidence: 0.9,
+          startLine: 10,
+          endLine: 10
+        }
+      ],
+      confidence: 0.9
+    })
+    const res = parseStructuredResponse(JSON.stringify(inner))
+    expect(res.success).toBe(true)
+    expect(res.data?.issues).toHaveLength(1)
+    expect(res.data?.issues[0].title).toBe('Timing attack')
+  })
 })

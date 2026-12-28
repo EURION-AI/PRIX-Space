@@ -794,6 +794,7 @@ ${previewLines}${truncatedNote}
 
     // failed reviews array
     const reviewsFailed: string[] = []
+    const filesWithIssues = new Set<string>()
     let lgtmCount = 0
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
@@ -1017,17 +1018,38 @@ ${previewLines}${truncatedNote}
 
           if (response === '') {
             emptyResponseCount++
+            reviewsFailed.push(`${filename} (empty AI response)`)
             info(`review: nothing obtained from AI for batch ${batchIndex + 1} (${filename})`)
             continue
           }
 
-          const { reviews: rawReviews, parserFailed } = parseReview(
+          let parsed = parseReview(
             response,
             batch,
             options.debug,
             filename
           )
-          if (parserFailed) parserFailureCount++
+          // Retry once on unparseable free-tier output (e.g. reasoning-only or truncated JSON)
+          if (parsed.parserFailed) {
+            info(`review: unparseable AI response for batch ${batchIndex + 1} (${filename}), retrying once`)
+            const [retryResponse] = await selectedBot.chat(actualPrompt, {})
+            if (retryResponse === '') {
+              emptyResponseCount++
+              reviewsFailed.push(`${filename} (empty AI response on retry)`)
+              continue
+            }
+            parsed = parseReview(
+              retryResponse,
+              batch,
+              options.debug,
+              filename
+            )
+            if (parsed.parserFailed) {
+              parserFailureCount++
+              reviewsFailed.push(`${filename} (unparseable AI response)`)
+            }
+          }
+          const { reviews: rawReviews } = parsed
 
           // Pass-2 PRIX verifier: cheap model cross-checks candidate issues against the diff
           let reviews = rawReviews
@@ -1397,6 +1419,7 @@ ${previewLines}${truncatedNote}
                 !review.comment.includes('looks good to me')
               if (isActualIssue) {
                 issueCount++ // Only count actual issues
+                filesWithIssues.add(filename)
               }
               // Summary-only delivery: counted in issues but no inline comment
               if (
@@ -1528,6 +1551,11 @@ ${previewLines}${truncatedNote}
     // Auto-fix PRs are now only created via explicit !prix fix command
     // See: https://github.com/.../prix-ai/issues/XXX
 
+    const affectedFiles =
+      filesWithIssues.size > 0
+        ? Array.from(filesWithIssues)
+        : filesAndChanges.map(([filename]) => filename)
+
     statusMsg += `
 ${reviewsFailed.length > 0
         ? `<details>
@@ -1566,9 +1594,9 @@ ${lgtmCount > 0
 ${reviewCount > 0
         ? `### 🛠 Fix all issues instantly
 
-${filesAndChanges
+${affectedFiles
           .slice(0, 5)
-          .map(([filename]) => `- \`${filename}\``)
+          .map(filename => `- \`${filename}\``)
           .join('\n')}
 
 
@@ -1577,7 +1605,7 @@ ${filesAndChanges
 `
         : ''
       }### 📂 Files affected
-${filesAndChanges.map(([filename]) => `- \`${filename}\``).join('\n')}
+${affectedFiles.map(filename => `- \`${filename}\``).join('\n')}
 
 ---
 `
