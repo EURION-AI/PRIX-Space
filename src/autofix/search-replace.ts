@@ -20,7 +20,7 @@ export interface SearchReplaceResult {
 }
 
 const BLOCK_REGEX =
-  /<<<<<<< SEARCH\r?\n([\s\S]*?)\r?\n=======\r?\n([\s\S]*?)\r?\n>>>>>>> REPLACE/g
+  /<<<<<<< SEARCH\r?\n([\s\S]*?)\r?\n=======\r?\n([\s\S]*?)(?:\r?\n)?>>>>>>> REPLACE/g
 
 /**
  * Parse one or more SEARCH/REPLACE blocks from LLM output.
@@ -46,7 +46,7 @@ export function parseSearchReplaceBlocks(text: string): SearchReplaceBlock[] {
  * Detect whether a string contains at least one SEARCH/REPLACE block.
  */
 export function hasSearchReplaceBlocks(text: string): boolean {
-  return /<<<<<<< SEARCH\r?\n[\s\S]*?\r?\n=======\r?\n[\s\S]*?\r?\n>>>>>>> REPLACE/.test(
+  return /<<<<<<< SEARCH\r?\n[\s\S]*?\r?\n=======\r?\n[\s\S]*?(?:\r?\n)?>>>>>>> REPLACE/.test(
     text
   )
 }
