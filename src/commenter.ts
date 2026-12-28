@@ -1085,7 +1085,7 @@ ${chain}
   }
 
   async getAllCommitIds(): Promise<string[]> {
-    const allCommits = []
+    const allCommits: string[] = []
     let page = 1
     let commits
     if (context && context.payload && context.payload.pull_request != null) {
@@ -1101,7 +1101,7 @@ ${chain}
           ...commits.data.map((commit: {sha: string}) => commit.sha)
         )
         page++
-      } while (commits.data.length > 0)
+      } while (commits.data.length === 100 && page <= 10)
     }
     return allCommits
   }
