@@ -303,9 +303,11 @@ export const createRemedyPR = async ({
       }
 
       const fileSuggestions = suggestionsByFile[filename]
-      const fullPatch = fileSuggestions.find(
-        s => s.fullPatchedContent
-      )?.fullPatchedContent
+      const fullPatchedItems = fileSuggestions.filter(s => s.fullPatchedContent)
+      const fullPatch =
+        fullPatchedItems.length > 0
+          ? fullPatchedItems[fullPatchedItems.length - 1].fullPatchedContent
+          : undefined
       const content = fullPatch || fs.readFileSync(absFilename, 'utf8')
       const lines = content.split('\n')
 
@@ -313,7 +315,7 @@ export const createRemedyPR = async ({
         (a, b) => b.startLine - a.startLine
       )
       for (const s of sortedSuggestions) {
-        if (fullPatch && s.fullPatchedContent) continue
+        if (fullPatch) continue
         const fixContent = s.suggestion || s.remedy || ''
         if (!fixContent.trim()) {
           warning(
@@ -389,9 +391,12 @@ export const createRemedyPR = async ({
       for (const s of fixes) {
         const key = s.filename || 'unknown'
         if (!byFile[key]) byFile[key] = []
-        const preview = (s.suggestion || s.description || s.remedy || '')
+        const rawPreview = (s.description || s.suggestion || s.remedy || '')
           .split('\n')[0]
           .substring(0, 60)
+        const preview = rawPreview.startsWith('<<<<<<<')
+          ? 'Targeted SEARCH/REPLACE patch'
+          : rawPreview
         const trimmed = preview.length >= 60 ? preview + '...' : preview
         const emoji =
           s.severity === 'critical'
@@ -505,6 +510,7 @@ ${
         prNumber,
         `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`
       )
+      if (commitSHA) markProcessed(repoFullName, commitSHA)
       return {
         success: true,
         prNumber: newPR.number,
