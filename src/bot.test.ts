@@ -219,4 +219,22 @@ describe('PRIX OpenRouter Bot (buildFallbackChain & chatWithTools)', () => {
     expect(res).toEqual(['', {}])
     expect(mockCreate).toHaveBeenCalledTimes(1)
   })
+
+  it('skips JSON mode fallback when strict json_schema times out', async () => {
+    const {z} = require('zod')
+    mockCreate.mockRejectedValueOnce(new Error('Request timed out.'))
+
+    const options = new Options(false, false, false, '10', false, false, [], '', 'openrouter/free', 'openrouter/free', '0', '1', '5000', '2', '2')
+    const bot = new Bot(options, new AIOptions('openrouter/free'))
+    const result = await bot.chatStructured(
+      'system',
+      'user',
+      z.object({ok: z.boolean()}),
+      'test_schema',
+      {type: 'object', properties: {ok: {type: 'boolean'}}, required: ['ok'], additionalProperties: false}
+    )
+
+    expect(result).toBeNull()
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+  })
 })

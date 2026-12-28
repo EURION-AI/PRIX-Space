@@ -478,8 +478,15 @@ export class Bot {
         const parsed = parseCandidate(text)
         if (parsed !== null) return parsed
       } catch (err: any) {
+        const msg = String(err?.message || err)
+        if (/\b(?:timed?\s*out|timeout|aborted|abort)\b/i.test(msg)) {
+          warning(
+            `Strict json_schema timed out on ${this.currentModel}; skipping JSON fallback so caller fails open cleanly: ${msg}`
+          )
+          return null
+        }
         warning(
-          `Strict json_schema failed on ${this.currentModel}, falling back to JSON mode: ${err?.message || err}`
+          `Strict json_schema failed on ${this.currentModel}, falling back to JSON mode: ${msg}`
         )
       }
     }

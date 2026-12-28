@@ -73,6 +73,18 @@ describe('robustness regressions', () => {
       expect(cleaned).not.toContain('trailing note')
     })
 
+    it('omits comment-only added lines without shifting subsequent line numbers', () => {
+      const patch = [
+        '@@ -1,0 +1,4 @@',
+        '+const a = 1',
+        '+// standalone comment',
+        '+   ',
+        '+const b = 2'
+      ].join('\n')
+      const cleaned = cleanAndCondenseHunk(patch)
+      expect(cleaned).toBe('+ 1: const a = 1\n+ 4: const b = 2')
+    })
+
     it('collapses multi-line imports including middle specifier lines', () => {
       const patch = [
         '@@ -1,8 +1,8 @@',

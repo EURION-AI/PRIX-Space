@@ -184,7 +184,7 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
       }
       flushImports()
 
-      if (cleanContent.trim().length === 0 && prefix === ' ') {
+      if (cleanContent.trim().length === 0) {
         newLine++
         continue
       }
