@@ -77,10 +77,11 @@ export async function dispatch(payload: any, send: (p: any) => Promise<any>) {
       .map(m => m.trim())
       .filter(Boolean)
     if (configuredFree.length > 0) {
-      const chain = Array.from(new Set([...configuredFree, 'openrouter/free']))
+      // OpenRouter enforces max 3 items in `models` (request.model + 2 fallbacks, or 3 total in models).
+      const deduped = Array.from(new Set(configuredFree.filter(m => m !== 'openrouter/free')))
+      const chain = [...deduped.slice(0, 2), 'openrouter/free']
       request.model = chain[0]
-      if (chain.length > 1) request.models = chain.slice(1)
-      else delete request.models
+      request.models = chain.slice(1)
     } else {
       request.model = 'openrouter/free'
       delete request.models

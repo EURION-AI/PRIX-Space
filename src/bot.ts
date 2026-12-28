@@ -336,7 +336,8 @@ export class Bot {
     }
 
     if (allModels.length > 1) {
-      payload.models = allModels
+      // OpenRouter enforces a hard maximum of 3 entries in `models`.
+      payload.models = allModels.slice(0, 3)
     }
     if (provider) {
       payload.provider = provider
@@ -530,7 +531,8 @@ export class Bot {
         usage: {include: true}
       }
       if (allModels.length > 0) {
-        payload.models = [targetModel, ...allModels]
+        // OpenRouter enforces a hard maximum of 3 entries in `models`.
+        payload.models = Array.from(new Set([targetModel, ...allModels])).slice(0, 3)
       }
       if (provider) {
         payload.provider = provider
