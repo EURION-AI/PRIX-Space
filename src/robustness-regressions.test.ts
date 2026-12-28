@@ -441,4 +441,83 @@ describe('robustness regressions', () => {
       expect(res.kept).toHaveLength(2)
     })
   })
+
+  describe('env-driven review tier limits', () => {
+    const savedEnv: Record<string, string | undefined> = {}
+    const keys = [
+      'PRIX_FREE_MAX_LINES',
+      'PRIX_FREE_MAX_FILES',
+      'PRIX_FREE_HUNK_MAX_CHARS',
+      'PRIX_FREE_MAX_BATCH_TOKENS',
+      'PRIX_FREE_MAX_BATCHES',
+      'PRIX_FREE_CONCURRENCY',
+      'PRIX_STARTER_MAX_LINES',
+      'PRIX_PRO_SOFT_MAX_LINES',
+      'PRIX_HARD_MAX_LINES',
+      'PRIX_PAID_HUNK_MAX_CHARS',
+      'PRIX_PAID_MAX_BATCH_TOKENS'
+    ]
+
+    beforeEach(() => {
+      for (const k of keys) {
+        savedEnv[k] = process.env[k]
+        delete process.env[k]
+      }
+    })
+
+    afterEach(() => {
+      for (const k of keys) {
+        if (savedEnv[k] === undefined) delete process.env[k]
+        else process.env[k] = savedEnv[k]
+      }
+    })
+
+    it('returns conservative Free defaults and full Paid defaults', () => {
+      const {getReviewTierLimits} = require('./limits')
+      const free = getReviewTierLimits('free')
+      expect(free).toMatchObject({
+        isFreeTier: true,
+        maxLinesFree: 1000,
+        maxFiles: 12,
+        hunkMaxChars: 12000,
+        maxBatchTokens: 8000,
+        maxBatches: 6,
+        concurrency: 2
+      })
+      const pro = getReviewTierLimits('pro')
+      expect(pro).toMatchObject({
+        isFreeTier: false,
+        maxLinesStarter: 30000,
+        maxLinesProSoft: 50000,
+        maxLinesHardCap: 60000,
+        maxFiles: 0,
+        hunkMaxChars: 24000,
+        maxBatchTokens: 40000,
+        maxBatches: 0,
+        concurrency: 0
+      })
+    })
+
+    it('honors env overrides and ignores invalid values', () => {
+      const {getReviewTierLimits} = require('./limits')
+      process.env.PRIX_FREE_MAX_LINES = '1500'
+      process.env.PRIX_FREE_MAX_FILES = '10'
+      process.env.PRIX_FREE_HUNK_MAX_CHARS = 'invalid'
+      process.env.PRIX_FREE_MAX_BATCH_TOKENS = '6000'
+      process.env.PRIX_FREE_MAX_BATCHES = '4'
+      process.env.PRIX_FREE_CONCURRENCY = '1'
+      process.env.PRIX_PAID_HUNK_MAX_CHARS = '20000'
+
+      const free = getReviewTierLimits('free')
+      expect(free.maxLinesFree).toBe(1500)
+      expect(free.maxFiles).toBe(10)
+      expect(free.hunkMaxChars).toBe(12000)
+      expect(free.maxBatchTokens).toBe(6000)
+      expect(free.maxBatches).toBe(4)
+      expect(free.concurrency).toBe(1)
+
+      const pro = getReviewTierLimits('pro')
+      expect(pro.hunkMaxChars).toBe(20000)
+    })
+  })
 })

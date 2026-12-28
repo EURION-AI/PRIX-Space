@@ -31,7 +31,7 @@ const debug: (...args: any[]) => void =
 
 import pLimit from 'p-limit'
 import { Bot, Ids } from './bot'
-import { TokenLimits } from './limits'
+import { TokenLimits, getReviewTierLimits } from './limits'
 import { getAiLimit } from './concurrency'
 import { Commenter, setCommenterContext, startReviewTimer } from './commenter'
 import {
@@ -208,7 +208,12 @@ export const codeReview = async (
     info(`Failed to read architectural rules: ${e}`)
   }
 
-  const aiConcurrencyLimit = getAiLimit(options.concurrencyLimit)
+  const tierLimits = getReviewTierLimits(plan)
+  const aiConcurrencyLimit =
+    tierLimits.concurrency > 0
+      ? pLimit(Math.min(tierLimits.concurrency, Math.max(1, options.concurrencyLimit)))
+      : getAiLimit(options.concurrencyLimit)
+  let freeBatchesUsed = 0
   const githubConcurrencyLimit = pLimit(options.githubConcurrencyLimit)
 
   let lightweightRecommendations: string[] = [] // Store for later posting after reviews complete
@@ -415,30 +420,34 @@ export const codeReview = async (
     )
     : 0
 
-  // Plan-based line limit enforcement
+  // Plan-based line limit enforcement (env-driven via PRIX_*_MAX_LINES)
   if (!forceOversizeReview || !['pro','pro_plus','team'].includes(plan||'')) {
-    if (plan === 'free' && totalLinesChanged > 1000) {
+    if (plan === 'free' && totalLinesChanged > tierLimits.maxLinesFree) {
       info(
-        `Skipping PR #${prNumber}: free tier limit (1000 lines) exceeded: ${totalLinesChanged} lines`
+        `Skipping PR #${prNumber}: free tier limit (${tierLimits.maxLinesFree} lines) exceeded: ${totalLinesChanged} lines`
       )
       await commenter.comment(
         '❌ **PR Too Large for Free Tier**\n\nThis PR has **' +
         totalLinesChanged +
-        ' lines** changed, which exceeds the free tier limit of **1,000 lines**.\n\n🚀 **Upgrade to Starter or Pro** → https://www.prixai.xyz/dashboard/settings/billing\n🎁 **Get PRIX Free Forever** through our Affiliate Program → https://www.prixai.xyz/affiliate',
+        ' lines** changed, which exceeds the free tier limit of **' +
+        tierLimits.maxLinesFree.toLocaleString() +
+        ' lines**.\n\n🚀 **Upgrade to Starter or Pro** → https://www.prixai.xyz/dashboard/settings/billing\n🎁 **Get PRIX Free Forever** through our Affiliate Program → https://www.prixai.xyz/affiliate',
         'PR_TOO_LARGE',
         'create'
       )
       return { verifiedSuggestions: [], skipped: true }
     }
 
-    if (plan === 'starter' && totalLinesChanged > 30000) {
+    if (plan === 'starter' && totalLinesChanged > tierLimits.maxLinesStarter) {
       info(
-        `Skipping PR #${prNumber}: starter tier limit (30000 lines) exceeded: ${totalLinesChanged} lines`
+        `Skipping PR #${prNumber}: starter tier limit (${tierLimits.maxLinesStarter} lines) exceeded: ${totalLinesChanged} lines`
       )
       await commenter.comment(
         '❌ **PR Too Large for Starter Tier**\n\nThis PR has **' +
         totalLinesChanged +
-        ' lines** changed, which exceeds the Starter tier limit of **30,000 lines**.\n\n🚀 **Upgrade to Pro** → https://www.prixai.xyz/dashboard/settings/billing',
+        ' lines** changed, which exceeds the Starter tier limit of **' +
+        tierLimits.maxLinesStarter.toLocaleString() +
+        ' lines**.\n\n🚀 **Upgrade to Pro** → https://www.prixai.xyz/dashboard/settings/billing',
         'PR_TOO_LARGE',
         'create'
       )
@@ -447,11 +456,11 @@ export const codeReview = async (
 
     if (
       ['pro','pro_plus','team'].includes(plan||'') &&
-      totalLinesChanged > 50000 &&
-      totalLinesChanged <= 60000
+      totalLinesChanged > tierLimits.maxLinesProSoft &&
+      totalLinesChanged <= tierLimits.maxLinesHardCap
     ) {
       info(
-        `PR #${prNumber}: pro tier 50k limit hit — ${totalLinesChanged} lines, instructing to use !prix review`
+        `PR #${prNumber}: pro tier ${tierLimits.maxLinesProSoft} limit hit — ${totalLinesChanged} lines, instructing to use !prix review`
       )
       await commenter.comment(
         '⚠️ **Large PR Detected**\n\nThis PR has **' +
@@ -464,15 +473,17 @@ export const codeReview = async (
     }
   }
 
-  // Universal hard cap at 60k (even force review cannot bypass)
-  if (totalLinesChanged > 60000) {
+  // Universal hard cap (even force review cannot bypass)
+  if (totalLinesChanged > tierLimits.maxLinesHardCap) {
     info(
-      `Skipping PR #${prNumber}: hard 60k cap exceeded: ${totalLinesChanged} lines`
+      `Skipping PR #${prNumber}: hard ${tierLimits.maxLinesHardCap} cap exceeded: ${totalLinesChanged} lines`
     )
     await commenter.comment(
       '❌ **PR Exceeds Maximum Size**\n\nThis PR has **' +
       totalLinesChanged +
-      ' lines** changed, which exceeds our maximum review capacity of **60,000 lines**. This PR was likely vibe-coded — please split it into multiple smaller PRs for better review quality.\n\nIf you believe this is a mistake, contact us at support@prixai.xyz or visit https://www.prixai.xyz/feedback',
+      ' lines** changed, which exceeds our maximum review capacity of **' +
+      tierLimits.maxLinesHardCap.toLocaleString() +
+      ' lines**. This PR was likely vibe-coded — please split it into multiple smaller PRs for better review quality.\n\nIf you believe this is a mistake, contact us at support@prixai.xyz or visit https://www.prixai.xyz/feedback',
       'PR_TOO_LARGE',
       'create'
     )
@@ -712,7 +723,7 @@ export const codeReview = async (
 
         const patches: Array<[number, number, string]> = []
         const rawHunks = splitPatch(file.patch).flatMap(h =>
-          splitOversizedHunk(h, 24000)
+          splitOversizedHunk(h, tierLimits.hunkMaxChars)
         )
         for (const patch of rawHunks) {
           const patchLines = patchStartEndLine(patch)
@@ -951,7 +962,10 @@ ${preview}
         const patchTokens = getTokenCount(patch[2])
         const maxBatchTokens = Math.max(
           2000,
-          Math.min(40000, options.heavyTokenLimits.requestTokens - baseTokens)
+          Math.min(
+            tierLimits.maxBatchTokens,
+            options.heavyTokenLimits.requestTokens - baseTokens
+          )
         )
         if (
           currentBatchTokens + patchTokens > maxBatchTokens &&
@@ -971,6 +985,19 @@ ${preview}
       let lastIds: Ids = {}
       let previousFindings = ''
       for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+        if (
+          tierLimits.maxBatches > 0 &&
+          freeBatchesUsed >= tierLimits.maxBatches
+        ) {
+          info(
+            `Free tier batch cap (${tierLimits.maxBatches}) reached; skipping remaining batches for ${filename}`
+          )
+          skippedFiles.push(`${filename} (batch cap)`)
+          break
+        }
+        if (tierLimits.maxBatches > 0) {
+          freeBatchesUsed++
+        }
         const batch = batches[batchIndex]
         if (batches.length > 1) {
           info(
@@ -1032,8 +1059,12 @@ ${preview}
 
           // Token budget enforcement: truncate patches dynamically based on model limits
           const modelLimits = new TokenLimits(selectedBot.getCurrentModel())
-          // Safely scale target budget to 90% of maximum model request tokens, capped at 60,000 tokens for safety
-          const dynamicLimit = Math.min(Math.floor(modelLimits.requestTokens * 0.9), 60000)
+          // Safely scale target budget to 90% of maximum model request tokens, capped by tier budget
+          const dynamicLimit = Math.min(
+            Math.floor(modelLimits.requestTokens * 0.9),
+            tierLimits.maxBatchTokens,
+            60000
+          )
 
           const promptTokens = getTokenCount(actualPrompt)
           if (promptTokens > dynamicLimit) {
@@ -1634,9 +1665,16 @@ ${preview}
       return scoreB - scoreA
     })
 
+    const effectiveMaxFiles =
+      tierLimits.maxFiles > 0 && options.maxFiles > 0
+        ? Math.min(options.maxFiles, tierLimits.maxFiles)
+        : tierLimits.maxFiles > 0
+          ? tierLimits.maxFiles
+          : options.maxFiles
+
     const reviewPromises = []
     for (const [filename, fileContent, , patches] of prioritizedFiles) {
-      if (options.maxFiles <= 0 || reviewPromises.length < options.maxFiles) {
+      if (effectiveMaxFiles <= 0 || reviewPromises.length < effectiveMaxFiles) {
         reviewPromises.push(
           aiConcurrencyLimit(async () => {
             await doReview(
@@ -1671,6 +1709,17 @@ ${reviewsFailed.length > 0
 
 * ${reviewsFailed.join('\n* ')}
 
+</details>
+`
+        : ''
+      }
+${skippedFiles.length > 0
+        ? `<details>
+<summary>Files skipped due to ${tierLimits.isFreeTier ? 'free-tier ' : ''}PR size/batch limits (${skippedFiles.length})</summary>
+
+* ${skippedFiles.join('\n* ')}
+
+${tierLimits.isFreeTier ? 'Upgrade to Starter or Pro for full large-PR coverage → https://www.prixai.xyz/dashboard/settings/billing' : ''}
 </details>
 `
         : ''

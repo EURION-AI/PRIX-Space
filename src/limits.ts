@@ -45,3 +45,54 @@ export class TokenLimits {
     return `max_tokens=${this.maxTokens}, request_tokens=${this.requestTokens}, response_tokens=${this.responseTokens}`
   }
 }
+
+export interface ReviewTierLimits {
+  isFreeTier: boolean
+  /** Max total changed lines allowed on a PR (before hard skip). */
+  maxLinesFree: number
+  maxLinesStarter: number
+  maxLinesProSoft: number
+  maxLinesHardCap: number
+  /** Max files reviewed per PR after filtering (0 = unlimited). */
+  maxFiles: number
+  /** Max chars per single unified diff hunk before boundary-aware splitting. */
+  hunkMaxChars: number
+  /** Max input tokens allowed per LLM review batch. */
+  maxBatchTokens: number
+  /** Max LLM review batch calls per PR (0 = unlimited). */
+  maxBatches: number
+  /** Per-PR concurrent AI review calls on Free (0 = use global concurrency). */
+  concurrency: number
+}
+
+function readIntEnv(name: string, fallback: number, min = 0): number {
+  const raw = process.env[name]
+  if (raw == null || raw.trim() === '') return fallback
+  const parsed = parseInt(raw.trim(), 10)
+  if (!Number.isFinite(parsed) || parsed < min) return fallback
+  return parsed
+}
+
+/**
+ * Env-driven review diff/chunk/batch/concurrency limits.
+ * Defaults preserve Paid throughput while keeping Free-tier :free calls reliable.
+ */
+export function getReviewTierLimits(plan?: string | null): ReviewTierLimits {
+  const isFreeTier = (plan || '').trim().toLowerCase() === 'free'
+  return {
+    isFreeTier,
+    maxLinesFree: readIntEnv('PRIX_FREE_MAX_LINES', 1000, 1),
+    maxLinesStarter: readIntEnv('PRIX_STARTER_MAX_LINES', 30000, 1),
+    maxLinesProSoft: readIntEnv('PRIX_PRO_SOFT_MAX_LINES', 50000, 1),
+    maxLinesHardCap: readIntEnv('PRIX_HARD_MAX_LINES', 60000, 1),
+    maxFiles: isFreeTier ? readIntEnv('PRIX_FREE_MAX_FILES', 12, 0) : 0,
+    hunkMaxChars: isFreeTier
+      ? readIntEnv('PRIX_FREE_HUNK_MAX_CHARS', 12000, 500)
+      : readIntEnv('PRIX_PAID_HUNK_MAX_CHARS', 24000, 500),
+    maxBatchTokens: isFreeTier
+      ? readIntEnv('PRIX_FREE_MAX_BATCH_TOKENS', 8000, 1000)
+      : readIntEnv('PRIX_PAID_MAX_BATCH_TOKENS', 40000, 1000),
+    maxBatches: isFreeTier ? readIntEnv('PRIX_FREE_MAX_BATCHES', 6, 0) : 0,
+    concurrency: isFreeTier ? readIntEnv('PRIX_FREE_CONCURRENCY', 2, 1) : 0
+  }
+}
