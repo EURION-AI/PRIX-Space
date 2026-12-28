@@ -8,7 +8,11 @@
  *   Review Issue → Extract Context → Build Prompt → LLM Generates Patch → Safe Apply → Verify
  */
 
-import {extractIssueContextAPI, IssueLocation} from './api-context-extractor'
+import {
+  extractIssueContextAPI,
+  detectLanguageFromFilename,
+  IssueLocation
+} from './api-context-extractor'
 import {ApiCheckout} from '../api-checkout'
 import {
   buildAutofixPrompt,
@@ -59,7 +63,8 @@ export async function processIssueForAutofix(
   location: IssueLocation,
   options: AutofixOptions,
   llmClient: any, // Your Bot class or similar
-  probotContext?: any // Optional probotContext for API checkout
+  probotContext?: any, // Optional probotContext for API checkout
+  applyCheckout?: ApiCheckout // Optional overlaid checkout so context reads unshifted original lines
 ): Promise<AutofixResult> {
   console.log(
     `[AUTOFIX] Processing ${issue.category}/${issue.severity} issue in ${location.filename}:${location.startLine}`
@@ -133,7 +138,10 @@ export async function processIssueForAutofix(
     dryRun: options.dryRun
   }
 
-  const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)
+  const patchResult = await applyPatchAPI(
+    applyCheckout || options.apiCheckout,
+    patchRequest
+  )
 
   if (!patchResult.success) {
     console.log(`[AUTOFIX] Patch failed: ${patchResult.error}`)
@@ -382,6 +390,7 @@ interface FunctionIssueGroup {
   functionStartLine: number
   functionEndLine: number
   functionCode: string
+  imports?: string[]
   issues: Array<{issue: IssueDetails; location: IssueLocation}>
 }
 
@@ -421,6 +430,7 @@ export async function groupIssuesByFunction(
         functionStartLine: func.startLine,
         functionEndLine: func.endLine,
         functionCode: func.code,
+        imports: context.imports,
         issues: []
       })
     }
@@ -439,7 +449,8 @@ function buildMultiIssuePrompt(
   functionName: string,
   filename: string,
   language: string,
-  issues: IssueDetails[]
+  issues: IssueDetails[],
+  imports?: string[]
 ): string {
   const parts: string[] = []
 
@@ -461,12 +472,22 @@ function buildMultiIssuePrompt(
   parts.push(``)
   parts.push(`OUTPUT FORMAT:`)
   parts.push(
-    `Return ONLY the complete, fixed function ready to be copy-pasted.`
+    `Return ONLY minimal <<<<<<< SEARCH / ======= / >>>>>>> REPLACE block(s) with verbatim SEARCH lines that uniquely match the function above.`
+  )
+  parts.push(
+    `To delete lines, leave the section between ======= and >>>>>>> REPLACE empty.`
   )
   parts.push(``)
   parts.push(`CURRENT FUNCTION: ${functionName}`)
   parts.push(`File: ${filename}`)
   parts.push(``)
+  if (imports && imports.length > 0) {
+    parts.push(`CURRENT IMPORTS:`)
+    parts.push('```' + language)
+    parts.push(imports.join('\n'))
+    parts.push('```')
+    parts.push(``)
+  }
   parts.push(`FUNCTION CODE:`)
   parts.push('```' + language)
   parts.push(functionCode)
@@ -486,12 +507,14 @@ function buildMultiIssuePrompt(
   parts.push(``)
   parts.push(`REQUIREMENTS:`)
   parts.push(`- Fix ALL ${issues.length} issues listed above`)
+  parts.push(`- Replace code IN-PLACE — NEVER append a duplicate function/method definition`)
+  parts.push(`- If your fix introduces a new package/module/helper not listed in CURRENT IMPORTS, include a separate SEARCH/REPLACE block updating the import block`)
   parts.push(`- Ensure fixes don't conflict with each other`)
-  parts.push(`- Preserve all existing behavior not related to the issues`)
-  parts.push(`- Return the complete fixed function`)
-  parts.push(`- NO explanations, ONLY code`)
+  parts.push(`- Preserve all existing behavior, parameter names, and rounding/integer math not related to the issues`)
+  parts.push(`- Return ONLY minimal SEARCH/REPLACE block(s)`)
+  parts.push(`- NO explanations, NO markdown fences`)
   parts.push(``)
-  parts.push(`RETURN THE FIXED FUNCTION NOW:`)
+  parts.push(`RETURN THE SEARCH/REPLACE BLOCK(S) NOW:`)
 
   return parts.join('\n')
 }
@@ -511,7 +534,28 @@ export async function processGroupedIssues(
   const groups = await groupIssuesByFunction(issues, options)
   console.log(`[AUTOFIX] Grouped into ${groups.length} function groups`)
 
-  const allResults: AutofixResult[] = []
+  // Track original input indices so returned results always align with caller's `issues` array
+  const resultByIndex = new Map<number, AutofixResult>()
+  const indexByItem = new Map<
+    {issue: IssueDetails; location: IssueLocation},
+    number
+  >()
+  issues.forEach((item, idx) => indexByItem.set(item, idx))
+
+  // In-memory overlay so sequential groups touching the same file build on prior patches in dryRun mode
+  const fileOverlay = new Map<string, string>()
+  const overlaidCheckout: ApiCheckout = Object.create(options.apiCheckout)
+  overlaidCheckout.getFile = async (filename: string) => {
+    const base = await options.apiCheckout.getFile(filename)
+    if (fileOverlay.has(filename)) {
+      return {...base, content: fileOverlay.get(filename)!}
+    }
+    return base
+  }
+  const overlaidOptions: AutofixOptions = {
+    ...options,
+    apiCheckout: overlaidCheckout
+  }
 
   for (const group of groups) {
     const {
@@ -527,21 +571,28 @@ export async function processGroupedIssues(
       `[AUTOFIX] Processing group: ${functionName} (${groupIssues.length} issues)`
     )
 
-    // If single issue, use normal flow
+    // If single issue, use normal flow: extract context from UNSHIFTED original `options`,
+    // apply SEARCH/REPLACE patch onto cumulative `overlaidCheckout` so earlier edits never shift line numbers!
     if (groupIssues.length === 1) {
       const result = await processIssueForAutofix(
         groupIssues[0].issue,
         groupIssues[0].location,
         options,
-        llmClient
+        llmClient,
+        undefined,
+        overlaidCheckout
       )
-      allResults.push(result)
+      if (result.success && result.patchResult?.modifiedContent) {
+        fileOverlay.set(filename, result.patchResult.modifiedContent)
+      }
+      const idx = indexByItem.get(groupIssues[0])
+      if (idx !== undefined) resultByIndex.set(idx, result)
       continue
     }
 
     // Multiple issues - process together
     const issueDetails = groupIssues.map(g => g.issue)
-    const language = filename.endsWith('.ts') ? 'typescript' : 'javascript'
+    const language = detectLanguageFromFilename(filename)
 
     // Filters REMOVED by user request
     const fixableIssues = issueDetails.filter(issue => {
@@ -550,15 +601,18 @@ export async function processGroupedIssues(
 
     if (fixableIssues.length === 0) {
       console.log(`[AUTOFIX] No fixable issues in group ${functionName}`)
-      for (const {issue, location} of groupIssues) {
-        allResults.push({
-          success: false,
-          issue,
-          location,
-          fixable: false,
-          category: issue.category,
-          error: 'Not autofixable'
-        })
+      for (const item of groupIssues) {
+        const idx = indexByItem.get(item)
+        if (idx !== undefined) {
+          resultByIndex.set(idx, {
+            success: false,
+            issue: item.issue,
+            location: item.location,
+            fixable: false,
+            category: item.issue.category,
+            error: 'Not autofixable'
+          })
+        }
       }
       continue
     }
@@ -569,7 +623,8 @@ export async function processGroupedIssues(
       functionName,
       filename,
       language,
-      fixableIssues
+      fixableIssues,
+      group.imports
     )
 
     console.log(
@@ -596,57 +651,73 @@ export async function processGroupedIssues(
         functionEndLine,
         newCode: generatedCode,
         language,
-        dryRun: options.dryRun
+        dryRun: overlaidOptions.dryRun
       }
 
-      const patchResult = await applyPatchAPI(options.apiCheckout, patchRequest)
+      const patchResult = await applyPatchAPI(
+        overlaidOptions.apiCheckout,
+        patchRequest
+      )
 
       if (!patchResult.success) {
         throw new Error(`Patch failed: ${patchResult.error}`)
+      }
+
+      if (patchResult.modifiedContent) {
+        fileOverlay.set(filename, patchResult.modifiedContent)
       }
 
       console.log(`[AUTOFIX] ✓ Applied multi-fix to ${functionName}`)
 
       // Mark all fixable issues as success
       for (const issue of fixableIssues) {
-        const location = groupIssues.find(g => g.issue === issue)!.location
-        allResults.push({
-          success: true,
-          issue,
-          location,
-          fixable: true,
-          category: issue.category,
-          llmResponse: generatedCode,
-          patchResult
-        })
+        const item = groupIssues.find(g => g.issue === issue)!
+        const idx = indexByItem.get(item)
+        if (idx !== undefined) {
+          resultByIndex.set(idx, {
+            success: true,
+            issue: item.issue,
+            location: item.location,
+            fixable: true,
+            category: issue.category,
+            llmResponse: generatedCode,
+            patchResult
+          })
+        }
       }
 
       // Mark non-fixable issues as failed
       for (const issue of issueDetails.filter(
         i => !fixableIssues.includes(i)
       )) {
-        const location = groupIssues.find(g => g.issue === issue)!.location
-        allResults.push({
-          success: false,
-          issue,
-          location,
-          fixable: false,
-          category: issue.category,
-          error: 'Not autofixable'
-        })
+        const item = groupIssues.find(g => g.issue === issue)!
+        const idx = indexByItem.get(item)
+        if (idx !== undefined) {
+          resultByIndex.set(idx, {
+            success: false,
+            issue: item.issue,
+            location: item.location,
+            fixable: false,
+            category: issue.category,
+            error: 'Not autofixable'
+          })
+        }
       }
     } catch (err: any) {
       console.log(`[AUTOFIX] ✗ Multi-fix failed: ${err.message}`)
       // All issues in group fail
-      for (const {issue, location} of groupIssues) {
-        allResults.push({
-          success: false,
-          issue,
-          location,
-          fixable: true,
-          category: issue.category,
-          error: err.message
-        })
+      for (const item of groupIssues) {
+        const idx = indexByItem.get(item)
+        if (idx !== undefined) {
+          resultByIndex.set(idx, {
+            success: false,
+            issue: item.issue,
+            location: item.location,
+            fixable: true,
+            category: item.issue.category,
+            error: err.message
+          })
+        }
       }
     }
 
@@ -654,5 +725,29 @@ export async function processGroupedIssues(
     await new Promise(r => setTimeout(r, 500))
   }
 
-  return allResults
+  return issues.map((item, idx) => {
+    const res = resultByIndex.get(idx)
+    if (!res) {
+      return {
+        success: false,
+        issue: item.issue,
+        location: item.location,
+        fixable: true,
+        category: item.issue.category,
+        error: 'Autofix result missing'
+      }
+    }
+    const finalFileContent = fileOverlay.get(item.location.filename)
+    if (res.success && res.patchResult && finalFileContent) {
+      return {
+        ...res,
+        patchResult: {
+          ...res.patchResult,
+          modifiedContent: finalFileContent,
+          patchedCode: finalFileContent
+        }
+      }
+    }
+    return res
+  })
 }
