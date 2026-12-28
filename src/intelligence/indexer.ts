@@ -91,15 +91,39 @@ const SECRET_FILE_RE = /(^|\/)(\.env($|\.)|.*\.pem$|.*\.key$|.*credentials.*\.js
 
 export function detectLanguage(filePath: string): string | null {
   const lower = filePath.toLowerCase()
+  const base = lower.split('/').pop() || lower
   if (lower.endsWith('.tsx')) return 'tsx'
   if (lower.endsWith('.ts') || lower.endsWith('.mts') || lower.endsWith('.cts')) return 'typescript'
   if (lower.endsWith('.jsx')) return 'jsx'
   if (lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.cjs')) return 'javascript'
-  if (lower.endsWith('.py')) return 'python'
+  if (lower.endsWith('.py') || lower.endsWith('.pyi')) return 'python'
+  if (lower.endsWith('.go')) return 'go'
+  if (lower.endsWith('.rs')) return 'rust'
+  if (lower.endsWith('.java')) return 'java'
+  if (lower.endsWith('.kt') || lower.endsWith('.kts')) return 'kotlin'
+  if (lower.endsWith('.cs')) return 'csharp'
+  if (/\.(cpp|cc|cxx|hpp|hh|hxx)$/.test(lower)) return 'cpp'
+  if (/\.(c|h)$/.test(lower)) return 'c'
+  if (lower.endsWith('.rb')) return 'ruby'
+  if (lower.endsWith('.php')) return 'php'
+  if (lower.endsWith('.swift')) return 'swift'
+  if (lower.endsWith('.scala')) return 'scala'
+  if (lower.endsWith('.dart')) return 'dart'
+  if (/\.(sh|bash|zsh)$/.test(lower)) return 'shell'
   if (lower.endsWith('.sql')) return 'sql'
-  if (lower.endsWith('package.json') || lower.endsWith('tsconfig.json')) return 'json'
-  if (lower.endsWith('requirements.txt')) return 'requirements'
-  if (lower.endsWith('.md')) return 'markdown'
+  if (lower.endsWith('.prisma')) return 'prisma'
+  if (lower.endsWith('.graphql') || lower.endsWith('.gql')) return 'graphql'
+  if (lower.endsWith('.proto')) return 'protobuf'
+  if (/\.(ya?ml)$/.test(lower)) return 'yaml'
+  if (lower.endsWith('.toml')) return 'toml'
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'html'
+  if (/\.(css|scss|sass|less)$/.test(lower)) return 'css'
+  if (base === 'package.json' || base === 'tsconfig.json' || lower.endsWith('.json')) return 'json'
+  if (base === 'requirements.txt') return 'requirements'
+  if (base === 'go.mod') return 'gomod'
+  if (base === 'cargo.toml') return 'toml'
+  if (base === 'dockerfile' || base.startsWith('dockerfile.')) return 'dockerfile'
+  if (lower.endsWith('.md') || lower.endsWith('.mdx')) return 'markdown'
   return null
 }
 
@@ -113,7 +137,7 @@ export function shouldSkipPath(filePath: string, config?: PrixConfig): boolean {
 }
 
 export function isTestFile(filePath: string): boolean {
-  return /(^|\/)(__tests__|tests|test)\/|\.test\.|\.spec\.|_test\.py$/i.test(filePath)
+  return /(^|\/)(__tests__|tests|test)\/|\.test\.|\.spec\.|_test\.py$|_test\.go$|Tests?\.(java|kt|cs)$|Spec\.(scala|rb)$/i.test(filePath)
 }
 
 function uniqueCap(items: string[], max = 60): string[] {
@@ -257,7 +281,106 @@ export function extractFileMetadata(
       }
       const pyRoute = line.match(/@(?:app|router)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]/i)
       if (pyRoute) routes.push({method: pyRoute[1].toUpperCase(), path: pyRoute[2], line: lineNo})
+      const sqlSel = line.match(/\bSELECT\b[^'"]*?\bFROM\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      const sqlIns = line.match(/\bINSERT\s+INTO\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      const sqlUpd = line.match(/\bUPDATE\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s+SET\b/i)
+      const sqlDel = line.match(/\bDELETE\s+FROM\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      if (sqlSel) dbRefs.push({table: sqlSel[1].toLowerCase(), operation: 'select', line: lineNo})
+      else if (sqlIns) dbRefs.push({table: sqlIns[1].toLowerCase(), operation: 'insert', line: lineNo})
+      else if (sqlUpd) dbRefs.push({table: sqlUpd[1].toLowerCase(), operation: 'update', line: lineNo})
+      else if (sqlDel) dbRefs.push({table: sqlDel[1].toLowerCase(), operation: 'delete', line: lineNo})
     })
+  } else if (language === 'go') {
+    let inGoImport = false
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1
+      const trimmed = line.trim()
+      if (/^import\s*\(/.test(trimmed)) {
+        inGoImport = !trimmed.includes(')')
+        return
+      }
+      if (inGoImport) {
+        if (trimmed.includes(')')) { inGoImport = false; return }
+        const gi = trimmed.match(/^(?:[A-Za-z_]\w*\s+)?["`]([^"`]+)["`]/)
+        if (gi) {
+          imports.push(gi[1])
+          if (gi[1].includes('.')) dependencies.push(gi[1].split('/').slice(0, 3).join('/'))
+        }
+        return
+      }
+      const singleImp = trimmed.match(/^import\s+(?:[A-Za-z_]\w*\s+)?["`]([^"`]+)["`]/)
+      if (singleImp) imports.push(singleImp[1])
+      const fn = line.match(/^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/)
+      if (fn) {
+        const exported = /^[A-Z]/.test(fn[1])
+        symbols.push({name: fn[1], kind: 'function', line: lineNo, exported})
+        if (exported) exports.push(fn[1])
+      }
+      const tp = line.match(/^\s*type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:struct|interface)\b/)
+      if (tp) {
+        const exported = /^[A-Z]/.test(tp[1])
+        symbols.push({name: tp[1], kind: 'type', line: lineNo, exported})
+        if (exported) exports.push(tp[1])
+      }
+      const goRoute = line.match(/\b(?:HandleFunc|GET|POST|PUT|PATCH|DELETE|Handle)\s*\(\s*["']([^"']+)["']/)
+      if (goRoute) {
+        const m = line.match(/\b(GET|POST|PUT|PATCH|DELETE)\b/)
+        routes.push({method: m ? m[1] : 'ANY', path: goRoute[1], line: lineNo})
+      }
+      const sqlSel = line.match(/\bSELECT\b[^"]*?\bFROM\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      const sqlIns = line.match(/\bINSERT\s+INTO\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      const sqlUpd = line.match(/\bUPDATE\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s+SET\b/i)
+      const sqlDel = line.match(/\bDELETE\s+FROM\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      if (sqlSel) dbRefs.push({table: sqlSel[1].toLowerCase(), operation: 'select', line: lineNo})
+      else if (sqlIns) dbRefs.push({table: sqlIns[1].toLowerCase(), operation: 'insert', line: lineNo})
+      else if (sqlUpd) dbRefs.push({table: sqlUpd[1].toLowerCase(), operation: 'update', line: lineNo})
+      else if (sqlDel) dbRefs.push({table: sqlDel[1].toLowerCase(), operation: 'delete', line: lineNo})
+    })
+  } else if (language === 'rust') {
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1
+      const useImp = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([A-Za-z0-9_:{}*, ]+);/)
+      if (useImp) {
+        const root = useImp[1].trim().split('::')[0]
+        imports.push(useImp[1].trim())
+        if (root && !['std', 'core', 'alloc', 'crate', 'self', 'super'].includes(root)) {
+          dependencies.push(root)
+        }
+      }
+      const fn = line.match(/^\s*(pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)/)
+      if (fn) {
+        const exported = Boolean(fn[1])
+        symbols.push({name: fn[2], kind: 'function', line: lineNo, exported})
+        if (exported) exports.push(fn[2])
+      }
+      const st = line.match(/^\s*(pub(?:\([^)]*\))?\s+)?(struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)/)
+      if (st) {
+        const exported = Boolean(st[1])
+        symbols.push({name: st[3], kind: st[2] === 'trait' ? 'interface' : 'type', line: lineNo, exported})
+        if (exported) exports.push(st[3])
+      }
+      const rsRoute = line.match(/#\[(get|post|put|patch|delete)\s*\(\s*"([^"]+)"/)
+      if (rsRoute) routes.push({method: rsRoute[1].toUpperCase(), path: rsRoute[2], line: lineNo})
+    })
+  } else if (['java', 'kotlin', 'csharp'].includes(language)) {
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1
+      const imp = line.match(/^\s*(?:import|using)\s+(?:static\s+)?([A-Za-z0-9_.*]+)\s*;?/)
+      if (imp) imports.push(imp[1])
+      const cls = line.match(/^\s*(?:public\s+|internal\s+)?(?:abstract\s+|final\s+|data\s+)?(?:class|interface|record|enum)\s+([A-Za-z_][A-Za-z0-9_]*)/)
+      if (cls) {
+        const exported = /\bpublic\b/.test(line)
+        symbols.push({name: cls[1], kind: 'class', line: lineNo, exported})
+        if (exported) exports.push(cls[1])
+      }
+      const mapping = line.match(/@(Get|Post|Put|Patch|Delete)Mapping\s*\(\s*(?:value\s*=\s*)?["']([^"']+)["']/)
+      if (mapping) routes.push({method: mapping[1].toUpperCase(), path: mapping[2], line: lineNo})
+    })
+  } else if (language === 'gomod') {
+    for (const line of lines) {
+      const m = line.trim().match(/^([A-Za-z0-9._/-]+\.[A-Za-z0-9._/-]+)\s+v[0-9]/)
+      if (m) dependencies.push(m[1])
+    }
   }
 
   if (isTestFile(filePath)) {

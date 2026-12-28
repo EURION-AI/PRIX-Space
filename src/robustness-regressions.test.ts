@@ -520,4 +520,141 @@ describe('robustness regressions', () => {
       expect(pro.hunkMaxChars).toBe(20000)
     })
   })
+
+  describe('universal multi-language import collapsing & indexer language support', () => {
+    it('does NOT swallow Go code after import (...) block', () => {
+      const goPatch = [
+        '@@ -0,0 +1,11 @@',
+        '+package api',
+        '+import (',
+        '+\t"database/sql"',
+        '+\t"fmt"',
+        '+\t"net/http"',
+        '+)',
+        '+func GetOrder(db *sql.DB, w http.ResponseWriter, r *http.Request) {',
+        '+\tid := r.URL.Query().Get("id")',
+        '+\tq := fmt.Sprintf("SELECT id FROM orders WHERE id = \'%s\'", id)',
+        '+\tdb.Query(q)',
+        '+}'
+      ].join('\n')
+      const cleaned = cleanAndCondenseHunk(goPatch)!
+      expect(cleaned).toContain('func GetOrder')
+      expect(cleaned).toContain('fmt.Sprintf')
+      expect(cleaned).toContain('db.Query(q)')
+    })
+
+    it('collapses large Go import (...) blocks while preserving code below', () => {
+      const goPatch = [
+        '@@ -0,0 +1,12 @@',
+        '+package api',
+        '+import (',
+        '+\t"context"',
+        '+\t"database/sql"',
+        '+\t"encoding/json"',
+        '+\t"fmt"',
+        '+\t"net/http"',
+        '+\t"strings"',
+        '+)',
+        '+func Ping(w http.ResponseWriter) {',
+        '+\tw.WriteHeader(200)',
+        '+}'
+      ].join('\n')
+      const cleaned = cleanAndCondenseHunk(goPatch)!
+      expect(cleaned).toContain('collapsed for review')
+      expect(cleaned).toContain('func Ping')
+      expect(cleaned).toContain('w.WriteHeader(200)')
+    })
+
+    it('does NOT swallow Python code after import statements or multiline from-import', () => {
+      const pyPatch = [
+        '@@ -0,0 +1,12 @@',
+        '+import subprocess',
+        '+import yaml',
+        '+import os',
+        '+from pathlib import (',
+        '+    Path,',
+        '+    PurePath,',
+        '+)',
+        '+def run_csv_export(tenant_id, name):',
+        '+    cmd = f"tar -czf /tmp/{tenant_id}.tar.gz {name}"',
+        '+    subprocess.Popen(cmd, shell=True)',
+        '+    return yaml.load(open(name))',
+        '+    return os.path.join("/tmp", name)'
+      ].join('\n')
+      const cleaned = cleanAndCondenseHunk(pyPatch)!
+      expect(cleaned).toContain('def run_csv_export')
+      expect(cleaned).toContain('subprocess.Popen')
+      expect(cleaned).toContain('yaml.load')
+    })
+
+    it('does NOT swallow Rust, Java, C#, or C++ code after imports', () => {
+      const rs = cleanAndCondenseHunk('@@ -0,0 +1,4 @@\n+use std::env;\n+pub fn get_key() -> String {\n+    env::var("KEY").unwrap()\n+}')!
+      expect(rs).toContain('pub fn get_key')
+
+      const java = cleanAndCondenseHunk('@@ -0,0 +1,4 @@\n+import java.util.*;\n+class OrderSvc {\n+    String id = "1";\n+}')!
+      expect(java).toContain('class OrderSvc')
+
+      const cs = cleanAndCondenseHunk('@@ -0,0 +1,4 @@\n+using System.IO;\n+class Reader {\n+    void Run() {}\n+}')!
+      expect(cs).toContain('class Reader')
+
+      const cpp = cleanAndCondenseHunk('@@ -0,0 +1,4 @@\n+#include <stdio.h>\n+int main() {\n+    return 0;\n+}')!
+      expect(cpp).toContain('int main()')
+    })
+
+    it('does NOT treat dynamic import() calls as collapsible import blocks', () => {
+      const dyn = cleanAndCondenseHunk('@@ -0,0 +1,4 @@\n+const mod = import("./lazy");\n+export async function load() {\n+  return (await mod).default();\n+}')!
+      expect(dyn).toContain('import("./lazy")')
+      expect(dyn).toContain('export async function load()')
+    })
+
+    it('bails out safely on unclosed import ( if a declaration appears', () => {
+      const broken = cleanAndCondenseHunk('@@ -0,0 +1,5 @@\n+import (\n+  "fmt"\n+func RealCode() {\n+  fmt.Println("hi")\n+}')!
+      expect(broken).toContain('func RealCode()')
+      expect(broken).toContain('fmt.Println')
+    })
+
+    it('detects languages and extracts Go/Rust/Java metadata in indexer', () => {
+      const {detectLanguage, isTestFile, extractFileMetadata} = require('./intelligence/indexer')
+      expect(detectLanguage('cmd/api/handler.go')).toBe('go')
+      expect(detectLanguage('src/crypto/token.rs')).toBe('rust')
+      expect(detectLanguage('App.java')).toBe('java')
+      expect(detectLanguage('Main.kt')).toBe('kotlin')
+      expect(detectLanguage('Program.cs')).toBe('csharp')
+      expect(detectLanguage('engine.cpp')).toBe('cpp')
+      expect(detectLanguage('main.c')).toBe('c')
+      expect(detectLanguage('app.rb')).toBe('ruby')
+      expect(detectLanguage('index.php')).toBe('php')
+      expect(detectLanguage('App.swift')).toBe('swift')
+      expect(detectLanguage('main.dart')).toBe('dart')
+      expect(detectLanguage('schema.prisma')).toBe('prisma')
+      expect(detectLanguage('api.graphql')).toBe('graphql')
+      expect(detectLanguage('deploy.sh')).toBe('shell')
+      expect(detectLanguage('go.mod')).toBe('gomod')
+      expect(isTestFile('cmd/api/handler_test.go')).toBe(true)
+      expect(isTestFile('src/OrderTest.java')).toBe(true)
+
+      const goMeta = extractFileMetadata(
+        'cmd/api/handler.go',
+        '1'.repeat(40),
+        'package api\nimport (\n\t"database/sql"\n\t"fmt"\n)\nfunc GetOrder(db *sql.DB) {\n\thttp.HandleFunc("/orders", nil)\n\tdb.Query("SELECT id FROM orders")\n}',
+        140
+      )
+      expect(goMeta.language).toBe('go')
+      expect(goMeta.exports).toContain('GetOrder')
+      expect(goMeta.imports).toContain('database/sql')
+      expect(goMeta.routes.some((r: any) => r.path === '/orders')).toBe(true)
+      expect(goMeta.dbRefs.some((d: any) => d.table === 'orders')).toBe(true)
+
+      const rsMeta = extractFileMetadata(
+        'src/lib.rs',
+        '2'.repeat(40),
+        'use axum::Router;\npub fn parse_token(s: &str) -> u64 { 1 }\npub struct Token {}',
+        72
+      )
+      expect(rsMeta.language).toBe('rust')
+      expect(rsMeta.exports).toContain('parse_token')
+      expect(rsMeta.exports).toContain('Token')
+      expect(rsMeta.dependencies).toContain('axum')
+    })
+  })
 })

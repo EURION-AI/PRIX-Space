@@ -126,6 +126,56 @@ export const patchStartEndLine = (
   }
 }
 
+type MultiLineImportKind = 'none' | 'brace' | 'paren' | 'backslash'
+
+const NON_IMPORT_DECL_RE =
+  /^\s*(?:(?:export\s+(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:function|class|interface|type|const|let|var|enum)\b)|(?:async\s+)?function\b|class\b|interface\b|struct\b|trait\b|impl\b|enum\b|package\b|module\b|(?:async\s+)?def\b|func\b|pub(?:\([^)]*\))?\s+(?:async\s+)?(?:fn|struct|enum|trait|mod|const|static|type)\b|fn\b|const\b|let\b|var\b|if\s+__name__|@[A-Za-z_][\w.]*\.(?:get|post|put|patch|delete|route)|(?:router|app)\.(?:get|post|put|patch|delete|use)\b|module\.exports\b)/i
+
+const IMPORT_START_RE =
+  /^\s*(?:import(?:\s+type)?\s+(?!\s*\()|import\s*\(\s*$|from\s+[A-Za-z0-9_.]+\s+import\b|(?:pub(?:\([^)]*\))?\s+)?use\s+(?:crate|self|super|std|[a-z_]\w*)::|using\s+(?:static\s+)?[A-Za-z_][\w.]*\s*;|#include\s*[<"][^>"]+[>"])/
+
+function countUnquotedDelims(line: string, open: string, close: string): number {
+  let delta = 0
+  let inSingle = false
+  let inDouble = false
+  let inTick = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (inSingle) {
+      if (ch === '\\') i++
+      else if (ch === "'") inSingle = false
+      continue
+    }
+    if (inDouble) {
+      if (ch === '\\') i++
+      else if (ch === '"') inDouble = false
+      continue
+    }
+    if (inTick) {
+      if (ch === '\\') i++
+      else if (ch === '`') inTick = false
+      continue
+    }
+    if (ch === '/' && line[i + 1] === '/') break
+    if (ch === "'") { inSingle = true; continue }
+    if (ch === '"') { inDouble = true; continue }
+    if (ch === '`') { inTick = true; continue }
+    if (ch === open) delta++
+    else if (ch === close) delta--
+  }
+  return delta
+}
+
+function detectImportOpenKind(cleanLine: string): MultiLineImportKind {
+  const trimmed = cleanLine.trimEnd()
+  // Dynamic import() call expression is code, not a static import header
+  if (/^\s*(?:const|let|var|return|await)\b/.test(cleanLine)) return 'none'
+  if (trimmed.endsWith('\\')) return 'backslash'
+  if (countUnquotedDelims(cleanLine, '{', '}') > 0) return 'brace'
+  if (countUnquotedDelims(cleanLine, '(', ')') > 0) return 'paren'
+  return 'none'
+}
+
 export const cleanAndCondenseHunk = (patch: string): string | null => {
   const normalized = normalizeNewlines(patch)
   const hunkInfo = patchStartEndLine(normalized)
@@ -138,7 +188,8 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
   const unifiedLines: string[] = []
   let importLines: string[] = []
   const commentState = {inMultiLineComment: false}
-  let inMultiLineImport = false
+  let multiLineImportKind: MultiLineImportKind = 'none'
+  let delimDepth = 0
 
   const flushImports = () => {
     if (importLines.length > 0) {
@@ -158,21 +209,62 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
     const prefix = line.charAt(0)
     const contentLine = line.substring(1)
 
-    const startsImport = /^\s*import\b/.test(contentLine)
-    const endsImport =
-      /^\s*\}\s*from\s*['"]/.test(contentLine) ||
-      /\bfrom\s*['"][^'"]+['"]/.test(contentLine) ||
-      (/^\s*import\s*['"]/.test(contentLine) && !contentLine.includes('{'))
-    const isImportLine = startsImport || inMultiLineImport
-
     if (prefix === '+' || prefix === ' ') {
       const cleanContent = stripCommentsSafely(contentLine, commentState)
 
-      if (isImportLine) {
-        if (startsImport && !endsImport) {
-          inMultiLineImport = true
-        } else if (inMultiLineImport && endsImport) {
-          inMultiLineImport = false
+      // Hard safety guard: never swallow unmistakable declarations inside an unclosed import
+      if (
+        multiLineImportKind !== 'none' &&
+        NON_IMPORT_DECL_RE.test(cleanContent) &&
+        !IMPORT_START_RE.test(cleanContent)
+      ) {
+        multiLineImportKind = 'none'
+        delimDepth = 0
+        flushImports()
+      }
+
+      if (multiLineImportKind !== 'none') {
+        importLines.push(
+          prefix === '+'
+            ? `+ ${newLine}: ${contentLine}`
+            : `  ${newLine}: ${contentLine}`
+        )
+        if (multiLineImportKind === 'brace') {
+          delimDepth += countUnquotedDelims(cleanContent, '{', '}')
+          if (delimDepth <= 0) {
+            multiLineImportKind = 'none'
+            delimDepth = 0
+          }
+        } else if (multiLineImportKind === 'paren') {
+          delimDepth += countUnquotedDelims(cleanContent, '(', ')')
+          if (delimDepth <= 0) {
+            multiLineImportKind = 'none'
+            delimDepth = 0
+          }
+        } else if (multiLineImportKind === 'backslash') {
+          if (!cleanContent.trimEnd().endsWith('\\')) {
+            multiLineImportKind = 'none'
+          }
+        }
+        newLine++
+        continue
+      }
+
+      const startsImport =
+        IMPORT_START_RE.test(cleanContent) ||
+        (/^\s*import\s+['"][^'"]+['"]/.test(cleanContent) &&
+          !cleanContent.includes('{'))
+
+      if (startsImport) {
+        const openKind = detectImportOpenKind(cleanContent)
+        if (openKind === 'brace') {
+          multiLineImportKind = 'brace'
+          delimDepth = countUnquotedDelims(cleanContent, '{', '}')
+        } else if (openKind === 'paren') {
+          multiLineImportKind = 'paren'
+          delimDepth = countUnquotedDelims(cleanContent, '(', ')')
+        } else if (openKind === 'backslash') {
+          multiLineImportKind = 'backslash'
         }
         importLines.push(
           prefix === '+'
@@ -196,14 +288,16 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
       newLine++
     } else if (prefix === '-') {
       flushImports()
-      inMultiLineImport = false
+      multiLineImportKind = 'none'
+      delimDepth = 0
       const cleanContent = stripCommentsSafely(contentLine, commentState)
       if (cleanContent.trim().length > 0) {
         unifiedLines.push(`- ${cleanContent}`)
       }
     } else {
       flushImports()
-      inMultiLineImport = false
+      multiLineImportKind = 'none'
+      delimDepth = 0
       unifiedLines.push(line)
     }
   }
