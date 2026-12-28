@@ -207,4 +207,16 @@ describe('PRIX OpenRouter Bot (buildFallbackChain & chatWithTools)', () => {
     expect(mockCreate).toHaveBeenCalledTimes(2)
     expect(text).toBe('LGTM')
   })
+
+  it('aborts retries immediately on deterministic HTTP 400 errors', async () => {
+    const err: any = new Error('Bad Request')
+    err.status = 400
+    mockCreate.mockRejectedValueOnce(err)
+
+    const options = new Options(false, false, false, '10', false, false, [], '', 'openrouter/free', 'openrouter/free', '0', '3', '5000', '2', '2')
+    const bot = new Bot(options, new AIOptions('openrouter/free'))
+    const res = await bot.chat('hi', {})
+    expect(res).toEqual(['', {}])
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+  })
 })

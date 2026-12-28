@@ -10,6 +10,7 @@ import {z} from 'zod'
 import type {ReviewIssue} from './schemas'
 import {isLineInDiffHunks} from './diff-utils'
 import {isTestFile} from './cross-file-context'
+import {extractRelevantHunkWindow, smartTruncateCode} from './boundary-utils'
 
 const SPECULATIVE_UNSEEN_PATTERNS: RegExp[] = [
   /\bunless the implementation\b/i,
@@ -146,15 +147,59 @@ export async function verifyIssues(
     confidence: issue.confidence
   }))
 
+  // Build a relevant diff view covering every candidate's line range so issues
+  // beyond char 12,000 in large batches are never rejected due to blind slicing.
+  const MAX_VERIFIER_DIFF_CHARS = 12000
+  let diffForVerifier = annotatedDiff
+  if (annotatedDiff.length > MAX_VERIFIER_DIFF_CHARS) {
+    const minLine = Math.min(...candidates.map(c => Math.max(1, c.startLine || 1)))
+    const maxLine = Math.max(...candidates.map(c => Math.max(c.startLine || 1, c.endLine || c.startLine || 1)))
+    const spanWindow = extractRelevantHunkWindow(
+      annotatedDiff,
+      minLine,
+      maxLine,
+      MAX_VERIFIER_DIFF_CHARS
+    )
+    if (spanWindow.length <= MAX_VERIFIER_DIFF_CHARS && maxLine - minLine <= 250) {
+      diffForVerifier = spanWindow
+    } else {
+      const perBudget = Math.max(
+        600,
+        Math.floor(MAX_VERIFIER_DIFF_CHARS / Math.max(1, candidates.length))
+      )
+      const sections = candidates.map(c =>
+        extractRelevantHunkWindow(
+          annotatedDiff,
+          c.startLine || 1,
+          c.endLine || c.startLine || 1,
+          perBudget,
+          12
+        )
+      )
+      diffForVerifier = Array.from(new Set(sections))
+        .join('\n...\n')
+        .slice(0, MAX_VERIFIER_DIFF_CHARS)
+      // Ensure we never end mid-line when joining sections
+      const lastNl = diffForVerifier.lastIndexOf('\n')
+      if (lastNl > MAX_VERIFIER_DIFF_CHARS * 0.5) {
+        diffForVerifier = diffForVerifier.slice(0, lastNl)
+      }
+    }
+  }
+
   const userPrompt = [
     `File: ${filename}`,
     '',
     'Diff:',
     '```diff',
-    annotatedDiff.slice(0, 12000),
+    diffForVerifier,
     '```',
     ...(relatedContext
-      ? ['', 'Related PR Context (other changed files):', relatedContext.slice(0, 2400)]
+      ? [
+          '',
+          'Related PR Context (other changed files):',
+          smartTruncateCode(relatedContext, 4800, '\n// ...truncated')
+        ]
       : []),
     '',
     'Candidate Issues:',

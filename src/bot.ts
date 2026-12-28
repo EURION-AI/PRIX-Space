@@ -382,12 +382,15 @@ export class Bot {
           const status = err?.status || err?.response?.status
           const msg = String(err?.message || '')
 
-          // Never retry 413 payload-too-large or auth errors
+          // Never retry deterministic client/auth/payload errors
           if (status === 413 || msg.includes('Request Entity Too Large')) {
             throw new AbortError(`413 Payload Too Large (${totalChars} chars)`)
           }
           if (status === 401 || status === 403) {
             throw new AbortError(`OpenRouter authentication error (${status}): ${msg}`)
+          }
+          if (status === 400 || status === 404 || status === 422) {
+            throw new AbortError(`OpenRouter non-retryable error (${status}): ${msg}`)
           }
           throw err
         }
@@ -642,7 +645,7 @@ export class Bot {
           role: m.role as 'system' | 'user' | 'assistant',
           content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '')
         })),
-        {maxTokens: opts.maxTokens ?? 900}
+        {maxTokens: opts.maxTokens ?? 1800}
       )
       this.recordUsage(response, opts.userPrompt, text)
       return {

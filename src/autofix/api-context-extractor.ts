@@ -7,6 +7,7 @@
 
 import {ApiCheckout, FileInfo} from '../api-checkout'
 import {Project, SyntaxKind} from 'ts-morph'
+import {clampLine, smartTruncateCode} from '../boundary-utils'
 
 export interface IssueLocation {
   filename: string
@@ -115,13 +116,13 @@ export async function extractIssueContextAPI(
       language
     }
 
-    // Truncate if too large
+    // Truncate if too large (boundary-safe, never cuts mid-function/mid-line)
     if (surroundingContext.length > CONTEXT_CONFIG.MAX_CONTEXT_CHARS) {
       console.log(
         `[CONTEXT] Truncating context from ${surroundingContext.length} to ${CONTEXT_CONFIG.MAX_CONTEXT_CHARS} chars`
       )
-      context.surroundingContext = surroundingContext.substring(
-        0,
+      context.surroundingContext = smartTruncateCode(
+        surroundingContext,
         CONTEXT_CONFIG.MAX_CONTEXT_CHARS
       )
     }
@@ -147,9 +148,10 @@ async function findContainingFunctionAPI(
     const project = new Project({useInMemoryFileSystem: true})
     const sourceFile = project.createSourceFile('temp.ts', content)
 
-    // Convert 1-based line to character position
+    // Convert 1-based line to character position safely (clamped to file line count)
+    const safeLine = clampLine(targetLine, sourceFile.getEndLineNumber())
     const lineStartPos = sourceFile.compilerNode.getPositionOfLineAndCharacter(
-      targetLine - 1,
+      safeLine - 1,
       0
     )
     const node = sourceFile.getDescendantAtPos(lineStartPos)

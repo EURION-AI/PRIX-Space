@@ -53,7 +53,15 @@ import {
   clearDedupCache,
   createDedupCache
 } from './dedup'
-import {annotateDiffWithLineNumbers} from './diff-utils'
+import {annotateDiffWithLineNumbers, scoreFileRisk} from './diff-utils'
+import {
+  normalizeNewlines,
+  smartTruncateCode,
+  smartTruncateText,
+  splitOversizedHunk,
+  clampLine,
+  capTailLines
+} from './boundary-utils'
 import {verifyIssues} from './verifier'
 import {buildRelatedContext} from './cross-file-context'
 import { Inputs } from './inputs'
@@ -177,12 +185,8 @@ export const codeReview = async (
   commenter.strictMode = options.strictMode
   const project = new Project()
 
-  // CRITICAL: Reset filter metrics at start of new PR review
-  resetFilterMetrics()
-
-  // Evict expired cache entries and clear for new PR review
+  // Evict expired cache entries without wiping active caches for concurrent PR reviews
   evictExpiredCache()
-  clearAllCaches()
   const processedDiffs = new Set<string>()
 
   // Initialize tree-sitter
@@ -366,6 +370,33 @@ export const codeReview = async (
     head: headShaRef
   })
 
+  // GitHub compareCommits caps files at 300. Fall back to paginated pulls.listFiles
+  // (up to 3,000 files) so mega-PRs don't silently drop files or bypass line limits.
+  let targetBranchFilesList: any[] | undefined = targetBranchDiff.data.files
+  if (targetBranchFilesList && targetBranchFilesList.length >= 300) {
+    try {
+      const paginatedFiles = await octokit.paginate(
+        octokit.pulls.listFiles,
+        {
+          owner: repo.owner,
+          repo: repo.repo,
+          pull_number: prNumber,
+          per_page: 100
+        }
+      )
+      if (paginatedFiles.length > targetBranchFilesList.length) {
+        info(
+          `PR #${prNumber}: compareCommits capped at 300 files; loaded ${paginatedFiles.length} files via pulls.listFiles`
+        )
+        targetBranchFilesList = paginatedFiles
+      }
+    } catch (pageErr: any) {
+      warning(
+        `PR #${prNumber}: failed to paginate pulls.listFiles (${pageErr?.message || pageErr}); using compareCommits result`
+      )
+    }
+  }
+
   const incrementalDiff =
     highestReviewedCommitId === baseShaRef
       ? targetBranchDiff
@@ -377,8 +408,8 @@ export const codeReview = async (
         })
 
   // Calculate total lines changed
-  const totalLinesChanged = targetBranchDiff.data.files
-    ? targetBranchDiff.data.files.reduce(
+  const totalLinesChanged = targetBranchFilesList
+    ? targetBranchFilesList.reduce(
       (sum: number, f: any) => sum + (f.changes || 0),
       0
     )
@@ -459,8 +490,11 @@ export const codeReview = async (
     heavyBot = new Bot(options, paidAIOptions, Options.PAID_REVIEW_FALLBACKS)
   }
 
-  const incrementalFiles = incrementalDiff.data.files
-  const targetBranchFiles = targetBranchDiff.data.files
+  const incrementalFiles =
+    highestReviewedCommitId === baseShaRef
+      ? targetBranchFilesList
+      : incrementalDiff.data.files
+  const targetBranchFiles = targetBranchFilesList
 
   if (incrementalFiles == null || targetBranchFiles == null) {
     warning('Skipped: files data is missing')
@@ -484,15 +518,23 @@ export const codeReview = async (
     return true
   })
 
-  // Generate deterministic notices for generated files
+  // Generate one consolidated notice for generated files instead of spamming N comments
   const generatedFiles = files.filter((f: any) => isGeneratedFile(f.filename))
   if (generatedFiles.length > 0) {
-    const notices = generatedFiles.map((f: any) =>
-      generateIgnoredFileNotice(f.filename)
+    const shown = generatedFiles.slice(0, 20)
+    const remaining = generatedFiles.length - shown.length
+    const consolidatedNotice = [
+      `⚠️ **Skipped ${generatedFiles.length} generated/lock/build file${generatedFiles.length === 1 ? '' : 's'}**`,
+      '',
+      'Excluded from AI review to reduce token usage and avoid noisy feedback:',
+      ...shown.map((f: any) => `- \`${f.filename}\``),
+      ...(remaining > 0 ? [`- ...and ${remaining} more file(s)`] : [])
+    ].join('\n')
+    await commenter.comment(
+      consolidatedNotice,
+      'GENERATED_FILE_NOTICE',
+      'create'
     )
-    for (const notice of notices) {
-      await commenter.comment(notice, 'GENERATED_FILE_NOTICE', 'create')
-    }
   }
 
   // Use filtered files for further processing
@@ -669,7 +711,10 @@ export const codeReview = async (
         }
 
         const patches: Array<[number, number, string]> = []
-        for (const patch of splitPatch(file.patch)) {
+        const rawHunks = splitPatch(file.patch).flatMap(h =>
+          splitOversizedHunk(h, 24000)
+        )
+        for (const patch of rawHunks) {
           const patchLines = patchStartEndLine(patch)
           if (patchLines == null) {
             continue
@@ -708,21 +753,26 @@ ${unifiedHunk}
             Array<[number, number, string]>
           ]
         } else if (file.status === 'added' && fileContent.length > 0) {
-          // NEW FILE FALLBACK: Create a trimmed synthetic hunk — cap at 50 lines to stay within payload limits
-          const totalLines = fileContent.split('\n').length
-          const maxPreviewLines = 50
-          const previewLines = fileContent
+          // NEW FILE FALLBACK: Boundary-safe preview up to 250 lines / 10,000 chars
+          const normalizedNew = normalizeNewlines(fileContent)
+          const totalLines = normalizedNew.split('\n').length
+          const maxPreviewLines = Number(
+            process.env.PRIX_NEW_FILE_PREVIEW_LINES || 250
+          )
+          const lineCapped = normalizedNew
             .split('\n')
             .slice(0, maxPreviewLines)
             .join('\n')
-          const truncatedNote =
-            totalLines > maxPreviewLines
-              ? `\n... [file truncated: ${totalLines - maxPreviewLines} lines omitted — ${totalLines} total]`
-              : ''
+          const preview = smartTruncateCode(
+            lineCapped,
+            10000,
+            `\n... [file truncated at boundary — ${totalLines} total lines]`
+          )
+          const previewLineCount = preview.split('\n').length
           const syntheticHunk = `
 ---new_hunk---
 \`\`\`
-${previewLines}${truncatedNote}
+${preview}
 \`\`\`
 
 ---old_hunk---
@@ -732,11 +782,11 @@ ${previewLines}${truncatedNote}
 `
           patches.push([
             1,
-            Math.min(totalLines, maxPreviewLines),
+            Math.min(totalLines, previewLineCount),
             syntheticHunk
           ])
           debug(
-            `FILE_SYNTHETIC_HUNK: ${file.filename} — created synthetic hunk for new file (${totalLines} lines, preview: ${Math.min(totalLines, maxPreviewLines)} lines)`
+            `FILE_SYNTHETIC_HUNK: ${file.filename} — created boundary-safe synthetic hunk for new file (${totalLines} lines, preview: ${Math.min(totalLines, previewLineCount)} lines)`
           )
           return [file.filename, fileContent, fileDiff, patches] as [
             string,
@@ -855,12 +905,13 @@ ${previewLines}${truncatedNote}
           patches.some(([start, end]) => f.line! >= start && f.line! <= end)
       )
 
-      // Cap static analysis output at 1000 chars (was 5000)
+      // Cap static analysis output at 1000 chars on a sentence/line boundary
       const rawFormatted = formatStaticAnalysisFindings(diffFilteredFindings)
-      ins.staticAnalysis =
-        rawFormatted.length > 1000
-          ? rawFormatted.substring(0, 1000) + '\n[...static analysis truncated]'
-          : rawFormatted
+      ins.staticAnalysis = smartTruncateText(
+        rawFormatted,
+        1000,
+        '\n[...static analysis truncated]'
+      )
 
       // Bug #6 Fix: use the hoisted archRules (read once per PR, not per file)
       if (archRules !== '') {
@@ -898,7 +949,10 @@ ${previewLines}${truncatedNote}
 
       for (const patch of patches) {
         const patchTokens = getTokenCount(patch[2])
-        const maxBatchTokens = Math.min(40000, options.heavyTokenLimits.requestTokens - baseTokens)
+        const maxBatchTokens = Math.max(
+          2000,
+          Math.min(40000, options.heavyTokenLimits.requestTokens - baseTokens)
+        )
         if (
           currentBatchTokens + patchTokens > maxBatchTokens &&
           currentBatch.length > 0
@@ -916,7 +970,8 @@ ${previewLines}${truncatedNote}
 
       let lastIds: Ids = {}
       let previousFindings = ''
-      for (const [batchIndex, batch] of batches.entries()) {
+      for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
+        const batch = batches[batchIndex]
         if (batches.length > 1) {
           info(
             `Reviewing batch ${batchIndex + 1} / ${batches.length
@@ -927,7 +982,20 @@ ${previewLines}${truncatedNote}
         const batchIns = ins.clone()
         batchIns.patches = ''
         batchIns.previousFindings = previousFindings
-        if (!batchIns.staticAnalysis && ins.staticAnalysis) {
+        if (batches.length > 1) {
+          const batchFindings = diffFilteredFindings.filter(
+            f =>
+              !f.line ||
+              batch.some(
+                ([bStart, bEnd]) => f.line! >= bStart && f.line! <= bEnd
+              )
+          )
+          batchIns.staticAnalysis = smartTruncateText(
+            formatStaticAnalysisFindings(batchFindings),
+            1000,
+            '\n[...static analysis truncated]'
+          )
+        } else if (!batchIns.staticAnalysis && ins.staticAnalysis) {
           batchIns.staticAnalysis = ins.staticAnalysis
         }
 
@@ -977,28 +1045,28 @@ ${previewLines}${truncatedNote}
             // First, try dropping extra patches if there are multiple patches in the batch
             if (batch.length > 1) {
               const keepCount = Math.max(1, Math.floor(batch.length * excessRatio))
-              const truncatedPatches = batchIns.patches
+              batchIns.patches = batchIns.patches
                 .split('\n---end_change_section---\n')
                 .slice(0, keepCount)
                 .join('\n---end_change_section---\n')
-              const newIns = ins.clone()
-              newIns.patches = truncatedPatches
-              newIns.staticAnalysis = ins.staticAnalysis
-              actualPrompt = prompts.renderReviewFileDiff(newIns)
+              actualPrompt = prompts.renderReviewFileDiff(batchIns)
             }
 
-            // Re-evaluate tokens. If it still exceeds, perform a string-level truncation on patches
+            // Re-evaluate tokens. If it still exceeds, truncate at a code/block boundary
             const finalTokens = getTokenCount(actualPrompt)
             if (finalTokens > dynamicLimit) {
-              info(`Patch is still too large (${finalTokens} tokens) for ${filename}, performing string-level truncation`)
-              // Standard cl100k_base has ~3.5 characters per token. Let's calculate exact char budget
-              const estimatedCharBudget = Math.floor(dynamicLimit * 3.5)
+              info(`Patch is still too large (${finalTokens} tokens) for ${filename}, performing boundary-safe truncation`)
+              const estimatedCharBudget = Math.max(
+                500,
+                Math.floor(dynamicLimit * 3.5)
+              )
               if (batchIns.patches.length > estimatedCharBudget) {
-                batchIns.patches = batchIns.patches.substring(0, estimatedCharBudget) + '\n... [Patch truncated to fit token budget] ...\n'
-                const newIns = ins.clone()
-                newIns.patches = batchIns.patches
-                newIns.staticAnalysis = ins.staticAnalysis
-                actualPrompt = prompts.renderReviewFileDiff(newIns)
+                batchIns.patches = smartTruncateCode(
+                  batchIns.patches,
+                  estimatedCharBudget,
+                  '\n... [Patch truncated at boundary to fit token budget] ...\n'
+                )
+                actualPrompt = prompts.renderReviewFileDiff(batchIns)
               }
             }
 
@@ -1045,8 +1113,22 @@ ${previewLines}${truncatedNote}
             options.debug,
             filename
           )
-          // Retry once on unparseable free-tier output (e.g. reasoning-only or truncated JSON)
+          // Adaptive retry: if a multi-hunk batch yields unparseable/truncated JSON,
+          // split it in half instead of retrying the exact same oversized prompt.
           if (parsed.parserFailed) {
+            if (batch.length > 1 && batches.length < 16) {
+              const mid = Math.ceil(batch.length / 2)
+              info(
+                `review: unparseable AI response for batch ${batchIndex + 1} (${filename}, ${batch.length} hunks) — splitting into halves`
+              )
+              batches.splice(
+                batchIndex + 1,
+                0,
+                batch.slice(0, mid),
+                batch.slice(mid)
+              )
+              continue
+            }
             info(`review: unparseable AI response for batch ${batchIndex + 1} (${filename}), retrying once`)
             const [retryResponse] = await selectedBot.chat(actualPrompt, {}, { reasoning: false })
             if (retryResponse === '') {
@@ -1528,9 +1610,12 @@ ${previewLines}${truncatedNote}
             .map(r => `- [${r.severity}] ${r.title}${r.type ? ` (${r.type})` : ''}`)
             .join('\n')
           if (newFindings) {
-            previousFindings = previousFindings
-              ? previousFindings + '\n' + newFindings
-              : newFindings
+            previousFindings = capTailLines(
+              previousFindings
+                ? previousFindings + '\n' + newFindings
+                : newFindings,
+              2000
+            )
           }
         } catch (e: any) {
           warning(
@@ -1542,8 +1627,15 @@ ${previewLines}${truncatedNote}
       }
     }
 
+    // Prioritize highest-risk files first when maxFiles caps a large PR
+    const prioritizedFiles = [...filesAndChangesReview].sort((a, b) => {
+      const scoreA = scoreFileRisk(a[0], a[2] || '')
+      const scoreB = scoreFileRisk(b[0], b[2] || '')
+      return scoreB - scoreA
+    })
+
     const reviewPromises = []
-    for (const [filename, fileContent, , patches] of filesAndChangesReview) {
+    for (const [filename, fileContent, , patches] of prioritizedFiles) {
       if (options.maxFiles <= 0 || reviewPromises.length < options.maxFiles) {
         reviewPromises.push(
           aiConcurrencyLimit(async () => {
@@ -1746,17 +1838,15 @@ interface Review {
  * - Adds visual indicator
  */
 const formatRawResponse = (response: string, maxLines = 10): string => {
-  const lines = response
+  const nonEmpty = normalizeNewlines(response)
     .split('\n')
     .map(line => line.trim())
     .filter(line => line.length > 0)
-    .slice(0, maxLines)
-
-  if (response.split('\n').filter(l => l.trim()).length > maxLines) {
-    lines.push('... (truncated)')
+  const kept = nonEmpty.slice(0, maxLines)
+  if (nonEmpty.length > maxLines) {
+    kept.push('... (truncated)')
   }
-
-  return lines.join('\n')
+  return smartTruncateText(kept.join('\n'), 1500, '\n... (truncated)')
 }
 
 /**
@@ -2080,7 +2170,7 @@ const getFileContext = (
   maxContextTokens = 4000
 ): string => {
   if (!fileContent) return ''
-  const lines = fileContent.split('\n')
+  const lines = normalizeNewlines(fileContent).split('\n')
   const contextLines = new Set<number>()
 
   // 1. Keep imports and global declarations (top of file)
@@ -2118,8 +2208,9 @@ const getFileContext = (
         project.createSourceFile(filename, fileContent, { overwrite: true })
 
       for (const [start, end] of patches) {
+        const safeStart = clampLine(start, lines.length)
         const node = sourceFile.getDescendantAtPos(
-          sourceFile.compilerNode.getPositionOfLineAndCharacter(start - 1, 0)
+          sourceFile.compilerNode.getPositionOfLineAndCharacter(safeStart - 1, 0)
         )
         if (node) {
           const parent = node.getFirstAncestor(
@@ -2130,9 +2221,19 @@ const getFileContext = (
               a.getKind() === SyntaxKind.InterfaceDeclaration
           )
           if (parent) {
-            const pStart = parent.getStartLineNumber() - 1
-            for (let i = pStart; i < Math.min(pStart + 5, lines.length); i++) {
-              contextLines.add(i)
+            const pStart = Math.max(0, parent.getStartLineNumber() - 1)
+            const pEnd = Math.min(lines.length - 1, parent.getEndLineNumber() - 1)
+            if (pEnd - pStart <= 60) {
+              for (let i = pStart; i <= pEnd; i++) {
+                contextLines.add(i)
+              }
+            } else {
+              for (let i = pStart; i < Math.min(pStart + 12, lines.length); i++) {
+                contextLines.add(i)
+              }
+              for (let i = Math.max(pStart + 12, pEnd - 5); i <= pEnd; i++) {
+                contextLines.add(i)
+              }
             }
           }
         }

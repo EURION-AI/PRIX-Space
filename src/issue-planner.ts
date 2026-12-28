@@ -374,10 +374,11 @@ export const retrieveFiles = async (
       if (totalChars + size > limits.maxChars) {
         const remainingChars = limits.maxChars - totalChars
         if (remainingChars > 1000) {
+          const safeContent = smartTruncate(content, remainingChars)
           retrievedFiles.push({
             path: prediction.path,
-            content: content.substring(0, remainingChars),
-            size: remainingChars
+            content: safeContent,
+            size: safeContent.length
           })
           totalChars = limits.maxChars
         }

@@ -1,0 +1,432 @@
+import {
+  splitPatch,
+  patchStartEndLine,
+  cleanAndCondenseHunk,
+  parsePatch,
+  isSmallNonLogicHunk,
+  validateLineRange
+} from './review/patch-parser'
+import {
+  isGeneratedFile,
+  getFilePriority,
+  isDiffTooLarge,
+  isTotalDiffTooLarge,
+  generateIgnoredFileNotice,
+  logIgnoredFile,
+  logTokenSavings,
+  resetFilterMetrics,
+  filterMetrics
+} from './generated-filter'
+import {
+  shouldSkipDiff,
+  hashString,
+  getCachedResponse,
+  setCachedResponse,
+  getCachedValidation,
+  setCachedValidation,
+  markFailedFix,
+  hasFailedFix,
+  clearFailedFixCache,
+  evictExpiredCache
+} from './review/cache'
+import {parseHunks} from './diff-utils'
+import {buildRelatedContext} from './cross-file-context'
+import {
+  extractFunctionName,
+  extractCodeContext,
+  generateEliteAIPrompt,
+  mapConfidence,
+  formatValidationCompact,
+  getIssueTypeLabel,
+  generateMinimalDiff,
+  generateCleanImpact,
+  generateMasterAIPrompt
+} from './commenter/formatting'
+import {verifyIssues} from './verifier'
+import {Commenter} from './commenter'
+import {COMMIT_ID_START_TAG, COMMIT_ID_END_TAG} from './templates'
+import {als} from './context'
+
+describe('robustness regressions', () => {
+  describe('patch-parser', () => {
+    it('handles 1-line git hunks without ,count', () => {
+      const patch = '@@ -5 +5 @@\n-const a = 1\n+const a = 2'
+      const hunks = splitPatch(patch)
+      expect(hunks).toHaveLength(1)
+      expect(patchStartEndLine(hunks[0])).toEqual({
+        oldHunk: {startLine: 5, endLine: 5},
+        newHunk: {startLine: 5, endLine: 5}
+      })
+    })
+
+    it('preserves URL schemes and // inside strings during comment stripping', () => {
+      const patch = [
+        '@@ -1,3 +1,3 @@',
+        '+const a = "file:///tmp/test"; // trailing note',
+        '+const b = "a//b";',
+        '+const c = `https://example.com/api`;'
+      ].join('\n')
+      const cleaned = cleanAndCondenseHunk(patch)
+      expect(cleaned).toContain('"file:///tmp/test"')
+      expect(cleaned).toContain('"a//b"')
+      expect(cleaned).toContain('`https://example.com/api`')
+      expect(cleaned).not.toContain('trailing note')
+    })
+
+    it('collapses multi-line imports including middle specifier lines', () => {
+      const patch = [
+        '@@ -1,8 +1,8 @@',
+        '+import {',
+        '+  alpha,',
+        '+  beta,',
+        '+  gamma,',
+        '+  delta,',
+        '+  epsilon',
+        "+} from './utils'",
+        '+const x = alpha()'
+      ].join('\n')
+      const cleaned = cleanAndCondenseHunk(patch)
+      expect(cleaned).toContain('collapsed for review')
+      expect(cleaned).toContain('const x = alpha()')
+    })
+
+    it('normalizes CRLF and ignores +++/--- in isSmallNonLogicHunk', () => {
+      const patch = '--- a/doc.md\r\n+++ b/doc.md\r\n@@ -1,2 +1,2 @@\r\n-hello\r\n+world'
+      expect(isSmallNonLogicHunk(patch)).toBe(true)
+    })
+  })
+
+  describe('generated-filter anchored globs', () => {
+    it('does NOT skip real source files whose names contain .map, .log, or .min.js', () => {
+      expect(isGeneratedFile('src/user.mapper.ts')).toBe(false)
+      expect(isGeneratedFile('src/auth.login.ts')).toBe(false)
+      expect(isGeneratedFile('src/config.map.ts')).toBe(false)
+      expect(isGeneratedFile('src/app.min.json.ts')).toBe(false)
+    })
+
+    it('still skips actual generated files', () => {
+      expect(isGeneratedFile('dist/bundle.js.map')).toBe(true)
+      expect(isGeneratedFile('assets/app.min.js')).toBe(true)
+      expect(isGeneratedFile('logs/error.log')).toBe(true)
+      expect(isGeneratedFile('package-lock.json')).toBe(true)
+    })
+  })
+
+  describe('review cache helpers', () => {
+    it('uses SHA-256 hex digest for hashString', () => {
+      expect(hashString('abc')).toMatch(/^[0-9a-f]{16}$/)
+      expect(hashString('abc')).toBe(hashString('abc'))
+      expect(hashString('abc')).not.toBe(hashString('abd'))
+    })
+
+    it('shouldSkipDiff skips comments/whitespace without skipping *ptr or list items', () => {
+      expect(shouldSkipDiff('+ // only comment\n- // old comment')).toBe(true)
+      expect(shouldSkipDiff('+ # python comment')).toBe(true)
+      expect(shouldSkipDiff('+ /* block\n+ * body\n+ */')).toBe(true)
+      expect(shouldSkipDiff('+ *ptr = 0;')).toBe(false)
+      expect(shouldSkipDiff('+ * item one')).toBe(false)
+      expect(shouldSkipDiff('+ #!/usr/bin/env node')).toBe(false)
+    })
+  })
+
+  describe('diff-utils parseHunks', () => {
+    it('ignores +++/--- headers and normalizes CRLF', () => {
+      const patch = '@@ -1,2 +1,2 @@\r\n+++ b/a.ts\r\n--- a/a.ts\r\n-old()\r\n+new()'
+      const hunks = parseHunks(patch)
+      expect(hunks).toHaveLength(1)
+      expect(hunks[0].addedLines).toEqual([1])
+      expect(hunks[0].removedLines).toEqual([1])
+    })
+  })
+
+  describe('cross-file-context', () => {
+    it('prioritizes hunk-referenced symbols and keeps functions intact', () => {
+      const siblingA = {
+        filename: 'src/big-helper.ts',
+        content: `export function unrelatedHelper() {\n  return ${'"x"'.repeat(100)};\n}\n`
+      }
+      const siblingB = {
+        filename: 'src/pricing.ts',
+        content: 'export function computeTotal(price: number) {\n  return Math.max(0, price);\n}\n'
+      }
+      const ctx = buildRelatedContext(
+        'src/checkout.ts',
+        'import {unrelatedHelper} from "./big-helper"\nimport {computeTotal} from "./pricing"\nunrelatedHelper()',
+        [[10, 12, '+const total = computeTotal(amount)']],
+        [siblingA, siblingB]
+      )
+      expect(ctx.indexOf('src/pricing.ts')).toBeLessThan(ctx.indexOf('src/big-helper.ts'))
+      expect(ctx).toContain('return Math.max(0, price);')
+    })
+  })
+
+  describe('generateMasterAIPrompt', () => {
+    it('caps huge PR issue lists cleanly', () => {
+      const comments = Array.from({length: 80}, (_, i) => ({
+        path: `src/file${i}.ts`,
+        cleanTitle: `Issue ${i}`,
+        severity: 'major'
+      }))
+      const prompt = generateMasterAIPrompt(comments)
+      expect(prompt).toContain('and 40 more file(s)')
+      expect(prompt).toContain('and 30 more issue(s)')
+    })
+  })
+
+  describe('verifier large diff windowing', () => {
+    it('shows lines past char 12,000 to the critic model instead of slicing them off', async () => {
+      const lines = ['@@ -1,500 +1,500 @@']
+      for (let i = 1; i <= 500; i++) {
+        lines.push(`+${i}: const pad${i} = "${'z'.repeat(35)}";`)
+      }
+      lines[480] = '+480: eval(userControlledInput);'
+      const hugeAnnotated = lines.join('\n')
+
+      let capturedPrompt = ''
+      const fakeClient = {
+        chat: async (prompt: string): Promise<[string, any]> => {
+          capturedPrompt = prompt
+          return [JSON.stringify({decisions: [{index: 0, keep: true}]}), {}]
+        }
+      }
+
+      const result = await verifyIssues(
+        [
+          {
+            severity: 'critical',
+            type: 'security',
+            title: 'Code injection via eval',
+            description: 'eval called on user input',
+            impact: 'RCE',
+            confidence: 0.9,
+            startLine: 480,
+            endLine: 480
+          }
+        ],
+        hugeAnnotated,
+        '',
+        'src/app.ts',
+        fakeClient,
+        true
+      )
+
+      expect(capturedPrompt).toContain('480: eval(userControlledInput);')
+      expect(result.kept).toHaveLength(1)
+    })
+  })
+
+  describe('commenter large PR safety', () => {
+    it('splits oversized issue comments below GitHub 65,536-char limit', async () => {
+      const created: string[] = []
+      const fakeOctokit = {
+        issues: {
+          createComment: async (args: any) => {
+            created.push(args.body)
+            return {data: {id: created.length, body: args.body}}
+          }
+        }
+      }
+
+      const commenter = new Commenter()
+      const huge = Array.from(
+        {length: 1200},
+        (_, i) => `Paragraph ${i}: ${'x'.repeat(60)}`
+      ).join('\n\n')
+      await als.run({octokit: fakeOctokit, repo: {owner: 'o', repo: 'r'}} as any, async () => {
+        await commenter.create(huge, 42)
+      })
+      expect(created.length).toBeGreaterThan(1)
+      for (const body of created) {
+        expect(body.length).toBeLessThanOrEqual(65536)
+      }
+      expect(created[0]).toContain('(Part 1/')
+    })
+
+    it('returns collected commit IDs instead of throwing when review history exceeds 20 pages', async () => {
+      const fakeOctokit = {
+        pulls: {
+          listReviews: async () => ({
+            data: Array.from({length: 100}, () => ({
+              user: {type: 'Bot', login: 'prix-ai-automation[bot]'},
+              state: 'COMMENTED',
+              commit_id: 'abc123',
+              body: `${COMMIT_ID_START_TAG}abc123${COMMIT_ID_END_TAG}`
+            }))
+          })
+        }
+      }
+
+      const commenter = new Commenter()
+      const ids = await als.run(
+        {octokit: fakeOctokit, repo: {owner: 'o', repo: 'r'}} as any,
+        async () => commenter.priorReviews(7)
+      )
+      expect(ids.length).toBe(2000)
+    })
+
+    it('batches more than 30 inline comments into multiple reviews', async () => {
+      const reviewCalls: number[] = []
+      const submitted: string[] = []
+      let reviewId = 100
+      const fakeOctokit = {
+        pulls: {
+          listReviews: async () => ({data: []}),
+          createReview: async (args: any) => {
+            reviewCalls.push((args.comments || []).length)
+            return {data: {id: ++reviewId}}
+          },
+          submitReview: async (args: any) => {
+            submitted.push(args.body)
+            return {data: {}}
+          }
+        }
+      }
+
+      const commenter = new Commenter()
+      for (let i = 1; i <= 35; i++) {
+        await commenter.bufferReviewComment(
+          `src/file${i}.ts`,
+          i,
+          i,
+          `Issue ${i}`,
+          true,
+          undefined,
+          'strong',
+          'const a = 1',
+          undefined,
+          {severity: 'critical', type: 'security', title: `Title ${i}`, description: `Desc ${i}`}
+        )
+      }
+
+      await als.run(
+        {octokit: fakeOctokit, repo: {owner: 'o', repo: 'r'}} as any,
+        async () => commenter.submitReview(99, 'sha999', 'Summary')
+      )
+
+      expect(reviewCalls).toEqual([30, 5])
+      expect(submitted).toHaveLength(2)
+      expect(submitted[1]).toContain('Continuation of review findings')
+    })
+  })
+
+  describe('patch-parser, generated-filter, and cache coverage', () => {
+    it('covers parsePatch, validateLineRange, and multi-line comments in cleanAndCondenseHunk', () => {
+      const patch = '@@ -1,4 +1,4 @@\n-oldLine\n+newLine\n ctx1\n ctx2'
+      const parsed = parsePatch(patch)
+      expect(parsed).not.toBeNull()
+      expect(parsed!.oldHunk).toContain('oldLine')
+      expect(parsed!.newHunk).toContain('1: newLine')
+      expect(validateLineRange(2, 4, [[1, 5, patch]])).toBe(true)
+      expect(validateLineRange(10, 12, [[1, 5, patch]])).toBe(false)
+
+      const block = '@@ -1,3 +1,3 @@\n+/* start comment\n+ middle\n+ end */ const ok = 1'
+      expect(cleanAndCondenseHunk(block)).toContain('const ok = 1')
+
+      const removalOnly = '@@ -1,2 +1,1 @@\n-removed\n ctx'
+      expect(parsePatch(removalOnly)?.oldHunk).toContain('removed')
+    })
+
+    it('covers generated-filter helpers and metrics', () => {
+      resetFilterMetrics()
+      expect(getFilePriority('src/app.ts')).toBe('high')
+      expect(getFilePriority('config.yaml')).toBe('medium')
+      expect(getFilePriority('README.md')).toBe('low')
+      expect(getFilePriority('Makefile')).toBe('medium')
+      expect(isDiffTooLarge('x'.repeat(5000))).toBe(true)
+      expect(isTotalDiffTooLarge(20000)).toBe(true)
+      expect(generateIgnoredFileNotice('package-lock.json')).toContain('dependency file')
+      expect(generateIgnoredFileNotice('node_modules/a/index.js')).toContain('dependency directory')
+      expect(generateIgnoredFileNotice('dist/app.js')).toContain('Build artifact')
+      expect(generateIgnoredFileNotice('foo.min.js')).toContain('Generated file')
+      logIgnoredFile('dist/app.js', 500)
+      expect(filterMetrics.totalCharsSkipped).toBe(500)
+      logTokenSavings()
+      resetFilterMetrics()
+      expect(filterMetrics.ignoredFiles).toHaveLength(0)
+    })
+
+    it('covers review cache get/set/failed-fix/evict and comment edge cases', () => {
+      clearFailedFixCache()
+      setCachedResponse('k1', 'resp1')
+      expect(getCachedResponse('k1')).toBe('resp1')
+      setCachedValidation('v1', true)
+      expect(getCachedValidation('v1')).toEqual({valid: true, error: undefined})
+      markFailedFix('fix1')
+      expect(hasFailedFix('fix1')).toBe(true)
+      evictExpiredCache()
+      expect(hasFailedFix('fix1')).toBe(true)
+      clearFailedFixCache()
+      expect(hasFailedFix('fix1')).toBe(false)
+      expect(shouldSkipDiff('+ /* end */ const real = 1')).toBe(false)
+      expect(shouldSkipDiff('+ /* multi\n+ */ const real = 2')).toBe(false)
+    })
+  })
+
+  describe('commenter formatting helpers', () => {
+    it('formats prompts, confidence, labels, diffs, and impacts cleanly', () => {
+      expect(extractFunctionName('function handleAuth(req) {}', 'auth issue')).toBe('handleAuth')
+      expect(extractFunctionName('issue inside `calc`', '')).toBe('calc')
+      expect(extractFunctionName('missing check', 'function helper() {}')).toBe('helper')
+      expect(extractCodeContext('mutates user object directly', 'x').pattern).toBe('mutation')
+      expect(extractCodeContext('cannot read property of undefined', 'x').pattern).toBe('null-safety')
+      expect(extractCodeContext('missing await in async fn', 'x').pattern).toBe('async')
+
+      const prompt = generateEliteAIPrompt(
+        'src/auth.ts',
+        'login',
+        {pattern: 'async'},
+        'async'
+      )
+      expect(prompt).toContain('fix async/await handling')
+      expect(mapConfidence('critical')).toBe('High')
+      expect(mapConfidence('major', true)).toBe('High')
+      expect(mapConfidence('major', false)).toBe('Medium')
+      expect(mapConfidence('minor', false, 'strong')).toBe('Medium')
+      expect(mapConfidence('info')).toBe('Low')
+      expect(formatValidationCompact(true, 'fix', 'strong')).toContain('verified')
+      expect(formatValidationCompact(false, 'fix', 'partial')).toContain('review suggested')
+      expect(formatValidationCompact(undefined, undefined)).toContain('Not available')
+      expect(getIssueTypeLabel('security', 'critical')).toBe('Security issue')
+      expect(getIssueTypeLabel('bug', 'major')).toBe('Bug')
+      expect(getIssueTypeLabel('other', 'info')).toBe('Suggestion')
+      expect(generateMinimalDiff('const a = 1', 'const a = 2')).toContain('+ const a = 2')
+      expect(generateMinimalDiff('same', 'same')).toContain('+ same')
+      expect(generateCleanImpact('security', 'critical', {})).toContain('Vulnerability')
+    })
+  })
+
+  describe('verifier multi-window coverage', () => {
+    it('builds per-candidate windows when findings span > 250 lines in a huge diff', async () => {
+      const lines = ['@@ -1,600 +1,600 @@']
+      for (let i = 1; i <= 600; i++) {
+        lines.push(`+${i}: const row${i} = "${'w'.repeat(30)}";`)
+      }
+      lines[50] = '+50: const secret = "hardcoded";'
+      lines[550] = '+550: eval(req.body.code);'
+      const huge = lines.join('\n')
+
+      let prompt = ''
+      const fakeClient = {
+        chat: async (p: string): Promise<[string, any]> => {
+          prompt = p
+          return [JSON.stringify({decisions: [{index: 0, keep: true}, {index: 1, keep: true}]}), {}]
+        }
+      }
+
+      const res = await verifyIssues(
+        [
+          {severity: 'critical', type: 'security', title: 'Secret', description: 'Hardcoded', impact: 'Leak', confidence: 0.9, startLine: 50, endLine: 50},
+          {severity: 'critical', type: 'security', title: 'Eval', description: 'RCE', impact: 'RCE', confidence: 0.9, startLine: 550, endLine: 550}
+        ],
+        huge,
+        '',
+        'src/server.ts',
+        fakeClient,
+        true
+      )
+      expect(prompt).toContain('50: const secret')
+      expect(prompt).toContain('550: eval(req.body.code)')
+      expect(res.kept).toHaveLength(2)
+    })
+  })
+})

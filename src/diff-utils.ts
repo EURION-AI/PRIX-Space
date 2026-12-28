@@ -5,6 +5,8 @@
  * hunk packing for accurate line-number references and lower token usage.
  */
 
+import {normalizeNewlines} from './boundary-utils'
+
 export interface AnnotatedHunk {
   header: string
   oldStart: number
@@ -47,7 +49,7 @@ export function estimateTokens(text: string): number {
  */
 export function annotateDiffWithLineNumbers(patch: string): string {
   if (!patch) return ''
-  const rawLines = patch.split('\n')
+  const rawLines = normalizeNewlines(patch).split('\n')
   const out: string[] = []
   let oldLine = 0
   let newLine = 0
@@ -91,7 +93,7 @@ export function annotateDiffWithLineNumbers(patch: string): string {
 export function parseHunks(patch: string): AnnotatedHunk[] {
   if (!patch) return []
   const hunks: AnnotatedHunk[] = []
-  const lines = patch.split('\n')
+  const lines = normalizeNewlines(patch).split('\n')
   let current: AnnotatedHunk | null = null
   let oldLine = 0
   let newLine = 0
@@ -114,6 +116,10 @@ export function parseHunks(patch: string): AnnotatedHunk[] {
     }
 
     if (!current) continue
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ')) {
+      current.lines.push(line)
+      continue
+    }
     current.lines.push(line)
 
     if (line.startsWith('+')) {

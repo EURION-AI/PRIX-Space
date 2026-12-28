@@ -5,6 +5,8 @@
  * from the review monolith for clarity and unit testing.
  */
 
+import {normalizeNewlines, safeSha256Short} from '../boundary-utils'
+
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_CACHE_ENTRIES = 1000
 
@@ -16,13 +18,7 @@ const validationCache = new Map<
 >()
 
 export function hashString(str: string): string {
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = (hash << 5) - hash + char
-    hash = hash & hash
-  }
-  return Math.abs(hash).toString(36)
+  return safeSha256Short(str, 16)
 }
 
 export function getFixCacheKey(
@@ -36,9 +32,11 @@ export function getFixCacheKey(
 
 /**
  * Returns true if a unified diff touches ONLY comments and/or whitespace.
+ * Avoids falsely skipping pointer dereferences (*ptr = 0) or list items (* item).
  */
 export function shouldSkipDiff(diff: string): boolean {
-  const lines = diff.split('\n')
+  const lines = normalizeNewlines(diff).split('\n')
+  let inBlockComment = false
 
   for (const line of lines) {
     if (!line.startsWith('+') && !line.startsWith('-')) continue
@@ -47,12 +45,35 @@ export function shouldSkipDiff(diff: string): boolean {
     const content = line.slice(1).trim()
     if (content === '') continue
 
-    const isJustComment =
-      /^\/\/.*/.test(content) ||
-      /^\/\*.*/.test(content) ||
-      /^\*.*/.test(content)
+    if (inBlockComment) {
+      if (content.includes('*/')) {
+        const after = content.slice(content.indexOf('*/') + 2).trim()
+        inBlockComment = false
+        if (after !== '' && !after.startsWith('//')) {
+          return false
+        }
+      }
+      continue
+    }
 
-    if (!isJustComment) {
+    if (content.startsWith('/*')) {
+      if (!content.includes('*/')) {
+        inBlockComment = true
+      } else {
+        const after = content.slice(content.indexOf('*/') + 2).trim()
+        if (after !== '' && !after.startsWith('//')) {
+          return false
+        }
+      }
+      continue
+    }
+
+    const isLineComment =
+      content.startsWith('//') ||
+      content.startsWith('*/') ||
+      (content.startsWith('#') && !content.startsWith('#!'))
+
+    if (!isLineComment) {
       return false
     }
   }

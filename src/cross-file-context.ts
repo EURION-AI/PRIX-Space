@@ -7,6 +7,8 @@
  * positives like assuming a helper is case-sensitive in a test file.
  */
 
+import {normalizeNewlines, smartTruncateCode} from './boundary-utils'
+
 export interface SiblingFile {
   filename: string
   content: string
@@ -141,10 +143,10 @@ function extractReferencedIdentifiers(source: string): Set<string> {
 function extractSymbolSnippet(
   content: string,
   symbolName: string,
-  maxLines = 18,
-  maxChars = 600
+  maxLines = 40,
+  maxChars = 1400
 ): string | null {
-  const lines = content.split(/\r?\n/)
+  const lines = normalizeNewlines(content).split('\n')
   const escaped = symbolName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const declRe = new RegExp(
     `^\\s*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?(?:function\\s+${escaped}\\b|(?:const|let|var)\\s+${escaped}\\s*=|class\\s+${escaped}\\b|def\\s+${escaped}\\b)`
@@ -172,18 +174,15 @@ function extractSymbolSnippet(
     }
   }
 
-  let snippet = collected.join('\n').trim()
-  if (snippet.length > maxChars) {
-    snippet = snippet.slice(0, maxChars).trimEnd() + '\n// ...truncated'
-  }
-  return snippet
+  const snippet = collected.join('\n').trim()
+  return smartTruncateCode(snippet, maxChars, '\n// ...truncated')
 }
 
-function extractDeclarationHeaders(content: string, maxLines = 12): string {
+function extractDeclarationHeaders(content: string, maxLines = 18): string {
   const declRe =
     /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\s+[A-Za-z_]\w*|class\s+[A-Za-z_]\w*|def\s+[A-Za-z_]\w*|(?:const|let|var)\s+[A-Za-z_]\w*\s*=\s*(?:async\s+)?(?:\([^)]*\)|\w+)\s*=>)/
-  return content
-    .split(/\r?\n/)
+  return normalizeNewlines(content)
+    .split('\n')
     .filter(line => declRe.test(line))
     .slice(0, maxLines)
     .map(l => l.trim())
@@ -195,7 +194,7 @@ export function buildRelatedContext(
   fileContent: string,
   patches: Array<[number, number, string]>,
   siblings: SiblingFile[],
-  maxChars = 2400
+  maxChars = Number(process.env.PRIX_CROSS_FILE_CONTEXT_CHARS || 6000)
 ): string {
   if (!siblings || siblings.length === 0 || maxChars <= 0) return ''
 
@@ -204,6 +203,7 @@ export function buildRelatedContext(
   const combinedSource = `${fileContent}\n${patchText}`
 
   const importedPaths = extractRelativeImports(normCurrent, combinedSource)
+  const hunkReferencedIds = extractReferencedIdentifiers(patchText)
   const referencedIds = extractReferencedIdentifiers(combinedSource)
 
   if (importedPaths.size === 0 && referencedIds.size === 0) return ''
@@ -211,6 +211,7 @@ export function buildRelatedContext(
   const candidates: Array<{
     sibling: SiblingFile
     isImported: boolean
+    hunkMatches: number
     snippets: string[]
   }> = []
 
@@ -221,19 +222,32 @@ export function buildRelatedContext(
     const sibNoExt = normalizePathNoExt(normSib)
     const isImported = importedPaths.has(sibNoExt)
 
+    // Prioritize identifiers actually referenced inside changed hunks before file-wide refs
+    const orderedIds = [
+      ...hunkReferencedIds,
+      ...[...referencedIds].filter(id => !hunkReferencedIds.has(id))
+    ]
     const snippets: string[] = []
-    for (const id of referencedIds) {
+    let hunkMatches = 0
+    for (const id of orderedIds) {
       const snip = extractSymbolSnippet(sib.content, id)
-      if (snip) snippets.push(snip)
-      if (snippets.length >= 4) break
+      if (snip) {
+        snippets.push(snip)
+        if (hunkReferencedIds.has(id)) hunkMatches++
+      }
+      if (snippets.length >= 6) break
     }
 
     if (!isImported && snippets.length === 0) continue
-    candidates.push({sibling: sib, isImported, snippets})
+    candidates.push({sibling: sib, isImported, hunkMatches, snippets})
   }
 
-  // Prioritize directly imported siblings first, then symbol-matched siblings.
-  candidates.sort((a, b) => Number(b.isImported) - Number(a.isImported))
+  // Prioritize changed-hunk matches first, then directly imported siblings.
+  candidates.sort(
+    (a, b) =>
+      b.hunkMatches - a.hunkMatches ||
+      Number(b.isImported) - Number(a.isImported)
+  )
 
   const blocks: string[] = []
   let usedChars = 0
@@ -248,10 +262,14 @@ export function buildRelatedContext(
     const block = `### ${sibling.filename}\n\`\`\`\n${body}\n\`\`\``
     if (usedChars + block.length > maxChars) {
       const remaining = maxChars - usedChars
-      if (remaining > 180) {
-        blocks.push(
-          `### ${sibling.filename}\n\`\`\`\n${body.slice(0, remaining - 60).trimEnd()}\n// ...truncated\n\`\`\``
+      if (remaining > 220) {
+        const headerFooterOverhead = `### ${sibling.filename}\n\`\`\`\n\n\`\`\``.length
+        const safeBody = smartTruncateCode(
+          body,
+          Math.max(100, remaining - headerFooterOverhead),
+          '\n// ...truncated'
         )
+        blocks.push(`### ${sibling.filename}\n\`\`\`\n${safeBody}\n\`\`\``)
       }
       break
     }

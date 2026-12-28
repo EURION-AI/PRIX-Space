@@ -338,16 +338,22 @@ export function generateCleanImpact(
 }
 
 export function generateMasterAIPrompt(
-  comments: Array<{path: string; cleanTitle: string; severity: string}>
+  comments: Array<{path: string; cleanTitle: string; severity: string}>,
+  maxIssues = 50,
+  maxFiles = 40
 ): string {
   if (comments.length === 0) return ''
 
-  const files = [...new Set(comments.map(c => c.path))]
-  const issues = comments.map(c => ({
+  const allFiles = [...new Set(comments.map(c => c.path))]
+  const files = allFiles.slice(0, maxFiles)
+  const omittedFiles = allFiles.length - files.length
+
+  const issues = comments.slice(0, maxIssues).map(c => ({
     title: c.cleanTitle,
     severity: c.severity,
     file: c.path
   }))
+  const omittedIssues = comments.length - issues.length
 
   if (files.length === 0 || issues.length === 0) return ''
 
@@ -365,10 +371,10 @@ Requirements:
 - Ensure tests continue passing
 
 Files requiring attention:
-${files.map(f => `- ${f}`).join('\n')}
+${files.map(f => `- ${f}`).join('\n')}${omittedFiles > 0 ? `\n- ...and ${omittedFiles} more file(s)` : ''}
 
 Issues:
-${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.severity.slice(1)}] ${i.title} (${i.file.split('/').pop()})`).join('\n')}
+${issues.map((i, idx) => `${idx + 1}. [${i.severity.charAt(0).toUpperCase() + i.severity.slice(1)}] ${i.title} (${i.file.split('/').pop()})`).join('\n')}${omittedIssues > 0 ? `\n...and ${omittedIssues} more issue(s)` : ''}
 \`\`\`
 
 </details>`

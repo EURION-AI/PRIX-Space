@@ -1,18 +1,108 @@
+import {normalizeNewlines} from '../boundary-utils'
+
+const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm
+
+/**
+ * Strip JS/C-style line (`//`) and block (`/* ... *\/`) comments while respecting
+ * quoted strings, template literals, and URL schemes (http://, https://, file://, etc.).
+ */
+function stripCommentsSafely(
+  line: string,
+  state: {inMultiLineComment: boolean}
+): string {
+  let out = ''
+  let inSingle = false
+  let inDouble = false
+  let inTemplate = false
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    const next = line[i + 1]
+
+    if (state.inMultiLineComment) {
+      if (ch === '*' && next === '/') {
+        state.inMultiLineComment = false
+        i++
+      }
+      continue
+    }
+
+    if (inSingle) {
+      out += ch
+      if (ch === '\\' && i + 1 < line.length) {
+        out += line[++i]
+      } else if (ch === "'") {
+        inSingle = false
+      }
+      continue
+    }
+
+    if (inDouble) {
+      out += ch
+      if (ch === '\\' && i + 1 < line.length) {
+        out += line[++i]
+      } else if (ch === '"') {
+        inDouble = false
+      }
+      continue
+    }
+
+    if (inTemplate) {
+      out += ch
+      if (ch === '\\' && i + 1 < line.length) {
+        out += line[++i]
+      } else if (ch === '`') {
+        inTemplate = false
+      }
+      continue
+    }
+
+    if (ch === '/' && next === '*') {
+      state.inMultiLineComment = true
+      i++
+      continue
+    }
+
+    if (ch === '/' && next === '/') {
+      // Preserve URL schemes like http://, https://, file://, postgres://, ws://
+      if (i > 0 && line[i - 1] === ':') {
+        out += '//'
+        i++
+        continue
+      }
+      break
+    }
+
+    if (ch === "'") {
+      inSingle = true
+    } else if (ch === '"') {
+      inDouble = true
+    } else if (ch === '`') {
+      inTemplate = true
+    }
+
+    out += ch
+  }
+
+  return out
+}
+
 export const splitPatch = (patch: string | null | undefined): string[] => {
   if (patch == null) return []
-  const pattern = /(^@@ -(\d+),(\d+) \+(\d+),(\d+) @@).*$/gm
+  const normalized = normalizeNewlines(patch)
+  const pattern = /(^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@).*$/gm
   const result: string[] = []
   let last = -1
   let match: RegExpExecArray | null
-  while ((match = pattern.exec(patch)) !== null) {
+  while ((match = pattern.exec(normalized)) !== null) {
     if (last === -1) {
       last = match.index
     } else {
-      result.push(patch.substring(last, match.index))
+      result.push(normalized.substring(last, match.index))
       last = match.index
     }
   }
-  if (last !== -1) result.push(patch.substring(last))
+  if (last !== -1) result.push(normalized.substring(last))
   return result
 }
 
@@ -22,13 +112,14 @@ export const patchStartEndLine = (
   oldHunk: {startLine: number; endLine: number}
   newHunk: {startLine: number; endLine: number}
 } | null => {
-  const pattern = /(^@@ -(\d+),(\d+) \+(\d+),(\d+) @@)/gm
-  const match = pattern.exec(patch)
+  const normalized = normalizeNewlines(patch)
+  const pattern = new RegExp(HUNK_HEADER_RE.source, 'gm')
+  const match = pattern.exec(normalized)
   if (match == null) return null
-  const oldBegin = parseInt(match[2])
-  const oldDiff = parseInt(match[3])
-  const newBegin = parseInt(match[4])
-  const newDiff = parseInt(match[5])
+  const oldBegin = parseInt(match[1], 10)
+  const oldDiff = match[2] !== undefined ? parseInt(match[2], 10) : 1
+  const newBegin = parseInt(match[3], 10)
+  const newDiff = match[4] !== undefined ? parseInt(match[4], 10) : 1
   return {
     oldHunk: {startLine: oldBegin, endLine: oldBegin + oldDiff - 1},
     newHunk: {startLine: newBegin, endLine: newBegin + newDiff - 1}
@@ -36,16 +127,18 @@ export const patchStartEndLine = (
 }
 
 export const cleanAndCondenseHunk = (patch: string): string | null => {
-  const hunkInfo = patchStartEndLine(patch)
+  const normalized = normalizeNewlines(patch)
+  const hunkInfo = patchStartEndLine(normalized)
   if (hunkInfo == null) return null
 
-  const lines = patch.split('\n').slice(1)
+  const lines = normalized.split('\n').slice(1)
   if (lines[lines.length - 1] === '') lines.pop()
 
   let newLine = hunkInfo.newHunk.startLine
   const unifiedLines: string[] = []
   let importLines: string[] = []
-  let inMultiLineComment = false
+  const commentState = {inMultiLineComment: false}
+  let inMultiLineImport = false
 
   const flushImports = () => {
     if (importLines.length > 0) {
@@ -64,38 +157,23 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
     if (line === '') continue
     const prefix = line.charAt(0)
     const contentLine = line.substring(1)
-    const isImportLine = /^\s*import\b|^\s*\}\s*from\s*['"]/.test(contentLine)
+
+    const startsImport = /^\s*import\b/.test(contentLine)
+    const endsImport =
+      /^\s*\}\s*from\s*['"]/.test(contentLine) ||
+      /\bfrom\s*['"][^'"]+['"]/.test(contentLine) ||
+      (/^\s*import\s*['"]/.test(contentLine) && !contentLine.includes('{'))
+    const isImportLine = startsImport || inMultiLineImport
 
     if (prefix === '+' || prefix === ' ') {
-      let cleanContent = contentLine
-      if (inMultiLineComment) {
-        const commentEndIndex = cleanContent.indexOf('*/')
-        if (commentEndIndex !== -1) {
-          cleanContent = cleanContent.substring(commentEndIndex + 2)
-          inMultiLineComment = false
-        } else {
-          newLine++
-          continue
-        }
-      }
-      const commentStartIndex = cleanContent.indexOf('/*')
-      if (commentStartIndex !== -1) {
-        const commentEndIndex = cleanContent.indexOf('*/', commentStartIndex + 2)
-        if (commentEndIndex !== -1) {
-          cleanContent =
-            cleanContent.substring(0, commentStartIndex) +
-            cleanContent.substring(commentEndIndex + 2)
-        } else {
-          cleanContent = cleanContent.substring(0, commentStartIndex)
-          inMultiLineComment = true
-        }
-      }
-      const doubleSlashIndex = cleanContent.indexOf('//')
-      if (doubleSlashIndex !== -1 && !/https?:\/\//.test(cleanContent)) {
-        cleanContent = cleanContent.substring(0, doubleSlashIndex)
-      }
+      const cleanContent = stripCommentsSafely(contentLine, commentState)
 
       if (isImportLine) {
+        if (startsImport && !endsImport) {
+          inMultiLineImport = true
+        } else if (inMultiLineImport && endsImport) {
+          inMultiLineImport = false
+        }
         importLines.push(
           prefix === '+'
             ? `+ ${newLine}: ${contentLine}`
@@ -118,37 +196,14 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
       newLine++
     } else if (prefix === '-') {
       flushImports()
-      let cleanContent = contentLine
-      if (inMultiLineComment) {
-        const commentEndIndex = cleanContent.indexOf('*/')
-        if (commentEndIndex !== -1) {
-          cleanContent = cleanContent.substring(commentEndIndex + 2)
-          inMultiLineComment = false
-        } else {
-          continue
-        }
-      }
-      const commentStartIndex = cleanContent.indexOf('/*')
-      if (commentStartIndex !== -1) {
-        const commentEndIndex = cleanContent.indexOf('*/', commentStartIndex + 2)
-        if (commentEndIndex !== -1) {
-          cleanContent =
-            cleanContent.substring(0, commentStartIndex) +
-            cleanContent.substring(commentEndIndex + 2)
-        } else {
-          cleanContent = cleanContent.substring(0, commentStartIndex)
-          inMultiLineComment = true
-        }
-      }
-      const doubleSlashIndex = cleanContent.indexOf('//')
-      if (doubleSlashIndex !== -1 && !/https?:\/\//.test(cleanContent)) {
-        cleanContent = cleanContent.substring(0, doubleSlashIndex)
-      }
+      inMultiLineImport = false
+      const cleanContent = stripCommentsSafely(contentLine, commentState)
       if (cleanContent.trim().length > 0) {
         unifiedLines.push(`- ${cleanContent}`)
       }
     } else {
       flushImports()
+      inMultiLineImport = false
       unifiedLines.push(line)
     }
   }
@@ -160,13 +215,14 @@ export const cleanAndCondenseHunk = (patch: string): string | null => {
 export const parsePatch = (
   patch: string
 ): {oldHunk: string; newHunk: string} | null => {
-  const hunkInfo = patchStartEndLine(patch)
+  const normalized = normalizeNewlines(patch)
+  const hunkInfo = patchStartEndLine(normalized)
   if (hunkInfo == null) return null
 
   const oldHunkLines: string[] = []
   const newHunkLines: string[] = []
   let newLine = hunkInfo.newHunk.startLine
-  const lines = patch.split('\n').slice(1)
+  const lines = normalized.split('\n').slice(1)
   if (lines[lines.length - 1] === '') lines.pop()
 
   const skipStart = 3
@@ -199,9 +255,9 @@ export const parsePatch = (
 }
 
 export const isSmallNonLogicHunk = (hunk: string): boolean => {
-  const lines = hunk
+  const lines = normalizeNewlines(hunk)
     .split('\n')
-    .filter(l => l.startsWith('+') || l.startsWith('-'))
+    .filter(l => (l.startsWith('+') && !l.startsWith('+++')) || (l.startsWith('-') && !l.startsWith('---')))
   if (lines.length > 5) return false
   const logicPatterns = [
     /\b(if|else|for|while|switch|case|break|return|throw|try|catch|finally|async|await|function|class|const|let|var)\b/,

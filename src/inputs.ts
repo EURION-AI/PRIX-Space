@@ -1,3 +1,5 @@
+import {smartTruncateText} from './boundary-utils'
+
 export class Inputs {
   constructor(
     public systemMessage?: string,
@@ -71,7 +73,7 @@ export class Inputs {
           const MAX = 1000
           content = content.replace(
             key,
-            val.length > MAX ? val.substring(0, MAX) + `\n[...truncated]` : val
+            smartTruncateText(val, MAX, '\n[...truncated]')
           )
         } else {
           content = content.replace(key, val)

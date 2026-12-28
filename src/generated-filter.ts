@@ -174,9 +174,13 @@ export const isGeneratedFile = (filePath: string): boolean => {
 
   for (const pattern of GENERATED_FILE_PATTERNS) {
     if (pattern.includes('*')) {
-      // Glob pattern
-      const regexPattern = pattern.replace(/\./g, '\\.').replace(/\*/g, '.*')
-      const regex = new RegExp(regexPattern)
+      // Properly anchored glob pattern so e.g. *.map does not match user.mapper.ts
+      const escaped = pattern
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '[^/]*')
+      const regex = pattern.includes('/')
+        ? new RegExp(`^${escaped}$`)
+        : new RegExp(`(?:^|/)${escaped}$`)
       if (regex.test(normalizedPath)) {
         return true
       }

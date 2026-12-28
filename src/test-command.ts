@@ -17,6 +17,7 @@ import {db} from './supabase'
 import {ignored, readConfig, type PrixConfig} from './prix-config'
 import type {ParsedCommand} from './command-parser'
 import {isGeneratedFile} from './generated-filter'
+import {smartTruncateCode} from './boundary-utils'
 
 type Event = Context<'issue_comment'>
 type Entry = {path?: string; mode?: string; size?: number; sha?: string}
@@ -120,7 +121,9 @@ async function collect(ctx: Event, sha: string, config: PrixConfig) {
         n.endsWith('.py') === py &&
         /\.(?:[jt]sx?|py)$/.test(n)
     )
-    const example = sample ? (await read(sample, 16000)).slice(0, 3000) : ''
+    const example = sample
+      ? smartTruncateCode(await read(sample, 16000), 3000, '\n// ...truncated')
+      : ''
     const ext = posix.extname(file.filename),
       stem = posix.basename(file.filename, ext)
     const output = py
@@ -140,6 +143,7 @@ async function collect(ctx: Event, sha: string, config: PrixConfig) {
           : names.has('bun.lock')
             ? 'bun'
             : 'npm'
+    if (!file.patch) continue
     return {
       source,
       example,
@@ -147,7 +151,7 @@ async function collect(ctx: Event, sha: string, config: PrixConfig) {
       framework,
       manager,
       filename: file.filename,
-      patch: file.patch!.slice(0, 8000)
+      patch: smartTruncateCode(file.patch, 8000, '\n// ...truncated')
     }
   }
   return null

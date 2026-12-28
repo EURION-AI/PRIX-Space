@@ -1,6 +1,11 @@
 const info = console.log
 const warning = console.warn
 
+import {
+  capGithubBody,
+  splitMarkdownForGithub,
+  GITHUB_SAFE_COMMENT_CHARS
+} from './boundary-utils'
 import {octokit} from './octokit'
 import {fingerprint, trackFindings} from './follow-ups'
 import type {PrixConfig} from './prix-config'
@@ -133,7 +138,10 @@ export class Commenter {
       }
       if (data.length < 100) return ids
     }
-    throw Error('Review history exceeds pagination limit')
+    warning(
+      `PR #${pullNumber}: review history exceeds 2,000 entries; using collected ${ids.length} commit IDs`
+    )
+    return ids
   }
 
   async comment(message: string, tag: string, mode: string) {
@@ -535,6 +543,7 @@ ${statusMsg}
 ${masterPrompt}
 
 ${PRIX_FOOTER}`
+      const safeEmptyBody = capGithubBody(bodyHeader, GITHUB_SAFE_COMMENT_CHARS)
       info(`Submitting empty review for PR #${pullNumber}`)
       try {
         await octokit.pulls.createReview({
@@ -543,7 +552,7 @@ ${PRIX_FOOTER}`
           pull_number: pullNumber,
           commit_id: commitId,
           event: 'COMMENT',
-          body: bodyHeader
+          body: safeEmptyBody
         })
       } catch (e) {
         warning(`Failed to submit empty review: ${e}`)
@@ -627,7 +636,7 @@ ${lowConfidenceItems}
       )
     }
 
-    const bodyHeader = `${COMMENT_GREETING}
+    const rawBodyHeader = `${COMMENT_GREETING}
 
 ${COMMIT_ID_START_TAG}${commitId}${COMMIT_ID_END_TAG}
 
@@ -636,6 +645,24 @@ ${enrichedStatus}
 ${masterPrompt}
 
 ${PRIX_FOOTER}`
+    const safeBodyHeader = capGithubBody(
+      rawBodyHeader,
+      GITHUB_SAFE_COMMENT_CHARS
+    )
+
+    // Batch inline comments in chunks of 30 so large PR reviews don't fail or time out
+    const REVIEW_COMMENT_BATCH_SIZE = 30
+    const firstBatch = validComments.slice(0, REVIEW_COMMENT_BATCH_SIZE)
+    const remainingBatches: typeof validComments[] = []
+    for (
+      let i = REVIEW_COMMENT_BATCH_SIZE;
+      i < validComments.length;
+      i += REVIEW_COMMENT_BATCH_SIZE
+    ) {
+      remainingBatches.push(
+        validComments.slice(i, i + REVIEW_COMMENT_BATCH_SIZE)
+      )
+    }
 
     try {
       const review = await octokit.pulls.createReview({
@@ -643,10 +670,10 @@ ${PRIX_FOOTER}`
         repo: repo.repo,
         pull_number: pullNumber,
         commit_id: commitId,
-        comments: validComments
+        comments: firstBatch
       })
       info(
-        `Submitting review for PR #${pullNumber}, inline comments: ${validComments.length}, review id: ${review.data.id}`
+        `Submitting review for PR #${pullNumber}, inline comments: ${firstBatch.length}/${validComments.length}, review id: ${review.data.id}`
       )
       await octokit.pulls.submitReview({
         owner: repo.owner,
@@ -654,8 +681,46 @@ ${PRIX_FOOTER}`
         pull_number: pullNumber,
         review_id: review.data.id,
         event: 'COMMENT',
-        body: bodyHeader
+        body: safeBodyHeader
       })
+
+      for (const batch of remainingBatches) {
+        try {
+          const extra = await octokit.pulls.createReview({
+            owner: repo.owner,
+            repo: repo.repo,
+            pull_number: pullNumber,
+            commit_id: commitId,
+            comments: batch
+          })
+          await octokit.pulls.submitReview({
+            owner: repo.owner,
+            repo: repo.repo,
+            pull_number: pullNumber,
+            review_id: extra.data.id,
+            event: 'COMMENT',
+            body: `Continuation of review findings for PR #${pullNumber} (${batch.length} comment(s)).`
+          })
+        } catch (batchErr) {
+          warning(
+            `Failed to submit batched review comments (${batch.length}): ${batchErr}. Falling back individually.`
+          )
+          for (const comment of batch) {
+            try {
+              await octokit.pulls.createReviewComment({
+                owner: repo.owner,
+                repo: repo.repo,
+                pull_number: pullNumber,
+                commit_id: commitId,
+                ...comment
+              })
+            } catch (ee) {
+              warning(`Failed to create review comment: ${ee}`)
+            }
+            await new Promise(resolve => setTimeout(resolve, 250))
+          }
+        }
+      }
     } catch (e) {
       warning(
         `Failed to create review: ${e}. Falling back to individual comments.`
@@ -680,6 +745,9 @@ ${PRIX_FOOTER}`
         }
         commentCounter++
         info(`Comment ${commentCounter}/${validComments.length} posted`)
+        if (commentCounter < validComments.length) {
+          await new Promise(resolve => setTimeout(resolve, 250))
+        }
       }
       try {
         await octokit.pulls.createReview({
@@ -688,7 +756,7 @@ ${PRIX_FOOTER}`
           pull_number: pullNumber,
           commit_id: commitId,
           event: 'COMMENT',
-          body: bodyHeader
+          body: safeBodyHeader
         })
         info(`Posted summary comment after fallback for PR #${pullNumber}`)
       } catch (ee) {
@@ -905,16 +973,23 @@ ${chain}
 
   async create(body: string, target: number) {
     try {
-      const response = await octokit.issues.createComment({
-        owner: repo.owner,
-        repo: repo.repo,
-        issue_number: target,
-        body
-      })
-      if (this.issueCommentsCache[target]) {
-        this.issueCommentsCache[target].push(response.data)
-      } else {
-        this.issueCommentsCache[target] = [response.data]
+      const parts = splitMarkdownForGithub(body, GITHUB_SAFE_COMMENT_CHARS)
+      for (let i = 0; i < parts.length; i++) {
+        const chunkBody =
+          parts.length > 1
+            ? `${parts[i]}\n\n_(Part ${i + 1}/${parts.length})_`
+            : parts[i]
+        const response = await octokit.issues.createComment({
+          owner: repo.owner,
+          repo: repo.repo,
+          issue_number: target,
+          body: chunkBody
+        })
+        if (this.issueCommentsCache[target]) {
+          this.issueCommentsCache[target].push(response.data)
+        } else {
+          this.issueCommentsCache[target] = [response.data]
+        }
       }
     } catch (e) {
       warning(`Failed to create comment: ${e}`)
@@ -923,13 +998,14 @@ ${chain}
 
   async replace(body: string, tag: string, target: number) {
     try {
+      const safeBody = capGithubBody(body, GITHUB_SAFE_COMMENT_CHARS)
       const cmt = await this.findCommentWithTag(tag, target)
       if (cmt) {
         await octokit.issues.updateComment({
           owner: repo.owner,
           repo: repo.repo,
           comment_id: cmt.id,
-          body
+          body: safeBody
         })
       } else {
         await this.create(body, target)

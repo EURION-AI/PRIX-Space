@@ -1,6 +1,8 @@
 import * as path from 'path'
+import {spawnSync} from 'child_process'
 import {Project, SyntaxKind} from 'ts-morph'
 import {prixExec, quote} from '../utils'
+import {normalizeNewlines} from '../boundary-utils'
 
 const info: (msg: string) => void = console.log
 const warning: (msg: string) => void = console.warn
@@ -13,12 +15,12 @@ export const applyFixToFile = (
   startLine: number,
   endLine: number
 ): string => {
-  const lines = originalContent.split('\n')
+  const lines = normalizeNewlines(originalContent).split('\n')
   const startIndex = Math.max(0, startLine - 1)
   const endIndex = Math.min(lines.length - 1, endLine - 1)
   return [
     ...lines.slice(0, startIndex),
-    ...fix.split('\n'),
+    ...normalizeNewlines(fix).split('\n'),
     ...lines.slice(endIndex + 1)
   ].join('\n')
 }
@@ -29,7 +31,7 @@ export const extractOriginalCode = (
   endLine: number
 ): string => {
   if (!fileContent) return ''
-  const lines = fileContent.split('\n')
+  const lines = normalizeNewlines(fileContent).split('\n')
   return lines
     .slice(Math.max(0, startLine - 1), Math.min(lines.length, endLine))
     .join('\n')
@@ -493,12 +495,16 @@ export const generateImpactMap = async (
           }
         } else {
           const safeExp = escapeRegex(exp)
-          const grepResult = prixExec(
-            `git grep -lE "import.*${safeExp}|require.*${safeExp}|${safeExp}\\." -- . ${quote(
-              `:(exclude)${filename}`
-            )}`,
+          const pattern = `import.*${safeExp}|require.*${safeExp}|${safeExp}\\.`
+          const grepProc = spawnSync(
+            'git',
+            ['grep', '-lE', pattern, '--', '.', `:(exclude)${filename}`],
             {encoding: 'utf8'}
           )
+          const grepResult =
+            grepProc.status === 0 && typeof grepProc.stdout === 'string'
+              ? grepProc.stdout
+              : ''
           const usages = grepResult.split('\n').filter(f => f.trim() !== '')
           if (usages.length > 0) {
             if (!impactedModules[filename]) {
