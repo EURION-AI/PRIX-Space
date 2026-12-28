@@ -24,7 +24,10 @@ export const detectIssueMode = (
     text.includes('auth') ||
     text.includes('database') ||
     text.includes('server') ||
-    text.includes('backend')
+    text.includes('backend') ||
+    text.includes('idempotency') ||
+    text.includes('webhook') ||
+    /\b(?:post|get|put|patch|delete)\s+\//.test(text)
   ) {
     return 'backend'
   }
@@ -135,10 +138,12 @@ export const heuristicFileSelection = (
         reasons.push('backend folder')
       }
     } else if (issueMode === 'performance') {
+      const isTestConfig = /(?:jest|vitest|eslint|prettier|babel)\.config\./.test(lowerPath)
       if (
-        lowerPath.includes('config') ||
-        lowerPath.includes('webpack') ||
-        lowerPath.includes('vite')
+        !isTestConfig &&
+        (lowerPath.includes('config') ||
+          lowerPath.includes('webpack') ||
+          lowerPath.includes('vite'))
       ) {
         score += 15
         reasons.push('config folder')
