@@ -171,8 +171,9 @@ import {
   createRemedyPR,
   type VerifiedSuggestion
 } from './review/remedy-pr'
+import {shouldSkipReviewedHead} from './review/review-policy'
 
-export { recordPROutcome, createRemedyPR, type VerifiedSuggestion }
+export { recordPROutcome, createRemedyPR, shouldSkipReviewedHead, type VerifiedSuggestion }
 
 export const codeReview = async (
   lightBot: Bot,
@@ -181,7 +182,11 @@ export const codeReview = async (
   prompts: Prompts,
   plan?: string,
   forceOversizeReview?: boolean
-): Promise<{ verifiedSuggestions: VerifiedSuggestion[]; skipped?: boolean }> => {
+): Promise<{
+  verifiedSuggestions: VerifiedSuggestion[]
+  skipped?: boolean
+  skipReason?: string
+}> => {
   const commenter: Commenter = new Commenter()
   commenter.strictMode = options.strictMode
   const project = new Project()
@@ -277,11 +282,19 @@ export const codeReview = async (
   } catch (e) {
     if (e instanceof ConfigError)
       await commenter.comment(e.message, 'PRIX_CONFIG_ERROR', 'create')
-    return {verifiedSuggestions: [], skipped: true}
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'Repository configuration could not be loaded.'
+    }
   }
   const config = settings.config
   if (!allowReview(config, Boolean(forceOversizeReview), Boolean(pr.draft)))
-    return {verifiedSuggestions: [], skipped: true}
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'Automatic review is disabled by repository settings.'
+    }
   commenter.config = config
   if (settings.exists) options.language = config.language
   if (config.rules.length)
@@ -299,7 +312,11 @@ export const codeReview = async (
     info(
       `Skipped: PR #${pr.number} appears to be bot-generated, skipping to prevent recursive audit`
     )
-    return { verifiedSuggestions: [], skipped:true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'Bot-generated pull requests are skipped to prevent recursive audits.'
+    }
   }
 
   const inputs: Inputs = new Inputs()
@@ -313,7 +330,11 @@ export const codeReview = async (
   // if the description contains ignore_keyword, skip
   if (inputs.description && inputs.description.includes(ignoreKeyword)) {
     info('Skipped: description contains ignore_keyword')
-    return { verifiedSuggestions: [], skipped:true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'PR description contains the configured ignore keyword.'
+    }
   }
 
   // ensure system message is included in inputs
@@ -342,11 +363,20 @@ export const codeReview = async (
   }
 
   const priorReviews = await commenter.priorReviews(prNumber)
-  if (priorReviews.includes(pr.head.sha)) return {verifiedSuggestions: [], skipped: true}
+  if (shouldSkipReviewedHead(priorReviews, pr.head.sha, forceOversizeReview)) {
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'This commit was already reviewed by PRIX.'
+    }
+  }
   const allCommitIds = await commenter.getAllCommitIds()
   // find highest reviewed commit id
   let highestReviewedCommitId = ''
-  if (priorReviews.length || existingCommitIdsBlock !== '') {
+  if (
+    !forceOversizeReview &&
+    (priorReviews.length || existingCommitIdsBlock !== '')
+  ) {
     highestReviewedCommitId = commenter.getHighestReviewedCommitId(allCommitIds, [
       ...priorReviews,
       ...commenter.getReviewedCommitIds(existingCommitIdsBlock)
@@ -436,7 +466,11 @@ export const codeReview = async (
         'PR_TOO_LARGE',
         'create'
       )
-      return { verifiedSuggestions: [], skipped: true }
+      return {
+        verifiedSuggestions: [],
+        skipped: true,
+        skipReason: `PR exceeds the free tier limit (${tierLimits.maxLinesFree.toLocaleString()} lines).`
+      }
     }
 
     if (plan === 'starter' && totalLinesChanged > tierLimits.maxLinesStarter) {
@@ -488,7 +522,11 @@ export const codeReview = async (
       'PR_TOO_LARGE',
       'create'
     )
-    return { verifiedSuggestions: [], skipped: true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: `PR exceeds the maximum review cap (${tierLimits.maxLinesHardCap.toLocaleString()} lines).`
+    }
   }
 
   // Paid tier: select review model based on total lines changed
@@ -554,7 +592,11 @@ export const codeReview = async (
 
   if (filteredFilesForProcessing.length === 0) {
     warning('Skipped: all files are generated or filtered out')
-    return { verifiedSuggestions: [], skipped:true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'All changed files were generated, ignored, or filtered out.'
+    }
   }
 
   // =============================================================================
@@ -632,14 +674,22 @@ export const codeReview = async (
 
   if (filterSelectedFiles.length === 0) {
     warning('Skipped: filterSelectedFiles is null')
-    return { verifiedSuggestions: [], skipped:true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'No reviewable source files remained after filtering.'
+    }
   }
 
   const commits = incrementalDiff.data.commits
 
   if (commits.length === 0) {
     warning('Skipped: commits is null')
-    return { verifiedSuggestions: [], skipped:true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'No unreviewed commits were found for this pull request.'
+    }
   }
 
   // find hunks to review
@@ -824,7 +874,11 @@ ${preview}
 
   if (filesAndChanges.length === 0) {
     error('Skipped: no files to review')
-    return { verifiedSuggestions: [], skipped:true }
+    return {
+      verifiedSuggestions: [],
+      skipped: true,
+      skipReason: 'No reviewable source changes were found.'
+    }
   }
 
   if(als.getStore() && !als.getStore()?.meter){
@@ -2156,6 +2210,7 @@ export const run = async (
 ): Promise<{
   verifiedSuggestions: VerifiedSuggestion[]
   skipped?: boolean
+  skipReason?: string
   metrics?: {
     operationType: 'review'
     modelUsed: string

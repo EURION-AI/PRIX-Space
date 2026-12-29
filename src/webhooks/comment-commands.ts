@@ -22,6 +22,9 @@ import {enqueueTask} from '../queue'
 import {handlePlanCommand} from './plan-command'
 import {handleFixCommand} from './fix-command'
 import {handleMergeCommand} from './merge-command'
+import {formatSkippedReviewComment} from '../review/review-policy'
+
+export {formatSkippedReviewComment}
 
 export function registerCommentCommandListeners(
   app: Probot,
@@ -338,6 +341,7 @@ async function handleReviewCommand(
   try {
     const options = getOptionsFn()
     const prompts = new Prompts()
+    let skippedMessage: string | null = null
     await als.run(
       {
         probotContext: context,
@@ -346,7 +350,10 @@ async function handleReviewCommand(
       },
       async () => {
         const result = await runAudit(context, options, prompts, userPlan, true)
-        if (result.skipped) throw new Error('Review skipped')
+        if (result.skipped) {
+          skippedMessage = formatSkippedReviewComment(result.skipReason)
+          return
+        }
         await logAuditCompletion(
           context.payload.repository.owner.id,
           repoFullName,
@@ -360,7 +367,9 @@ async function handleReviewCommand(
       owner: repo.owner,
       repo: repo.repo,
       comment_id: placeholder.data.id,
-      body: '✅ **Force Review Complete** — Review results are posted above.'
+      body:
+        skippedMessage ||
+        '✅ **Force Review Complete** — Review results are posted above.'
     })
   } catch (err: any) {
     app.log.error(`Force review failed: ${err.message}`)
