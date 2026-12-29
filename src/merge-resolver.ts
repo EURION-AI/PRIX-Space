@@ -194,6 +194,42 @@ export async function finalizeMergeResolution(
   )
 }
 
+export function dedupeCommonJsModuleExports(code: string): string {
+  const re = /^module\.exports\s*=\s*\{([\s\S]*?)^\};?[ \t]*$/gm
+  const matches = [...code.matchAll(re)]
+  if (matches.length < 2) return code
+
+  // Preserve order & uniqueness of exported entries across all duplicate blocks
+  const seen = new Set<string>()
+  const entries: string[] = []
+  for (const m of matches) {
+    for (const raw of m[1].split(',')) {
+      const item = raw.trim()
+      if (!item || item.startsWith('//') || seen.has(item)) continue
+      seen.add(item)
+      entries.push(item)
+    }
+  }
+  const eol = code.includes('\r\n') ? '\r\n' : '\n'
+  const merged = `module.exports = {${eol}${entries.map(e => `  ${e},`).join(eol)}${eol}};`
+
+  // Remove earlier duplicate blocks, replace the final block with the merged export
+  const last = matches[matches.length - 1]
+  let out = ''
+  let cursor = 0
+  for (let i = 0; i < matches.length - 1; i++) {
+    const m = matches[i]
+    const start = m.index ?? 0
+    const end = start + m[0].length
+    out += code.slice(cursor, start)
+    cursor = end
+  }
+  const lastStart = last.index ?? 0
+  const lastEnd = lastStart + last[0].length
+  out += code.slice(cursor, lastStart) + merged + code.slice(lastEnd)
+  return out.replace(/(\r?\n){3,}/g, '$1$1')
+}
+
 export async function fetchPullRequestWithMergeable(
   octokit: any,
   owner: string,
@@ -579,6 +615,9 @@ export async function runMergeResolution(params: {
       let mergedContent: string
       try {
         mergedContent = applyHunkResolutions(content, parsed.hunks, hunkResolutions, parsed.eol)
+        if (/\.(?:c?js)$/i.test(file)) {
+          mergedContent = dedupeCommonJsModuleExports(mergedContent)
+        }
       } catch (applyErr: any) {
         manualFiles.push({file, reason: applyErr.message || 'Failed to apply resolved hunks.'})
         continue
