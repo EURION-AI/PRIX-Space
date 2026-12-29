@@ -169,6 +169,33 @@ describe('Billing Security & Logic Guarantees', () => {
     expect(mockDbQuery).not.toHaveBeenCalled()
   })
 
+  it('releases the reservation on Razorpay 429 rate-limit responses', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, logger)
+    mockClientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT * FROM users')) return {rows: [{plan: 'free'}]}
+      if (sql.includes('INSERT INTO billing_checkouts')) return {rows: [{id: 'quote-429'}]}
+      if (sql.includes('SELECT razorpay_plan_id')) return {rowCount: 1, rows: [{razorpay_plan_id: 'plan_pro'}]}
+      return {rows: []}
+    })
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 429,
+      json: async () => ({error: {description: 'Too many requests'}})
+    })) as any
+
+    const result = await router.call('POST', '/razorpay/checkout', {
+      headers: authCookie(),
+      body: {plan: 'pro', region: 'IN'}
+    })
+    expect(result.statusCode).toBe(503)
+    expect(result.body.code).toBe('checkout_unavailable')
+    expect(mockDbQuery).toHaveBeenCalledWith(
+      expect.stringContaining("status='expired'"),
+      ['quote-429']
+    )
+  })
+
   it('distinguishes an unbound pending checkout from a managed-subscription conflict', async () => {
     const router = createMockRouter()
     registerBillingRoutes(router, logger)
