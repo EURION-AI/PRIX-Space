@@ -107,15 +107,101 @@ export async function handleConnectedCommand(context: any, parsed: ParsedCommand
 
     if (parsed.command === 'contracts') {
       const producerRoutes = extractRoutesFromIndex(stored.entries)
-      const report = compareContracts(producerRoutes, [])
-      await reply(
-        [
-          `## PRIX Contract Check · \`${ctx.repoFullName}\``,
-          `**Status:** \`${report.status}\` · **Producer routes indexed:** ${producerRoutes.length}`,
-          '',
-          'Connect a consumer repository in **Dashboard → Connected Apps** to compare expectations and generate contract tests.'
-        ].join('\n')
+      const wsRows = (
+        await db.query(
+          `SELECT DISTINCT wr2.repo_full_name, wr2.repository_id, wr2.is_private, wr2.installation_id, wr2.role
+           FROM public.workspace_repositories wr1
+           JOIN public.workspace_repositories wr2 ON wr1.workspace_id = wr2.workspace_id
+           WHERE wr1.installation_id = $1 AND wr1.repository_id = $2
+             AND wr1.approval_status = 'approved' AND wr2.approval_status = 'approved'
+             AND wr2.repository_id <> $2`,
+          [ctx.installationId, ctx.repositoryId]
+        )
+      ).rows
+      const consumerRows = wsRows.filter(
+        (lr: any) => !lr.role || lr.role === 'consumer' || lr.role === 'shared'
       )
+      const consumerExpectations: Array<{
+        method: string
+        path: string
+        filePath: string
+        line: number
+        declared?: boolean
+      }> = []
+      const visibleConsumers: string[] = []
+      let redactedPrivateConsumers = 0
+      let unindexedConsumers = 0
+
+      for (const lr of consumerRows) {
+        const isPriv = Boolean(lr.is_private)
+        if (!ctx.isPrivate && isPriv) {
+          redactedPrivateConsumers++
+        } else {
+          visibleConsumers.push(lr.repo_full_name)
+        }
+        const other = await getStoredIndexEntries(
+          Number(lr.installation_id),
+          Number(lr.repository_id)
+        )
+        if (!other.entries.length) {
+          unindexedConsumers++
+          continue
+        }
+        const consumerLabel =
+          !ctx.isPrivate && isPriv ? '[private-repo]' : lr.repo_full_name
+        for (const r of extractRoutesFromIndex(other.entries)) {
+          consumerExpectations.push({
+            method: r.method,
+            path: r.path,
+            filePath: `${consumerLabel}:${r.filePath}`,
+            line: r.line
+          })
+        }
+      }
+
+      const report = compareContracts(producerRoutes, consumerExpectations)
+      const lines = [
+        `## PRIX Contract Check · \`${ctx.repoFullName}\``,
+        `**Status:** \`${report.status}\` · **Producer routes indexed:** ${producerRoutes.length} · **Linked consumers:** ${consumerRows.length}`,
+        ''
+      ]
+      if (consumerRows.length === 0) {
+        lines.push(
+          'Connect a consumer repository in **Dashboard → Connected Apps** to compare expectations and generate contract tests.'
+        )
+      } else {
+        if (visibleConsumers.length > 0) {
+          lines.push(`**Consumers checked:** ${visibleConsumers.map(r => `\`${r}\``).join(', ')}`)
+        }
+        if (redactedPrivateConsumers > 0) {
+          lines.push(
+            `> **Privacy notice:** ${redactedPrivateConsumers} linked private repository(ies) omitted from public PR output. View full details in **Dashboard → Connected Apps**.`
+          )
+        }
+        if (unindexedConsumers > 0) {
+          lines.push(
+            `_${unindexedConsumers} linked consumer repository(ies) have no stored index yet — run an index or PR command on them to compare routes._`
+          )
+        }
+        if (report.matchedRoutes.length > 0) {
+          lines.push('', `### Matched Routes (${report.matchedRoutes.length})`)
+          for (const m of report.matchedRoutes.slice(0, 10)) {
+            lines.push(`- \`${m.method} ${m.path}\` — ${m.producer} ↔ ${m.consumer}`)
+          }
+        }
+        if (report.mismatches.length > 0) {
+          lines.push('', `### Mismatches (${report.mismatches.length})`)
+          for (const mm of report.mismatches.slice(0, 10)) {
+            lines.push(`- **${mm.severity.toUpperCase()}** \`${mm.method} ${mm.route}\` — ${mm.detail}`)
+          }
+        } else if (consumerExpectations.length === 0) {
+          lines.push(
+            '',
+            'No consumer HTTP routes indexed yet to compare against producer routes. Run contract analysis in **Dashboard → Connected Apps** for full details.'
+          )
+        }
+      }
+      await reply(lines.join('\n'))
     }
   } catch (err: any) {
     if (err instanceof IntelligenceAuthError) {
