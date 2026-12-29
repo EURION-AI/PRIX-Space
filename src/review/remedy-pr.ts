@@ -238,7 +238,7 @@ export const createRemedyPR = async ({
   }
 
   info(
-    `✅ Processing ${validSuggestions.length} fix(es) (${strongFixes.length} fully verified, ${partialFixes.length} partial)`
+    `✅ Processing ${validSuggestions.length} fix(es) (${strongFixes.length} syntax-verified, ${partialFixes.length} partial)`
   )
 
   try {
@@ -441,15 +441,17 @@ ${buildFixPreview(validSuggestions)}
 
 | Status | Count |
 |--------|-------|
-| ✅ Fully Verified | ${strongFixes.length} |
+| ✅ Syntax Verified | ${strongFixes.length} |
 | ⚠️ Partially Verified | ${partialFixes.length} |
 | **Total Applied** | **${totalFixes}** |
 
 ${
   confidenceTier === 'high'
-    ? 'All fixes passed validation. Review and merge when ready.'
+    ? 'All fixes passed syntax verification. Run tests to verify behavior before merging.'
     : confidenceTier === 'medium'
-      ? 'Most fixes passed validation. Please review and run tests before merging.'
+      ? strongFixes.length > 0
+        ? `${strongFixes.length} fix(es) passed syntax verification and ${partialFixes.length} are partially verified. Please review and run tests before merging.`
+        : 'Patches passed lightweight checks. Please review and run tests before merging.'
       : 'Validation incomplete — review changes and run tests before merging.'
 }
 
