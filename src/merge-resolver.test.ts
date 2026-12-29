@@ -3,6 +3,7 @@ import {
   applyHunkResolutions,
   chooseTargetMode,
   claimMergeResolution,
+  dedupeCommonJsModuleExports,
   finalizeMergeResolution,
   formatResolutionSummary,
   getLockfileRegenHint,
@@ -181,6 +182,30 @@ describe('merge guard helpers', () => {
   it('detects binary buffers', () => {
     expect(isBinaryBuffer(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))).toBe(true)
     expect(isBinaryBuffer(Buffer.from('hello world\n', 'utf8'))).toBe(false)
+  })
+
+  it('deduplicates and merges repeated CommonJS module.exports blocks', () => {
+    const dup = [
+      'function a() {}',
+      'module.exports = {',
+      '  a,',
+      '  clampMinor,',
+      '  isValidMinor',
+      '};',
+      '',
+      'function clampMinor(n) { return n; }',
+      'function isValidMinor(n) { return n >= 0; }',
+      'module.exports = {',
+      '  a,',
+      '  clampMinor,',
+      '  isValidMinor,',
+      '};'
+    ].join('\n')
+    const out = dedupeCommonJsModuleExports(dup)
+    expect(out.match(/^module\.exports\s*=/gm)).toHaveLength(1)
+    expect(out).toContain('clampMinor,')
+    expect(out).toContain('isValidMinor,')
+    expect(out.indexOf('module.exports')).toBeGreaterThan(out.indexOf('function isValidMinor'))
   })
 
   it('flags sensitive paths', () => {
