@@ -112,6 +112,17 @@ test('readiness reuses current evidence and rejects changed CI or PR revisions',
   for (const call of jest.mocked(db.query).mock.calls)
     expect(call[0]).toMatch(/^SELECT/)
 })
+import {isAllowedDraftPath} from './publisher'
+
+test('isAllowedDraftPath permits verify-setup workflow only for verify-setup kind', () => {
+  expect(isAllowedDraftPath('.github/workflows/prix-verify.yml', 'verify-setup')).toBe(true)
+  expect(isAllowedDraftPath('.github/workflows/prix-verify.yml', 'tests')).toBe(false)
+  expect(isAllowedDraftPath('.github/workflows/prix-verify.yml', 'ci')).toBe(false)
+  expect(isAllowedDraftPath('.github/workflows/other.yml', 'verify-setup')).toBe(false)
+  expect(isAllowedDraftPath('../escape.yml', 'verify-setup')).toBe(false)
+  expect(isAllowedDraftPath('src/orders.test.ts', 'tests')).toBe(true)
+})
+
 test('readiness rejects write flags before touching a job', async () => {
   const args = parsePrixCommand('!prix readiness --publish-test 123')
   expect(args.command).toBe('readiness')
