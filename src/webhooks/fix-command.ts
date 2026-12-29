@@ -413,8 +413,9 @@ export async function handleFixCommand(
                     endLine: patch.appliedEndLine || originalSuggestion.endLine,
                     remedy: changedContent,
                     fullPatchedContent: patch.patchedCode,
-                    astValid: true,
-                    validationConfidence: 'partial' as const
+                    astValid: patch.astValid ?? true,
+                    validationConfidence:
+                      patch.validationConfidence ?? ('partial' as const)
                   })
                 } else {
                   enhancedSuggestions.push(originalSuggestion)
