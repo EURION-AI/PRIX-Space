@@ -241,3 +241,36 @@ test('bounds log and job processing', async () => {
   expect(f.comments[0].body).toContain('Partial report')
   expect(f.comments[0].body).not.toContain('TS2322')
 })
+test('surfaces confirmed TS error after unconfirmed Jest FAIL without leaking raw logs', () => {
+  const log = [
+    '2026-12-28T16:00:03Z FAIL src/orders.test.ts',
+    '2026-12-28T16:00:03Z   ● calculateTotal applies discount',
+    '2026-12-28T16:00:04Z src/orders.ts(18,5): error TS2322: PRIVATE_VALUE',
+    '2026-12-28T16:00:04Z ##[error]Process completed with exit code 1.'
+  ].join('\n')
+  const d = diagnose(log, new Set(['src/orders.ts']))
+  expect(d).toEqual({
+    kind: 'TypeScript',
+    code: 'TS2322',
+    file: 'src/orders.ts',
+    line: 18,
+    related: {kind: 'Jest'}
+  })
+  const msg = explain(d, true)
+  expect(msg).toContain('TS2322')
+  expect(msg).toContain('src/orders.ts:18')
+  expect(msg).toContain('test suite failure')
+  expect(msg).not.toMatch(/PRIVATE_VALUE|orders\.test\.ts/)
+})
+test('attaches confirmed PR file stack frame to pure Jest failure', () => {
+  const log = [
+    'FAIL src/orders.test.ts',
+    '  ● calculateTotal applies discount',
+    '      at Object.<anonymous> (src/orders.ts:12:34)'
+  ].join('\n')
+  expect(diagnose(log, new Set(['src/orders.ts']))).toEqual({
+    kind: 'Jest',
+    file: 'src/orders.ts',
+    line: 12
+  })
+})
