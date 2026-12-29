@@ -57,7 +57,9 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
       })
     } catch (err: any) {
       logger.error(`Razorpay Checkout Error: ${err.message}`)
-      const rejected = err instanceof RazorpayRequestError && [400, 401, 403].includes(err.status)
+      const rejected =
+        err instanceof RazorpayRequestError &&
+        [400, 401, 403, 429].includes(err.status)
       if (quote && (!subscriptionRequested || rejected)) {
         try {
           await db.query(
@@ -85,9 +87,11 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
       const {razorpay_payment_id, razorpay_subscription_id, razorpay_signature, plan, region} =
         req.body || {}
       if (!razorpay_payment_id || !razorpay_subscription_id || !razorpay_signature) {
+        logger.error('Razorpay verify-payment rejected (400): missing_fields')
         return res.status(400).json({error: 'Missing payment verification fields'})
       }
       if (!isValidPaidPlan(plan) || !isValidRegion(region)) {
+        logger.error(`Razorpay verify-payment rejected (400): invalid_plan_or_region`)
         return res.status(400).json({error: 'Invalid plan or region'})
       }
       const secret = process.env.RAZORPAY_KEY_SECRET || ''
@@ -99,6 +103,7 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
           secret
         )
       ) {
+        logger.error('Razorpay verify-payment rejected (400): invalid_signature')
         return res.status(400).json({error: 'Invalid payment signature'})
       }
 
