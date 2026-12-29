@@ -11,6 +11,10 @@ import {
   clearFailedFixCache
 } from './cache'
 import {parseReviewCommentBody} from './comment-parser'
+import {
+  shouldSkipReviewedHead,
+  formatSkippedReviewComment
+} from './review-policy'
 
 describe('review/cache & review/comment-parser', () => {
   beforeEach(() => {
@@ -85,5 +89,23 @@ describe('review/cache & review/comment-parser', () => {
     expect(parsed!.startLine).toBe(42)
     expect(parsed!.confidence).toBeCloseTo(0.92, 2)
     expect(parsed!.remedy).toContain('SELECT * FROM u WHERE id = $1')
+  })
+
+  test('shouldSkipReviewedHead bypasses duplicate-commit skip on explicit force review', () => {
+    const prior = ['aaa111', 'bbb222']
+    expect(shouldSkipReviewedHead(prior, 'aaa111', false)).toBe(true)
+    expect(shouldSkipReviewedHead(prior, 'ccc333', false)).toBe(false)
+    expect(shouldSkipReviewedHead(prior, 'aaa111', true)).toBe(false)
+    expect(shouldSkipReviewedHead(prior, 'aaa111')).toBe(true)
+  })
+
+  test('formatSkippedReviewComment renders friendly skipped notice instead of failure', () => {
+    expect(
+      formatSkippedReviewComment('This commit was already reviewed by PRIX.')
+    ).toBe(
+      'ℹ️ **Force Review Skipped** — This commit was already reviewed by PRIX.'
+    )
+    expect(formatSkippedReviewComment('   ')).toContain('Force Review Skipped')
+    expect(formatSkippedReviewComment()).not.toContain('Force Review Failed')
   })
 })
