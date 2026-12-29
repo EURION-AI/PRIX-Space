@@ -434,6 +434,7 @@ export async function handleFixCommand(
             prResult = await createRemedyPR({
               suggestions: enhancedSuggestions,
               options,
+              suppressFeedbackComment: true,
               prData: {
                 number: prData.number,
                 baseBranch: prData.base.ref,
