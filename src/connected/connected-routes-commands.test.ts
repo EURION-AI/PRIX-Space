@@ -326,5 +326,26 @@ describe('connected/routes and connected/commands', () => {
 
     await handleConnectedCommand(makeCtx(), {isPrixCommand: true, command: 'contracts', args: [], rawCommand: '!prix contracts'})
     expect(createComment).toHaveBeenLastCalledWith(expect.objectContaining({body: expect.stringMatching(/PRIX Contract Check/)}))
+
+    // Linked consumer + private consumer redaction on public PR
+    const prevImpl = mockDb.getMockImplementation()
+    mockDb.mockImplementation(async (sql: string, ...rest: any[]) => {
+      if (typeof sql === 'string' && sql.includes('wr2.role')) {
+        return {
+          rows: [
+            {repo_full_name: 'alice/web', repository_id: 202, is_private: false, installation_id: 55, role: 'consumer'},
+            {repo_full_name: 'alice/secret-ops', repository_id: 303, is_private: true, installation_id: 55, role: 'shared'}
+          ]
+        }
+      }
+      return prevImpl ? prevImpl(sql, ...rest) : {rows: []}
+    })
+    await handleConnectedCommand(makeCtx(), {isPrixCommand: true, command: 'contracts', args: [], rawCommand: '!prix contracts'})
+    mockDb.mockImplementation(prevImpl || (async () => ({rows: []})))
+    const contractBody = createComment.mock.calls.at(-1)[0].body
+    expect(contractBody).toContain('Linked consumers:** 2')
+    expect(contractBody).toContain('alice/web')
+    expect(contractBody).not.toContain('alice/secret-ops')
+    expect(contractBody).toContain('Privacy notice')
   })
 })
