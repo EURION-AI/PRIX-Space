@@ -61,7 +61,7 @@ Your job is to REJECT false positives, hallucinations, style nitpicks, and issue
 
 KEEP an issue ONLY if ALL are true:
 1. It references code that actually exists in the diff.
-2. It is a real bug, security vulnerability, race condition, crash, memory leak, or meaningful performance issue.
+2. It is a real bug, security vulnerability, race condition, crash, memory leak, or meaningful performance issue — including unguarded null/undefined property access on optional inputs, inverted conditional/expiry checks, missing rounding on currency/minor-unit math, or SQL/command string interpolation visible in the shown function.
 3. It is actionable and accurate (not speculative "maybe check if..." commentary).
 
 REJECT an issue if:
