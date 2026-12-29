@@ -1,6 +1,17 @@
 import {createHash} from 'node:crypto'
 import {Denied} from './queue'
 
+export function isAllowedDraftPath(
+  path: string,
+  kind: 'tests' | 'ci' | 'verify-setup'
+): boolean {
+  if (!path || path.includes('..') || path.includes('//')) return false
+  if (kind === 'verify-setup' && path === '.github/workflows/prix-verify.yml') {
+    return true
+  }
+  return /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,179}$/.test(path)
+}
+
 export async function draft(
   api: any,
   repo: {owner: string; repo: string},
@@ -16,9 +27,7 @@ export async function draft(
       'Draft publication is limited to same-repository pull requests.'
     )
   if (
-    !/^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,179}$/.test(path) ||
-    path.includes('..') ||
-    path.includes('//') ||
+    !isAllowedDraftPath(path, kind) ||
     !content ||
     Buffer.byteLength(content) > 100000
   )
