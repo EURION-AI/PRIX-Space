@@ -768,4 +768,116 @@ describe('payment confirmation contracts', () => {
     expect(ledger).toHaveLength(1)
     expect(ledger[0][1].slice(0, 3)).toEqual(['subscription_upgraded', 450, 'JPY'])
   })
+
+  test('Razorpay pro -> pro_plus upgrade computes ₹250 difference and releases unbound row on 429', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, {error: jest.fn()})
+    const future = new Date(Date.now() + 20 * 86400000).toISOString()
+
+    // Success path
+    mockDbQuery
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{plan: 'pro', subscription_id: 'sub_pro', subscription_provider: 'razorpay', subscription_status: 'active', plan_expires_at: future}]
+      })
+      .mockResolvedValueOnce({rowCount: 1, rows: []})
+    mockClientQuery.mockImplementation(async (sql: string) => ({
+      rowCount: 1,
+      rows: [
+        sql.includes('SELECT * FROM users')
+          ? {plan: 'pro', subscription_id: 'sub_pro', subscription_provider: 'razorpay', subscription_status: 'active', plan_expires_at: future}
+          : {id: 'quote_upg_1'}
+      ]
+    }))
+    let createdPayload: any = null
+    global.fetch = jest.fn(async (_url: string, opts?: any) => {
+      createdPayload = JSON.parse(opts.body)
+      return {ok: true, status: 200, json: async () => ({id: 'order_pro_plus'})}
+    }) as any
+
+    const okRes = await router.call('POST', '/subscription/upgrade', {
+      headers: authCookie(777),
+      body: {plan: 'pro_plus', region: 'IN', provider: 'razorpay'}
+    })
+    expect(okRes.statusCode).toBe(200)
+    expect(okRes.body).toMatchObject({success: true, provider: 'razorpay', fromPlan: 'pro', plan: 'pro_plus', amount: 25000, currency: 'INR', orderId: 'order_pro_plus'})
+    expect(createdPayload.amount).toBe(25000)
+    expect(createdPayload.notes.upgrade).toBe('pro_to_pro_plus')
+
+    // Downgrade blocked (pro -> starter)
+    mockDbQuery.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{plan: 'pro', subscription_id: 'sub_pro', subscription_provider: 'razorpay', subscription_status: 'active', plan_expires_at: future}]
+    })
+    const downRes = await router.call('POST', '/subscription/upgrade', {
+      headers: authCookie(777),
+      body: {plan: 'starter', region: 'IN', provider: 'razorpay'}
+    })
+    expect(downRes.statusCode).toBe(403)
+    expect(downRes.body.code).toBe('upgrade_ineligible')
+
+    // Razorpay 429 releases unbound reservation
+    mockDbQuery.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [{plan: 'pro', subscription_id: 'sub_pro', subscription_provider: 'razorpay', subscription_status: 'active', plan_expires_at: future}]
+    })
+    mockClientQuery.mockImplementation(async (sql: string) => ({
+      rowCount: 1,
+      rows: [
+        sql.includes('SELECT * FROM users')
+          ? {plan: 'pro', subscription_id: 'sub_pro', subscription_provider: 'razorpay', subscription_status: 'active', plan_expires_at: future}
+          : {id: 'quote_upg_429'}
+      ]
+    }))
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 429,
+      json: async () => ({error: {description: 'Too many requests'}})
+    })) as any
+    const rlRes = await router.call('POST', '/subscription/upgrade', {
+      headers: authCookie(777),
+      body: {plan: 'team', region: 'IN', provider: 'razorpay'}
+    })
+    expect(rlRes.statusCode).toBe(503)
+    expect(rlRes.body.code).toBe('upgrade_unavailable')
+    expect(mockDbQuery).toHaveBeenCalledWith(expect.stringContaining("status='expired'"), ['quote_upg_429'])
+  })
+
+  test('Razorpay verify-upgrade validates from_plan/plan match and returns settled target plan', async () => {
+    const router = createMockRouter()
+    registerBillingRoutes(router, {error: jest.fn()})
+    const sig = crypto.createHmac('sha256', RZP_SECRET).update('ord_team|pay_team').digest('hex')
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        id: 'ord_team',
+        status: 'paid',
+        amount: 110000,
+        currency: 'INR',
+        notes: {userId: '777', upgrade: 'pro_to_team'}
+      })
+    })) as any
+    // Mismatched checkout row (pro_to_pro_plus vs order pro_to_team) -> 400
+    mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: [{from_plan: 'pro', plan: 'pro_plus'}]})
+    const mismatchRes = await router.call('POST', '/razorpay/verify-upgrade', {
+      headers: authCookie(777),
+      body: {razorpay_order_id: 'ord_team', razorpay_payment_id: 'pay_team', razorpay_signature: sig}
+    })
+    expect(mismatchRes.statusCode).toBe(400)
+
+    // Matching checkout row -> succeeds with plan: 'team'
+    mockDbQuery.mockResolvedValueOnce({rowCount: 1, rows: [{from_plan: 'pro', plan: 'team'}]})
+    mockClientQuery.mockImplementation(async (sql: string) => ({
+      rowCount: 1,
+      rows: sql.includes('SELECT * FROM users')
+        ? [{plan: 'pro', subscription_id: 'sub_p', subscription_provider: 'razorpay', subscription_status: 'active', plan_started_at: new Date(Date.now() - 10000), plan_expires_at: new Date(Date.now() + 86400000)}]
+        : [{id: 'q', parent_subscription: 'sub_p', from_plan: 'pro', plan: 'team', amount: 110000, currency: 'INR', kind: 'upgrade', status: 'pending', created_at: new Date()}]
+    }))
+    const okRes = await router.call('POST', '/razorpay/verify-upgrade', {
+      headers: authCookie(777),
+      body: {razorpay_order_id: 'ord_team', razorpay_payment_id: 'pay_team', razorpay_signature: sig}
+    })
+    expect(okRes.statusCode).toBe(200)
+    expect(okRes.body).toEqual({success: true, plan: 'team'})
+  })
 })
