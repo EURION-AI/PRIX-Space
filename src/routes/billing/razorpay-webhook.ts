@@ -1,4 +1,5 @@
 import {resolveOwner} from '../../billing/checkout'
+import {isValidUpgradeTag} from '../../billing/constants'
 import {verifyRazorpayWebhookSignature} from '../../billing/security'
 import {
   recordRevenueEventInTx,
@@ -64,7 +65,7 @@ export function registerRazorpayWebhookRoute(router: any, logger: {error: (msg: 
             [payEntity.order_id]
           )
           if (!order.rowCount) {
-            if (payEntity?.notes?.upgrade === 'starter_to_pro') throw new Error('Unmatched upgrade')
+            if (isValidUpgradeTag(payEntity?.notes?.upgrade)) throw new Error('Unmatched upgrade')
             return // unrelated captures and subscription charges have separate events
           }
           await settlePayment(

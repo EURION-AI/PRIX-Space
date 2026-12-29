@@ -1,5 +1,10 @@
 import {db} from '../../supabase'
-import {PRICING, UPGRADE_PRICE_CENTS, type PaidPlanTier, type Region} from '../../billing/constants'
+import {
+  PRICING,
+  getUpgradeAmountMinor,
+  type PaidPlanTier,
+  type Region
+} from '../../billing/constants'
 import {razorpayFetch} from '../../billing/razorpay'
 import {paypalFetch} from '../../billing/paypal'
 
@@ -33,15 +38,16 @@ export async function resumeCheckout(
   provider: string,
   region: Region,
   plan: PaidPlanTier,
-  upgrade = false
+  upgrade = false,
+  fromPlan?: PaidPlanTier
 ) {
   const result = await db.query(
     `SELECT * FROM billing_checkouts WHERE github_id=$1 AND status='pending'`,
     [id]
   )
   const q = result?.rows[0]
-  const blocked = () =>
-    res.status(409).json({code: 'checkout_conflict', error: 'Manage the current subscription or pending payment before retrying.'})
+  const blocked = (message = 'You already have an active subscription. Open Billing to upgrade or manage your current plan.') =>
+    res.status(409).json({code: 'checkout_conflict', error: message})
   if (!q) return blocked()
   if (!q.external_id)
     return res.status(409).json({code: 'checkout_pending', error: 'A previous checkout is still pending.'})
@@ -61,22 +67,30 @@ export async function resumeCheckout(
     await db.query("UPDATE billing_checkouts SET status='expired' WHERE id=$1 AND status='pending'", [q.id])
     return res.status(409).json({code: 'checkout_expired', error: 'Previous checkout expired. Retry checkout.'})
   }
+  const effectiveFromPlan: PaidPlanTier | undefined = q.from_plan || fromPlan
+  const expectedAmount =
+    upgrade && effectiveFromPlan
+      ? getUpgradeAmountMinor(effectiveFromPlan, plan, region)
+      : PRICING[region][plan].price
   if (
     provider !== q.provider ||
     region !== q.region ||
     plan !== q.plan ||
     upgrade !== order ||
+    (fromPlan && q.from_plan && q.from_plan !== fromPlan) ||
     q.currency !== PRICING[region][plan].currency ||
-    q.amount !== (upgrade ? UPGRADE_PRICE_CENTS[region] : PRICING[region][plan].price)
-  )
-    return blocked()
+    !expectedAmount ||
+    q.amount !== expectedAmount
+  ) {
+    return blocked('You have an unfinished checkout for a different plan. Complete or wait for it to clear before switching.')
+  }
   const identity = order ? {orderId: q.external_id} : {subscriptionId: q.external_id}
   if (provider === 'paypal') {
     const approvalUrl = remote.links?.find(
       (link: any) => link.rel === 'approve' || link.rel === 'payer-action'
     )?.href
     if (!approvalUrl) return blocked()
-    return res.json({success: true, provider, ...identity, approvalUrl})
+    return res.json({success: true, provider, ...identity, plan, fromPlan: q.from_plan || null, approvalUrl})
   }
   if (status !== 'created' && !(order && status === 'attempted')) return blocked()
   return res.json({
@@ -84,6 +98,7 @@ export async function resumeCheckout(
     provider,
     ...identity,
     plan,
+    fromPlan: q.from_plan || null,
     region,
     amount: q.amount,
     currency: q.currency,
