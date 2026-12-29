@@ -1126,15 +1126,19 @@ ${preview}
           }
 
           // Hybrid reasoning: keep small/routine diffs fast, give large or high-risk files
-          // a bounded reasoning budget (dispatch.ts automatically disables reasoning on Free).
+          // a bounded reasoning budget unless OPENROUTER_DISABLE_REASONING=true
+          // (dispatch.ts automatically disables reasoning on Free).
+          const reasoningDisabled =
+            process.env.OPENROUTER_DISABLE_REASONING === 'true'
           const batchChangedLines = batch.reduce((sum, [, , p]) => {
             return sum + p.split('\n').filter(l => (l.startsWith('+') && !l.startsWith('+++')) || (l.startsWith('-') && !l.startsWith('---'))).length
           }, 0)
           const minReasoningLines = Number(process.env.OPENROUTER_REASONING_MIN_LINES || 150)
           const isHighRiskPath = /(?:auth|security|crypto|billing|payment|webhook|sql|migration|permission|rbac|token|session|ledger|checkout)/i.test(filename)
           const useReasoning =
-            batchChangedLines >= minReasoningLines ||
-            (isHighRiskPath && batchChangedLines >= 30)
+            !reasoningDisabled &&
+            (batchChangedLines >= minReasoningLines ||
+              (isHighRiskPath && batchChangedLines >= 30))
           const reasoningCap = Number(process.env.OPENROUTER_REASONING_MAX_TOKENS || 512)
           const chatOpts = useReasoning
             ? { reasoning: { enabled: true, max_tokens: reasoningCap } }
