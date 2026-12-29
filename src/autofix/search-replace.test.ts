@@ -8,7 +8,11 @@ import {
   extractIssueContextAPI
 } from './api-context-extractor'
 import {buildAutofixPrompt} from './prompt-builder'
-import {applyPatchAPI, findNewDuplicateSymbols} from './api-patch-applicator'
+import {
+  applyPatchAPI,
+  findNewDuplicateSymbols,
+  validatePatchedSyntax
+} from './api-patch-applicator'
 import {processGroupedIssues} from './index'
 import {detectIssueMode, heuristicFileSelection} from '../planner/selection'
 
@@ -362,5 +366,33 @@ describe('Autofix multi-language context & ordering regressions', () => {
       'performance'
     )
     expect(picked[0]).not.toBe('jest.config.js')
+  })
+
+  test('validatePatchedSyntax accurately classifies TS/JSON/Python/Go/Rust syntax', () => {
+    expect(validatePatchedSyntax('export const x: number = 1;', 'typescript', 'a.ts')).toEqual({
+      astValid: true,
+      confidence: 'strong'
+    })
+    const badTs = validatePatchedSyntax('export const x = (;', 'typescript', 'b.ts')
+    expect(badTs.astValid).toBe(false)
+    expect(badTs.confidence).toBe('failed')
+
+    expect(validatePatchedSyntax('{"ok": true}', 'json', 'a.json')).toEqual({
+      astValid: true,
+      confidence: 'strong'
+    })
+    expect(validatePatchedSyntax('{"ok": }', 'json', 'a.json').confidence).toBe('failed')
+
+    expect(
+      validatePatchedSyntax('def ok(x: int) -> int:\n    return x + 1\n', 'python', 'a.py')
+    ).toEqual({astValid: true, confidence: 'partial'})
+
+    expect(
+      validatePatchedSyntax("pub fn ok(s: &'static str) -> usize { s.len() }", 'rust', 'lib.rs')
+    ).toEqual({astValid: true, confidence: 'partial'})
+
+    expect(
+      validatePatchedSyntax('func broken() { return 1', 'go', 'main.go').confidence
+    ).toBe('failed')
   })
 })
