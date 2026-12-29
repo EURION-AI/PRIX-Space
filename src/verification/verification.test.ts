@@ -7,7 +7,14 @@ import {
   type Policy,
   type Evidence
 } from './evidence'
-import {externalChecks, riskFlags, overlay, handleVerify} from './github'
+import {
+  externalChecks,
+  riskFlags,
+  overlay,
+  handleVerify,
+  isWorkflowPermissionError,
+  formatVerificationError
+} from './github'
 import {createHash} from 'node:crypto'
 import {parsePrixCommand} from '../command-parser'
 import {parseConfig} from '../prix-config'
@@ -112,7 +119,7 @@ test('readiness reuses current evidence and rejects changed CI or PR revisions',
   for (const call of jest.mocked(db.query).mock.calls)
     expect(call[0]).toMatch(/^SELECT/)
 })
-import {isAllowedDraftPath} from './publisher'
+import {draft, isAllowedDraftPath} from './publisher'
 
 test('isAllowedDraftPath permits verify-setup workflow only for verify-setup kind', () => {
   expect(isAllowedDraftPath('.github/workflows/prix-verify.yml', 'verify-setup')).toBe(true)
@@ -121,6 +128,75 @@ test('isAllowedDraftPath permits verify-setup workflow only for verify-setup kin
   expect(isAllowedDraftPath('.github/workflows/other.yml', 'verify-setup')).toBe(false)
   expect(isAllowedDraftPath('../escape.yml', 'verify-setup')).toBe(false)
   expect(isAllowedDraftPath('src/orders.test.ts', 'tests')).toBe(true)
+})
+
+test('isWorkflowPermissionError and formatVerificationError surface actionable GitHub App permission guidance', () => {
+  const refusal422 = Object.assign(
+    new Error(
+      'Refusing to allow a GitHub App to create or update workflow `.github/workflows/prix-verify.yml` without `workflows` permission'
+    ),
+    {status: 422}
+  )
+  const forbidden403 = Object.assign(
+    new Error('Resource not accessible by integration'),
+    {status: 403}
+  )
+  const unrelated500 = Object.assign(new Error('Internal error'), {status: 500})
+
+  expect(isWorkflowPermissionError(refusal422)).toBe(true)
+  expect(isWorkflowPermissionError(forbidden403)).toBe(true)
+  expect(isWorkflowPermissionError(unrelated500)).toBe(false)
+
+  expect(formatVerificationError(refusal422, {setup: true})).toContain(
+    'Workflows: Read and write'
+  )
+  expect(
+    formatVerificationError(Object.assign(new Error('Unprocessable'), {status: 422}), {
+      setup: true
+    })
+  ).toContain('Workflows: Read and write')
+  expect(formatVerificationError(unrelated500)).toBe(
+    'Could not start verification. Check your dashboard before retrying.'
+  )
+})
+
+test('draft rethrows workflow permission 422 errors instead of masking them as 404', async () => {
+  const refusal422 = Object.assign(
+    new Error(
+      'Refusing to allow a GitHub App to create or update workflow without `workflows` permission'
+    ),
+    {status: 422}
+  )
+  const getRef = jest.fn()
+  const api = {
+    git: {
+      getCommit: async () => ({data: {tree: {sha: 't1'}}}),
+      createTree: async () => ({data: {sha: 't2'}}),
+      createCommit: async () => ({data: {sha: 'c2'}}),
+      createRef: async () => {
+        throw refusal422
+      },
+      getRef
+    }
+  }
+  const pr = {
+    number: 5,
+    head: {ref: 'main', sha: 'c1', repo: {id: 1}},
+    base: {repo: {id: 1}}
+  }
+  await expect(
+    draft(
+      api,
+      {owner: 'o', repo: 'r'},
+      pr,
+      '.github/workflows/prix-verify.yml',
+      'name: PRIX Verify\n',
+      'verify-setup',
+      'body',
+      async () => {}
+    )
+  ).rejects.toThrow('workflows')
+  expect(getRef).not.toHaveBeenCalled()
 })
 
 test('readiness rejects write flags before touching a job', async () => {
