@@ -29,6 +29,7 @@ export interface CreateRemedyPROptions {
   suggestions: VerifiedSuggestion[]
   options: Options
   forceDraft?: boolean
+  suppressFeedbackComment?: boolean
   prData: {
     number: number
     baseBranch: string
@@ -148,6 +149,7 @@ const postAutoPRFeedback = async (
 export const createRemedyPR = async ({
   suggestions,
   forceDraft = false,
+  suppressFeedbackComment = false,
   prData
 }: CreateRemedyPROptions): Promise<CreateRemedyPRResult> => {
   const nonGeneratedSuggestions = suggestions.filter(
@@ -259,6 +261,13 @@ export const createRemedyPR = async ({
     prixExec('git fetch origin')
 
     try {
+      const hasRemoteBranch =
+        prixExec(`git ls-remote --heads origin ${quote(branchName)}`)
+          .toString()
+          .trim().length > 0
+      if (!hasRemoteBranch) {
+        throw new Error('Remote remedy branch does not exist yet')
+      }
       prixExec(`git checkout ${quote(branchName)}`)
       prixExec(`git reset --hard origin/${branchName}`)
     } catch {
@@ -476,12 +485,14 @@ ${
       } catch (updateErr) {
         warning(`Failed to update PR description: ${updateErr}`)
       }
-      await postAutoPRFeedback(
-        owner,
-        repoName,
-        prNumber,
-        `✅ **Existing PR updated**\n\nPR #${existingPR.number} has been updated with the latest fixes: ${existingPR.html_url}`
-      )
+      if (!suppressFeedbackComment) {
+        await postAutoPRFeedback(
+          owner,
+          repoName,
+          prNumber,
+          `✅ **Existing PR updated**\n\nPR #${existingPR.number} has been updated with the latest fixes: ${existingPR.html_url}`
+        )
+      }
       return {
         success: true,
         prNumber: existingPR.number,
@@ -506,12 +517,14 @@ ${
         originalPrNumber: prNumber,
         repo: `${owner}/${repoName}`
       })
-      await postAutoPRFeedback(
-        owner,
-        repoName,
-        prNumber,
-        `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`
-      )
+      if (!suppressFeedbackComment) {
+        await postAutoPRFeedback(
+          owner,
+          repoName,
+          prNumber,
+          `🚀 **New PR created**\n\nPR #${newPR.number} with automated fixes: ${newPR.html_url}`
+        )
+      }
       if (commitSHA) markProcessed(repoFullName, commitSHA)
       return {
         success: true,
