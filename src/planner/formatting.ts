@@ -288,6 +288,7 @@ export const parsePlanResponse = (response: string): ImplementationPlan => {
     .trim()
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
+    .replace(/^(#{1,6})\s+#{1,6}\s+/gm, '$1 ')
     .replace(/\n{3,}/g, '\n\n')
 
   console.log('RAW_MARKDOWN_PARSED', {
