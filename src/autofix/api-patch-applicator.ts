@@ -64,6 +64,9 @@ export interface PatchResult {
   // Aliases for compatibility with existing code
   originalCode?: string
   patchedCode?: string
+  // In-process syntax verification metadata
+  astValid?: boolean
+  validationConfidence?: 'strong' | 'partial' | 'failed'
 }
 
 /**
@@ -181,9 +184,17 @@ export const applyPatchAPI = async (
       }
     }
 
-    // Syntax validation via ts-morph pre-emit diagnostics is intentionally skipped here
-    // because getPreEmitDiagnostics mixes missing-module type errors with syntax errors.
-    // We avoid constructing a full-file ts-morph Project on every patch (especially non-TS/large files).
+    const syntaxCheck = validatePatchedSyntax(
+      modifiedContent,
+      request.language,
+      request.filename
+    )
+    if (syntaxCheck.confidence === 'failed') {
+      return {
+        success: false,
+        error: `Patch rejected: syntax error detected (${syntaxCheck.reason || 'invalid syntax'})`
+      }
+    }
 
     // Commit the change via API (unless dryRun)
     let commitSha: string | undefined = undefined
@@ -210,7 +221,9 @@ export const applyPatchAPI = async (
       appliedEndLine: request.functionEndLine || request.lineEnd,
       // Set aliases for compatibility
       originalCode: currentFile.content,
-      patchedCode: modifiedContent
+      patchedCode: modifiedContent,
+      astValid: syntaxCheck.astValid,
+      validationConfidence: syntaxCheck.confidence
     }
   } catch (error) {
     return {
@@ -405,4 +418,178 @@ export function findNewDuplicateSymbols(
     }
   }
   return introduced
+}
+
+export interface SyntaxValidationResult {
+  astValid: boolean
+  confidence: 'strong' | 'partial' | 'failed'
+  reason?: string
+}
+
+function hasBalancedDelimiters(code: string, language: string): boolean {
+  const stack: string[] = []
+  const isPy = language === 'python'
+  const isRust = language === 'rust'
+  const isGo = language === 'go'
+  const pairs: Record<string, string> = {')': '(', ']': '[', '}': '{'}
+  let inLineComment = false
+  let blockDepth = 0
+  let quote: string | null = null
+
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i]
+    const next = code[i + 1]
+
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false
+      continue
+    }
+    if (blockDepth > 0) {
+      if (isRust && ch === '/' && next === '*') {
+        blockDepth++
+        i++
+      } else if (ch === '*' && next === '/') {
+        blockDepth--
+        i++
+      }
+      continue
+    }
+    if (quote) {
+      if (ch === '\\' && !(isGo && quote === '`')) {
+        i++
+        continue
+      }
+      if (quote.length === 3 && code.slice(i, i + 3) === quote) {
+        quote = null
+        i += 2
+      } else if (quote.length === 1 && ch === quote) {
+        quote = null
+      }
+      continue
+    }
+
+    if (isPy && ch === '#') {
+      inLineComment = true
+      continue
+    }
+    if (!isPy && ch === '/' && next === '/') {
+      inLineComment = true
+      i++
+      continue
+    }
+    if (!isPy && ch === '/' && next === '*') {
+      blockDepth = 1
+      i++
+      continue
+    }
+    if (isPy && (code.slice(i, i + 3) === '"""' || code.slice(i, i + 3) === "'''")) {
+      quote = code.slice(i, i + 3)
+      i += 2
+      continue
+    }
+    if (ch === "'" && isRust) {
+      // Skip Rust lifetimes like 'a / 'static (no closing quote at +2)
+      const after = code[i + 1] || ''
+      const after2 = code[i + 2] || ''
+      if (/[a-zA-Z_]/.test(after) && after2 !== "'") continue
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch
+      continue
+    }
+    if (ch === '(' || ch === '[' || ch === '{') {
+      stack.push(ch)
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      if (stack.length === 0 || stack[stack.length - 1] !== pairs[ch]) {
+        return false
+      }
+      stack.pop()
+    }
+  }
+  return stack.length === 0
+}
+
+/**
+ * Fast, in-process syntax validation without spawning external compilers or
+ * running full type-checking (avoids false positives on missing node_modules).
+ */
+export function validatePatchedSyntax(
+  code: string,
+  language: string,
+  filename = 'file.ts'
+): SyntaxValidationResult {
+  if (language === 'json') {
+    try {
+      JSON.parse(code)
+      return {astValid: true, confidence: 'strong'}
+    } catch (e: any) {
+      return {astValid: false, confidence: 'failed', reason: String(e?.message || 'Invalid JSON')}
+    }
+  }
+
+  if (language === 'typescript' || language === 'javascript') {
+    try {
+      // Lazy require so pruned production builds without devDependencies still work
+      const ts = require('typescript') as typeof import('typescript')
+      const lower = filename.toLowerCase()
+      const scriptKind = lower.endsWith('.tsx')
+        ? ts.ScriptKind.TSX
+        : lower.endsWith('.jsx')
+          ? ts.ScriptKind.JSX
+          : lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.cjs')
+            ? ts.ScriptKind.JS
+            : ts.ScriptKind.TS
+      const sf = ts.createSourceFile(
+        filename,
+        code,
+        ts.ScriptTarget.Latest,
+        false,
+        scriptKind
+      ) as any
+      const diags: any[] = sf.parseDiagnostics || []
+      if (diags.length === 0) {
+        return {astValid: true, confidence: 'strong'}
+      }
+      const first =
+        typeof diags[0]?.messageText === 'string'
+          ? diags[0].messageText
+          : diags[0]?.messageText?.messageText || 'Syntax error'
+      return {
+        astValid: false,
+        confidence: 'failed',
+        reason: `${diags.length} syntax error(s): ${first}`
+      }
+    } catch {
+      const balanced = hasBalancedDelimiters(code, language)
+      return balanced
+        ? {astValid: true, confidence: 'partial'}
+        : {astValid: false, confidence: 'failed', reason: 'Unbalanced delimiters'}
+    }
+  }
+
+  if (language === 'python') {
+    const indentErrs = validatePythonIndentation(code)
+    const balanced = hasBalancedDelimiters(code, language)
+    if (!balanced) {
+      return {astValid: false, confidence: 'failed', reason: 'Unbalanced delimiters'}
+    }
+    return {
+      astValid: indentErrs.length === 0,
+      confidence: 'partial',
+      ...(indentErrs.length > 0 ? {reason: indentErrs[0].message} : {})
+    }
+  }
+
+  if (
+    ['go', 'rust', 'java', 'kotlin', 'csharp', 'cpp', 'c', 'php', 'swift', 'solidity', 'zig', 'dart'].includes(
+      language
+    )
+  ) {
+    const balanced = hasBalancedDelimiters(code, language)
+    return balanced
+      ? {astValid: true, confidence: 'partial'}
+      : {astValid: false, confidence: 'failed', reason: 'Unbalanced delimiters'}
+  }
+
+  return {astValid: true, confidence: 'partial'}
 }
