@@ -42,6 +42,12 @@ export type Diagnosis = {
   code?: string
   file?: string
   line?: number
+  related?: {
+    kind: 'TypeScript' | 'Jest' | 'ESLint'
+    code?: string
+    file?: string
+    line?: number
+  }
 }
 
 const descriptions: Record<Diagnosis['kind'], string> = {
@@ -75,6 +81,14 @@ export function explain(d: Diagnosis, detailed: boolean) {
   const detail = detailed
     ? ' ' + (compilerMessages[d.code ?? ''] ?? descriptions[d.kind])
     : ''
+  const also =
+    d.related?.kind === 'Jest'
+      ? ' Also observed: ' +
+        (d.related.file
+          ? 'test failure in `' + d.related.file + '`'
+          : 'test suite failure') +
+        '.'
+      : ''
   return (
     '**' +
     title +
@@ -82,6 +96,7 @@ export function explain(d: Diagnosis, detailed: boolean) {
     (d.code ? ' (' + d.code + ')' : '') +
     (d.file ? ' · `' + d.file + (d.line ? ':' + d.line : '') + '`' : '') +
     detail +
+    also +
     '  \n' +
     action
   )
@@ -90,7 +105,22 @@ export function explain(d: Diagnosis, detailed: boolean) {
 // Publish only fixed labels, numeric compiler codes and paths independently
 // confirmed by GitHub's PR file list. Never interpolate log excerpts.
 export function diagnose(log: string, files: Set<string>): Diagnosis {
+  const confirmedFiles = [...files].filter(f =>
+    /^[a-zA-Z0-9_./-]{1,180}$/.test(f)
+  )
+  const matchConfirmed = (rawPrefix: string): string | undefined => {
+    const normalized = rawPrefix.replace(/\\/g, '/').replace(/^##\[error\]/, '')
+    return confirmedFiles
+      .filter(f => normalized === f || normalized.endsWith('/' + f))
+      .sort((a, b) => b.length - a.length)[0]
+  }
   let lintPath = ''
+  let sawJestFailure = false
+  let firstConfirmedJest: Diagnosis | null = null
+  let firstConfirmedLint: Diagnosis | null = null
+  let firstStackMatch: {file: string; line?: number} | null = null
+  let firstUnconfirmed: Diagnosis | null = null
+  let firstFallback: Diagnosis | null = null
   for (const raw of log.split('\n')) {
     const line = raw
       .slice(0, 4096)
@@ -104,49 +134,112 @@ export function diagnose(log: string, files: Set<string>): Diagnosis {
     const lint =
       /\b(\d+):\d+\s+error\s|ESLint:|##\[error\].*\s[\w-]+\/[\w-]+$/.exec(line)
     if (!ts && !test && !lint) {
-      if (
-        /Cannot find (?:module|package)|npm (?:ERR!|error) (?:code )?ERESOLVE|ERR_MODULE_NOT_FOUND/i.test(
-          line
+      if (sawJestFailure && !firstStackMatch) {
+        const frame =
+          /\(([^()\s]+\.[cm]?[jt]sx?):(\d+):\d+\)|^at\s+([^()\s]+\.[cm]?[jt]sx?):(\d+):\d+/.exec(
+            line
+          )
+        if (frame) {
+          const framePath = frame[1] || frame[3]
+          const frameFile = matchConfirmed(framePath)
+          if (frameFile) {
+            const frameLine = Number(frame[2] || frame[4])
+            firstStackMatch = {
+              file: frameFile,
+              line:
+                Number.isSafeInteger(frameLine) && frameLine > 0
+                  ? frameLine
+                  : undefined
+            }
+          }
+        }
+      }
+      if (!firstFallback) {
+        if (
+          /Cannot find (?:module|package)|npm (?:ERR!|error) (?:code )?ERESOLVE|ERR_MODULE_NOT_FOUND/i.test(
+            line
+          )
         )
-      )
-        return {kind: 'Dependency'}
-      if (
-        /credentials could not be loaded|missing required (?:secret|environment variable)|bad credentials/i.test(
-          line
+          firstFallback = {kind: 'Dependency'}
+        else if (
+          /credentials could not be loaded|missing required (?:secret|environment variable)|bad credentials/i.test(
+            line
+          )
         )
-      )
-        return {kind: 'Credentials'}
-      if (
-        /ECONNRESET|EAI_AGAIN|503 Service Unavailable|lost communication with the server/i.test(
-          line
+          firstFallback = {kind: 'Credentials'}
+        else if (
+          /ECONNRESET|EAI_AGAIN|503 Service Unavailable|lost communication with the server/i.test(
+            line
+          )
         )
-      )
-        return {kind: 'Infrastructure'}
+          firstFallback = {kind: 'Infrastructure'}
+      }
       if (/^(?:\/|[A-Za-z]:\\).*\.[cm]?[jt]sx?$/.test(line)) lintPath = line
       continue
     }
     const location = /(?:\((\d+),\d+\)|:(\d+):\d+)[ :\-]*$/.exec(
       line.slice(0, ts?.index ?? lint?.index).trim()
     )
-    const prefix = (
+    const prefix =
       test?.[1] ?? (location ? line.slice(0, location.index) : lintPath)
-    )
-      .replace(/\\/g, '/')
-      .replace(/^##\[error\]/, '')
-    const file = [...files]
-      .filter(
-        f =>
-          /^[a-zA-Z0-9_./-]{1,180}$/.test(f) &&
-          (prefix === f || prefix.endsWith('/' + f))
-      )
-      .sort((a, b) => b.length - a.length)[0]
+    const file = matchConfirmed(prefix)
     const row = Number(location?.[1] || location?.[2] || lint?.[1])
-    return {
-      kind: ts ? 'TypeScript' : test ? 'Jest' : 'ESLint',
-      code: ts?.[1].toUpperCase(),
-      file,
-      line: file && Number.isSafeInteger(row) && row > 0 ? row : undefined
+    const parsedLine =
+      file && Number.isSafeInteger(row) && row > 0 ? row : undefined
+
+    if (ts) {
+      const diag: Diagnosis = {
+        kind: 'TypeScript',
+        code: ts[1].toUpperCase(),
+        file,
+        line: parsedLine,
+        ...(sawJestFailure
+          ? {
+              related: {
+                kind: 'Jest',
+                ...(firstConfirmedJest?.file
+                  ? {file: firstConfirmedJest.file}
+                  : {})
+              }
+            }
+          : {})
+      }
+      if (file) return diag
+      firstUnconfirmed ??= diag
+      continue
     }
+    if (test) {
+      sawJestFailure = true
+      if (file) firstConfirmedJest ??= {kind: 'Jest', file}
+      continue
+    }
+    const lintDiag: Diagnosis = {
+      kind: 'ESLint',
+      file,
+      line: parsedLine
+    }
+    if (file) firstConfirmedLint ??= lintDiag
+    else firstUnconfirmed ??= lintDiag
   }
-  return {kind: 'Unknown'}
+  if (firstConfirmedLint)
+    return sawJestFailure
+      ? {
+          ...firstConfirmedLint,
+          related: {
+            kind: 'Jest',
+            ...(firstConfirmedJest?.file
+              ? {file: firstConfirmedJest.file}
+              : {})
+          }
+        }
+      : firstConfirmedLint
+  if (firstConfirmedJest) return firstConfirmedJest
+  if (sawJestFailure)
+    return {
+      kind: 'Jest',
+      ...(firstStackMatch
+        ? {file: firstStackMatch.file, line: firstStackMatch.line}
+        : {})
+    }
+  return firstUnconfirmed ?? firstFallback ?? {kind: 'Unknown'}
 }
