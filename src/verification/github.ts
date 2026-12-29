@@ -261,6 +261,33 @@ async function plan(
   if (merge) policy.inputs = [merge.head_sha, merge.base_sha]
   return policy
 }
+export function isWorkflowPermissionError(err: unknown): boolean {
+  const e = err as {status?: number; message?: string} | null
+  if (!e || typeof e !== 'object') return false
+  const status = Number(e.status)
+  const msg = String(e.message || '')
+  if (![403, 404, 422].includes(status)) return false
+  return /workflow|resource not accessible by integration|refusing to allow a github app|permission/i.test(
+    msg
+  )
+}
+
+export function formatVerificationError(
+  err: unknown,
+  context?: {setup?: boolean}
+): string {
+  if (err instanceof Denied) return err.message
+  const e = err as {status?: number; message?: string} | null
+  const status = Number(e?.status)
+  if (
+    isWorkflowPermissionError(err) ||
+    (context?.setup && (status === 403 || status === 422))
+  ) {
+    return `The PRIX GitHub App needs \`Workflows: Read and write\` permission to create \`${WORKFLOW_PATH}\`. Update the app permissions (and approve them on this repository), or add \`${WORKFLOW_PATH}\` manually on the default branch, then re-run \`!prix verify\`.`
+  }
+  return 'Could not start verification. Check your dashboard before retrying.'
+}
+
 export async function handleVerify(
   ctx: Context<'issue_comment'>,
   args: string[],
@@ -272,6 +299,7 @@ export async function handleVerify(
     number = issue.number
   const reply = (body: string) =>
     api.issues.createComment({...repo, issue_number: number, body})
+  let isSetup = false
   try {
     if (!issue.pull_request)
       throw new Denied('Use verification on an open pull request.')
@@ -361,6 +389,7 @@ export async function handleVerify(
       return
     }
     if (args.length === 1 && args[0] === '--setup') {
+      isSetup = true
       const id = Number(installation?.id)
       if (
         !comment.user ||
@@ -521,11 +550,17 @@ export async function handleVerify(
         .catch(() => {})
     }
   } catch (e) {
-    await reply(
-      e instanceof Denied
-        ? e.message
-        : 'Could not start verification. Check your dashboard before retrying.'
-    )
+    if (!(e instanceof Denied)) {
+      const err = e as {status?: number; message?: string} | null
+      console.error('[VERIFY] handleVerify failed:', {
+        repo: r?.full_name,
+        pr: number,
+        setup: isSetup,
+        status: err?.status,
+        message: String(err?.message || e).slice(0, 300)
+      })
+    }
+    await reply(formatVerificationError(e, {setup: isSetup}))
   }
 }
 export async function externalChecks(
