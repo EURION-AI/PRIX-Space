@@ -332,7 +332,7 @@ async function handleReviewCommand(
     owner: repo.owner,
     repo: repo.repo,
     issue_number: issueNumber,
-    body: '⏳ **Force Reviewing this PR...**\n\nThis PR exceeded the auto-review size threshold but is being reviewed because you used `!prix review`.'
+    body: '⏳ **Force Reviewing this PR...**\n\nRunning an explicit PRIX review requested with `!prix review`.'
   })
 
   try {
