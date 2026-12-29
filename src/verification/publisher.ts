@@ -64,7 +64,10 @@ export async function draft(
       sha: next.sha
     })
   } catch (e: any) {
-    if (e.status !== 422) throw e
+    const msg = String(e?.message || '')
+    const isPermissionOrWorkflowError =
+      /workflow|permission|integration|not accessible|refusing/i.test(msg)
+    if (e?.status !== 422 || isPermissionOrWorkflowError) throw e
   }
   const {data: ref} = await api.git.getRef({...repo, ref: 'heads/' + branch})
   const {data: actual} = await api.git.getCommit({
