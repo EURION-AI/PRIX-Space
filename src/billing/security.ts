@@ -11,6 +11,7 @@
 
 import * as crypto from 'crypto'
 import {timingSafeCompare} from '../auth/session'
+import {PLAN_RANK, isValidPaidPlan, type PlanTier} from './constants'
 
 export function verifyRazorpayPaymentSignature(
   paymentId: string,
@@ -77,20 +78,38 @@ export interface GuardResult {
 }
 
 /**
- * Only active `starter` users may purchase the discounted Starter -> Pro upgrade.
+ * Active paid subscribers may purchase a one-time upgrade to any strictly higher paid tier
+ * (starter -> pro/pro_plus/team, pro -> pro_plus/team, pro_plus -> team).
  */
-export function assertUpgradeEligible(currentPlan: string): GuardResult {
-  const normalized = (currentPlan || 'free').trim().toLowerCase()
-  if (normalized === 'starter') {
-    return {ok: true}
+export function assertUpgradeEligible(currentPlan: string, targetPlan: string = 'pro'): GuardResult {
+  const normalizedCurrent = (currentPlan || 'free').trim().toLowerCase() as PlanTier
+  const normalizedTarget = (targetPlan || '').trim().toLowerCase()
+  const labels: Record<string, string> = {
+    free: 'Free',
+    starter: 'Starter',
+    pro: 'Pro',
+    pro_plus: 'Pro+',
+    team: 'Team'
   }
-  if (normalized === 'pro') {
-    return {ok: false, reason: 'Already subscribed to Pro plan.'}
+  if (!isValidPaidPlan(normalizedTarget)) {
+    return {ok: false, reason: 'Invalid target plan for upgrade.'}
   }
-  return {
-    ok: false,
-    reason: 'Upgrade pricing is only available to active Starter subscribers.'
+  if (!isValidPaidPlan(normalizedCurrent)) {
+    return {
+      ok: false,
+      reason: 'Upgrade pricing is only available to active paid subscribers.'
+    }
   }
+  if (normalizedCurrent === normalizedTarget) {
+    return {ok: false, reason: `Already subscribed to ${labels[normalizedTarget]} plan.`}
+  }
+  if (PLAN_RANK[normalizedTarget] < PLAN_RANK[normalizedCurrent]) {
+    return {
+      ok: false,
+      reason: `Cannot downgrade from ${labels[normalizedCurrent]} to ${labels[normalizedTarget]} via upgrade. Cancel in Billing to switch after this period.`
+    }
+  }
+  return {ok: true}
 }
 
 /**

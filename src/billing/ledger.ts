@@ -8,7 +8,13 @@
 
 import {db} from '../supabase'
 import {getEffectiveBudgetCapUsd} from '../budget'
-import {getLimitForPlan, PLAN_LIMITS, type PaidPlanTier, type PlanTier} from './constants'
+import {
+  getLimitForPlan,
+  isValidUpgradePair,
+  PLAN_LIMITS,
+  type PaidPlanTier,
+  type PlanTier
+} from './constants'
 
 export type RevenueEventType =
   | 'subscription_started'
@@ -149,10 +155,14 @@ export async function settlePayment(
   )
     throw new Error('Inactive checkout')
   if (upgrade) {
+    const expectedFromPlan: string | null = quote.from_plan || (plan === 'pro' ? 'starter' : null)
     if (
       new Date(quote.created_at) < new Date(user.plan_started_at) ||
       !initial ||
-      user.plan !== 'starter' ||
+      !expectedFromPlan ||
+      user.plan !== expectedFromPlan ||
+      !isValidUpgradePair(user.plan, plan) ||
+      (user.subscription_status && user.subscription_status !== 'active') ||
       !(new Date(user.plan_expires_at).getTime() > Date.now())
     )
       throw new Error('Upgrade period ended')

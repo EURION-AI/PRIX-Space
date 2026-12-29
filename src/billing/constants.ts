@@ -207,6 +207,58 @@ export const UPGRADE_PRICE_CENTS: Record<Region, number> = {
   IL: 1100
 }
 
+export type UpgradeSourcePlan = 'starter' | 'pro' | 'pro_plus'
+
+export interface UpgradePair {
+  from: UpgradeSourcePlan
+  to: PaidPlanTier
+}
+
+export const VALID_UPGRADE_PAIRS: readonly UpgradePair[] = [
+  {from: 'starter', to: 'pro'},
+  {from: 'starter', to: 'pro_plus'},
+  {from: 'starter', to: 'team'},
+  {from: 'pro', to: 'pro_plus'},
+  {from: 'pro', to: 'team'},
+  {from: 'pro_plus', to: 'team'}
+]
+
+export function isValidUpgradePair(from: unknown, to: unknown): boolean {
+  if (!isValidPaidPlan(from) || !isValidPaidPlan(to)) return false
+  return PLAN_RANK[to] > PLAN_RANK[from]
+}
+
+export function getUpgradeTag(from: PaidPlanTier, to: PaidPlanTier): string {
+  return `${from}_to_${to}`
+}
+
+export function parseUpgradeTag(tag: unknown): UpgradePair | null {
+  if (typeof tag !== 'string' || !tag) return null
+  const match = VALID_UPGRADE_PAIRS.find(p => getUpgradeTag(p.from, p.to) === tag)
+  return match || null
+}
+
+export function isValidUpgradeTag(tag: unknown): boolean {
+  return parseUpgradeTag(tag) !== null
+}
+
+/**
+ * Computes the exact minor-unit price difference for a one-time mid-cycle upgrade.
+ * Returns null if the transition is not a strict upward paid-tier upgrade.
+ */
+export function getUpgradeAmountMinor(
+  from: PaidPlanTier,
+  to: PaidPlanTier,
+  region: Region
+): number | null {
+  if (!isValidUpgradePair(from, to)) return null
+  if (from === 'starter' && to === 'pro') {
+    return UPGRADE_PRICE_CENTS[region]
+  }
+  const diff = PRICING[region][to].price - PRICING[region][from].price
+  return Number.isSafeInteger(diff) && diff > 0 ? diff : null
+}
+
 export const AFFILIATE_TIERS = {
   free: {requiredReferrals: 0},
   starter: {requiredReferrals: 2},

@@ -1,7 +1,9 @@
 import {
   PRICING,
-  UPGRADE_PRICE_CENTS,
+  getUpgradeAmountMinor,
   isBlockingActiveSubscription,
+  isValidPaidPlan,
+  isValidUpgradePair,
   type PaidPlanTier,
   type Region
 } from './constants'
@@ -23,40 +25,49 @@ export function reserveCheckout(
   provider: 'paypal' | 'razorpay',
   plan: PaidPlanTier,
   region: Region,
-  upgrade = false
+  upgrade = false,
+  fromPlan?: PaidPlanTier
 ) {
   return withTransaction(async c => {
     const u = (await c.query('SELECT * FROM users WHERE github_id=$1 FOR UPDATE', [id])).rows[0]
     if (!u || (provider === 'paypal' && region === 'IN')) return null
+    let upgradeAmount: number | null = null
+    let sourcePlan: PaidPlanTier | null = null
     if (upgrade) {
       if (
-        u.plan !== 'starter' ||
+        !isValidPaidPlan(u.plan) ||
+        (fromPlan && u.plan !== fromPlan) ||
+        !isValidUpgradePair(u.plan, plan) ||
         !u.subscription_id ||
         u.subscription_provider !== provider ||
         u.subscription_status !== 'active' ||
         !(new Date(u.plan_expires_at).getTime() > Date.now())
       )
         return null
+      sourcePlan = u.plan as PaidPlanTier
+      upgradeAmount = getUpgradeAmountMinor(sourcePlan, plan, region)
+      if (!upgradeAmount) return null
     } else if (isBlockingActiveSubscription(u) || new Date(u.plan_expires_at).getTime() > Date.now())
       return null
     await c.query(
       `UPDATE billing_checkouts SET status='expired' WHERE github_id=$1 AND status='pending'
        AND ((external_id IS NULL AND created_at < now()-interval '30 minutes')
-         OR (kind='upgrade' AND (parent_subscription IS DISTINCT FROM $2 OR created_at < $3::timestamptz OR $4::boolean)))`,
-      [id, u.subscription_id, u.plan_started_at, !upgrade]
+         OR (kind='upgrade' AND (parent_subscription IS DISTINCT FROM $2 OR created_at < $3::timestamptz OR $4::boolean OR (from_plan IS NOT NULL AND from_plan IS DISTINCT FROM $5))))`,
+      [id, u.subscription_id, u.plan_started_at, !upgrade, sourcePlan]
     )
     const price = PRICING[region][plan]
     return (
       await c.query(
-        `INSERT INTO billing_checkouts(github_id,provider,kind,plan,region,amount,currency,parent_subscription)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING id`,
+        `INSERT INTO billing_checkouts(github_id,provider,kind,plan,from_plan,region,amount,currency,parent_subscription)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
         [
           id,
           provider,
           upgrade ? 'upgrade' : 'subscription',
           plan,
+          upgrade ? sourcePlan : null,
           region,
-          upgrade ? UPGRADE_PRICE_CENTS[region] : price.price,
+          upgrade ? upgradeAmount : price.price,
           price.currency,
           upgrade ? u.subscription_id : null
         ]
