@@ -114,17 +114,24 @@ export async function settlePayment(
       [provider, external, githubId]
     )
   ).rows[0]
+  const initial = quote.status === 'pending'
+  const matchesScheduled =
+    !upgrade &&
+    !initial &&
+    Boolean(quote.scheduled_plan) &&
+    Number.isSafeInteger(quote.scheduled_amount) &&
+    quote.scheduled_amount === amount &&
+    quote.currency === currency
   if (
     !user ||
     !quote ||
     quote.kind !== (upgrade ? 'upgrade' : 'subscription') ||
-    quote.amount !== amount ||
+    (quote.amount !== amount && !matchesScheduled) ||
     quote.currency !== currency
   )
     throw new Error('Payment does not match checkout')
   const sub = upgrade ? quote.parent_subscription : external
-  const plan = quote.plan as PaidPlanTier
-  const initial = quote.status === 'pending'
+  const plan = (matchesScheduled ? quote.scheduled_plan : quote.plan) as PaidPlanTier
   const revenueEventType = upgrade
     ? 'subscription_upgraded'
     : initial
@@ -191,10 +198,17 @@ export async function settlePayment(
       subscription_event_at=CASE WHEN subscription_id IS DISTINCT FROM $2 OR subscription_provider IS DISTINCT FROM $3 THEN NULL ELSE subscription_event_at END,
       subscription_status=CASE WHEN subscription_id=$2 AND subscription_provider=$3 AND subscription_status='paused' THEN 'paused' ELSE 'active' END,
       cancel_at_period_end=false,paused_at=CASE WHEN subscription_id=$2 AND subscription_provider=$3 AND subscription_status='paused' THEN paused_at END,last_payment_error=null,
+      renewal_switch_status=NULL,renewal_switch_plan=NULL,renewal_switch_error=NULL,renewal_approval_url=NULL,
       plan_started_at=now(),plan_expires_at=$4,billing_day=extract(day from $4::timestamptz at time zone 'UTC'),
       usage_limit_cap=$5,ai_budget_cap_usd=$6,updated_at=now() WHERE github_id=$7`,
       [plan, sub, provider, periodEnd, getLimitForPlan(plan), getEffectiveBudgetCapUsd(plan), githubId]
     )
+    if (matchesScheduled) {
+      await c.query(
+        'UPDATE billing_checkouts SET plan=$2,amount=$3,scheduled_plan=NULL,scheduled_amount=NULL WHERE id=$1',
+        [quote.id, plan, amount]
+      )
+    }
   }
   await c.query("UPDATE billing_checkouts SET status='paid' WHERE id=$1", [quote.id])
   if (revenueEventType === 'subscription_started') {
@@ -236,6 +250,10 @@ export async function applyPlanExpiry(
            subscription_status = 'active',
            cancel_at_period_end = FALSE,
            paused_at = NULL,
+           renewal_switch_status = NULL,
+           renewal_switch_plan = NULL,
+           renewal_switch_error = NULL,
+           renewal_approval_url = NULL,
            plan_started_at = NOW(),
            plan_expires_at = NOW() + INTERVAL '1 month',
            usage_limit_cap = $2,
@@ -255,6 +273,10 @@ export async function applyPlanExpiry(
         subscription_provider = CASE WHEN subscription_status IN ('paused','active','past_due') THEN subscription_provider END,
         subscription_status = CASE WHEN subscription_status IN ('paused','active','past_due') THEN subscription_status ELSE 'expired' END,
         cancel_at_period_end = FALSE,
+        renewal_switch_status = NULL,
+        renewal_switch_plan = NULL,
+        renewal_switch_error = NULL,
+        renewal_approval_url = NULL,
          usage_limit_cap = $1,
          ai_budget_cap_usd = 0,
          updated_at = NOW()

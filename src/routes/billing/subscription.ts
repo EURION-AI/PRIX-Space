@@ -2,6 +2,8 @@ import {db} from '../../supabase'
 import {getSessionFromRequest} from '../../auth/session'
 import {razorpayFetch} from '../../billing/razorpay'
 import {paypalFetch} from '../../billing/paypal'
+import {schedulePostUpgradeRenewal} from '../../billing/renewal-switch'
+import {isValidPaidPlan} from '../../billing/constants'
 
 export function registerSubscriptionRoutes(router: any, logger: {error: (msg: string) => void}): void {
   // ─── RAZORPAY PAUSE / RESUME / CANCEL ──────────────────────
@@ -218,6 +220,41 @@ export function registerSubscriptionRoutes(router: any, logger: {error: (msg: st
     } catch (err: any) {
       logger.error(`PayPal Cancel Error: ${err.message}`)
       return res.status(500).json({error: 'Failed to cancel subscription'})
+    }
+  })
+
+  // ─── RETRY POST-UPGRADE RENEWAL SWITCH (BOTH PROVIDERS) ───
+  router.post('/subscription/retry-renewal-switch', async (req: any, res: any) => {
+    const session = getSessionFromRequest(req)
+    if (!session) return res.status(401).json({error: 'Unauthorized'})
+
+    try {
+      const userRes = await db.query(
+        'SELECT plan, subscription_id, subscription_provider, subscription_status, renewal_switch_plan FROM users WHERE github_id = $1',
+        [session.githubId]
+      )
+      const user = userRes.rows[0]
+      if (
+        !user?.subscription_id ||
+        !['razorpay', 'paypal'].includes(user.subscription_provider) ||
+        user.subscription_status !== 'active'
+      ) {
+        return res.status(400).json({error: 'No active managed subscription eligible for renewal switch.'})
+      }
+      const targetPlan = user.renewal_switch_plan || user.plan
+      if (!isValidPaidPlan(targetPlan)) {
+        return res.status(400).json({error: 'No upgraded plan to schedule.'})
+      }
+      const result = await schedulePostUpgradeRenewal(
+        session.githubId,
+        user.subscription_provider,
+        user.subscription_id,
+        targetPlan
+      )
+      return res.json({success: true, renewalSwitch: result})
+    } catch (err: any) {
+      logger.error(`Retry Renewal Switch Error: ${err.message}`)
+      return res.status(500).json({error: 'Could not schedule renewal switch. Please try again.'})
     }
   })
 }

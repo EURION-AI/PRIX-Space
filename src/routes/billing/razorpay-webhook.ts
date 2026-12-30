@@ -6,6 +6,8 @@ import {
   settlePayment,
   withWebhookIdempotency
 } from '../../billing/ledger'
+import {schedulePostUpgradeRenewal} from '../../billing/renewal-switch'
+import type {PaidPlanTier, Region} from '../../billing/constants'
 
 export function registerRazorpayWebhookRoute(router: any, logger: {error: (msg: string) => void}): void {
   // ─── RAZORPAY WEBHOOK ──────────────────────────────────────
@@ -57,21 +59,28 @@ export function registerRazorpayWebhookRoute(router: any, logger: {error: (msg: 
             : `rzp_${entityId}_${eventType}_${event.created_at || 0}`
 
       const razorTime = Number(event.created_at) > 0 ? new Date(Number(event.created_at) * 1000) : null
+      let postUpgradeTask: {
+        githubId: number
+        subId: string
+        plan: PaidPlanTier
+        region: Region
+      } | null = null
       const {duplicate} = await withWebhookIdempotency(eventId, 'razorpay', async client => {
         if (eventType === 'payment.captured') {
           if (!payEntity?.order_id || !paymentId) return
           const order = await client.query(
-            "SELECT github_id FROM billing_checkouts WHERE provider='razorpay' AND kind='upgrade' AND external_id=$1",
+            "SELECT github_id, plan, region, parent_subscription FROM billing_checkouts WHERE provider='razorpay' AND kind='upgrade' AND external_id=$1",
             [payEntity.order_id]
           )
           if (!order.rowCount) {
             if (isValidUpgradeTag(payEntity?.notes?.upgrade)) throw new Error('Unmatched upgrade')
             return // unrelated captures and subscription charges have separate events
           }
+          const upgradeRow = order.rows[0]
           await settlePayment(
             client,
             'razorpay',
-            Number(order.rows[0].github_id),
+            Number(upgradeRow.github_id),
             payEntity.order_id,
             paymentId,
             payEntity.amount,
@@ -79,6 +88,14 @@ export function registerRazorpayWebhookRoute(router: any, logger: {error: (msg: 
             undefined,
             true
           )
+          if (upgradeRow.parent_subscription && upgradeRow.plan) {
+            postUpgradeTask = {
+              githubId: Number(upgradeRow.github_id),
+              subId: String(upgradeRow.parent_subscription),
+              plan: upgradeRow.plan as PaidPlanTier,
+              region: upgradeRow.region as Region
+            }
+          }
           return
         }
         const githubId = await resolveOwner(client, 'razorpay', subId, paymentId)
@@ -182,6 +199,10 @@ export function registerRazorpayWebhookRoute(router: any, logger: {error: (msg: 
           })
         }
       })
+      if (postUpgradeTask) {
+        const task = postUpgradeTask as {githubId: number; subId: string; plan: PaidPlanTier; region: Region}
+        await schedulePostUpgradeRenewal(task.githubId, 'razorpay', task.subId, task.plan, task.region).catch(() => {})
+      }
       return res.json({received: true, ...(duplicate ? {duplicate: true} : {})})
     } catch (err: any) {
       logger.error(`Razorpay Webhook Error: ${err.message}`)

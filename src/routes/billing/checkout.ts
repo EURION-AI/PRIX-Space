@@ -22,6 +22,7 @@ import {
 import {getOrCreateRazorpayPlan, razorpayFetch, RazorpayRequestError} from '../../billing/razorpay'
 import {getOrCreatePayPalPlan, paypalFetch} from '../../billing/paypal'
 import {settlePayment, withTransaction} from '../../billing/ledger'
+import {schedulePostUpgradeRenewal} from '../../billing/renewal-switch'
 import {getAppUrl, parseJsonSafe, resumeCheckout} from './helpers'
 
 export function registerCheckoutRoutes(router: any, logger: {error: (msg: string) => void}): void {
@@ -178,7 +179,7 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
         return res.status(400).json({error: 'Order is not a valid plan upgrade'})
       }
       const quoteRow = await db.query(
-        `SELECT plan, from_plan FROM billing_checkouts
+        `SELECT plan, from_plan, region, parent_subscription FROM billing_checkouts
          WHERE provider='razorpay' AND external_id=$1 AND github_id=$2 AND kind='upgrade'`,
         [razorpay_order_id, session.githubId]
       )
@@ -206,7 +207,17 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
         )
       )
 
-      return res.json({success: true, plan: quote.plan})
+      const renewalSwitch = quote.parent_subscription
+        ? await schedulePostUpgradeRenewal(
+            session.githubId,
+            'razorpay',
+            quote.parent_subscription,
+            quote.plan,
+            quote.region
+          )
+        : null
+
+      return res.json({success: true, plan: quote.plan, renewalSwitch})
     } catch (err: any) {
       logger.error(`Razorpay Verify Upgrade Error: ${err.message}`)
       return res.status(500).json({error: 'Upgrade verification failed'})
@@ -351,7 +362,7 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
       }
 
       const bound = await db.query(
-        `SELECT b.status FROM billing_checkouts b JOIN users u USING(github_id)
+        `SELECT b.status, b.region, b.parent_subscription FROM billing_checkouts b JOIN users u USING(github_id)
         WHERE b.github_id=$1 AND b.provider='paypal' AND b.external_id=$2 AND b.kind='upgrade'
         AND b.plan=$5 AND COALESCE(b.from_plan, CASE WHEN b.plan='pro' THEN 'starter' END)=$6
         AND u.subscription_provider='paypal' AND b.parent_subscription=u.subscription_id AND b.amount=$3 AND b.currency=$4
@@ -397,7 +408,18 @@ export function registerCheckoutRoutes(router: any, logger: {error: (msg: string
         )
       )
 
-      return res.json({success: true, plan: parsedUpgrade.to})
+      const parentSub = bound.rows[0]?.parent_subscription
+      const renewalSwitch = parentSub
+        ? await schedulePostUpgradeRenewal(
+            session.githubId,
+            'paypal',
+            parentSub,
+            parsedUpgrade.to,
+            bound.rows[0]?.region
+          )
+        : null
+
+      return res.json({success: true, plan: parsedUpgrade.to, renewalSwitch})
     } catch (err: any) {
       logger.error(`PayPal Capture Upgrade Error: ${err.message}`)
       return res.status(500).json({error: 'Failed to complete PayPal upgrade'})

@@ -10,7 +10,7 @@ export function periodStart(row: any, now: Date) {
 export async function currentAccount(id: number, executor: any = db, lock = false) {
   // Read counters in a new READ COMMITTED statement after any competing admission commits.
   if (lock) await executor.query('SELECT github_id FROM users WHERE github_id=$1 FOR UPDATE', [id])
-  const select = `SELECT u.*, (SELECT plan FROM billing_checkouts WHERE provider=u.subscription_provider AND external_id=u.subscription_id AND kind='subscription' AND status='paid') AS renewal_plan,c.last_reset_at,c.last_daily_reset,c.prs_reviewed_monthly,c.prs_reviewed_daily,
+  const select = `SELECT u.*, (SELECT CASE WHEN u.renewal_switch_status = 'scheduled' AND scheduled_plan IS NOT NULL THEN scheduled_plan ELSE plan END FROM billing_checkouts WHERE provider=u.subscription_provider AND external_id=u.subscription_id AND kind='subscription' AND status='paid') AS renewal_plan,c.last_reset_at,c.last_daily_reset,c.prs_reviewed_monthly,c.prs_reviewed_daily,
     c.issues_planned_monthly,c.auto_prs_monthly,c.monthly_grand_total,c.ai_spend_usd,c.ai_reserved_usd
     FROM users u LEFT JOIN user_consumption c ON c.github_id=u.github_id WHERE u.github_id=$1`
   let row = (await executor.query(select, [id])).rows[0]

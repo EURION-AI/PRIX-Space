@@ -5,6 +5,8 @@ import {
   settlePayment,
   withWebhookIdempotency
 } from '../../billing/ledger'
+import {schedulePostUpgradeRenewal} from '../../billing/renewal-switch'
+import type {PaidPlanTier, Region} from '../../billing/constants'
 import {parseJsonSafe, shortError} from './helpers'
 
 export function registerPayPalWebhookRoute(router: any, logger: {error: (msg: string) => void}): void {
@@ -37,6 +39,7 @@ export function registerPayPalWebhookRoute(router: any, logger: {error: (msg: st
       if (
         ![
           'BILLING.SUBSCRIPTION.ACTIVATED',
+          'BILLING.SUBSCRIPTION.UPDATED',
           'BILLING.SUBSCRIPTION.RE-ACTIVATED',
           'BILLING.SUBSCRIPTION.SUSPENDED',
           'BILLING.SUBSCRIPTION.CANCELLED',
@@ -64,6 +67,12 @@ export function registerPayPalWebhookRoute(router: any, logger: {error: (msg: st
         periodEnd = new Date(sub.data?.billing_info?.next_billing_time)
       }
       const paypalTime = req.body.create_time ? new Date(req.body.create_time) : null
+      let postUpgradeTask: {
+        githubId: number
+        subId: string
+        plan: PaidPlanTier
+        region: Region
+      } | null = null
       const {duplicate} = await withWebhookIdempotency(eventId, 'paypal', async client => {
         if (eventType === 'PAYMENT.CAPTURE.COMPLETED') {
           const orderId = resource.supplementary_data?.related_ids?.order_id
@@ -81,12 +90,46 @@ export function registerPayPalWebhookRoute(router: any, logger: {error: (msg: st
             undefined,
             true
           )
+          const qRes = await client.query(
+            "SELECT plan, region, parent_subscription FROM billing_checkouts WHERE provider='paypal' AND kind='upgrade' AND external_id=$1 AND github_id=$2",
+            [orderId, owner]
+          )
+          const upgradeRow = qRes.rows[0]
+          if (upgradeRow?.parent_subscription && upgradeRow?.plan) {
+            postUpgradeTask = {
+              githubId: owner,
+              subId: String(upgradeRow.parent_subscription),
+              plan: upgradeRow.plan as PaidPlanTier,
+              region: upgradeRow.region as Region
+            }
+          }
           return
         }
         const custom = parseJsonSafe(resource.custom_id || resource.custom)
         const githubId = await resolveOwner(client, 'paypal', subId, resource.sale_id || saleId)
 
-        if (
+        if (eventType === 'BILLING.SUBSCRIPTION.UPDATED') {
+          if (subId && resource?.plan_id) {
+            await client.query(
+              `UPDATE users u
+               SET renewal_switch_status = 'scheduled',
+                   renewal_approval_url = NULL,
+                   renewal_switch_error = NULL,
+                   updated_at = NOW()
+               FROM billing_checkouts b
+               JOIN paypal_plans p ON p.internal_plan_id = concat_ws('_', b.provider, b.scheduled_plan, b.region, b.currency, b.scheduled_amount)
+               WHERE u.github_id = $1
+                 AND u.subscription_provider = 'paypal'
+                 AND u.subscription_id = $2
+                 AND b.provider = 'paypal'
+                 AND b.external_id = $2
+                 AND b.kind = 'subscription'
+                 AND b.scheduled_plan IS NOT NULL
+                 AND p.paypal_plan_id = $3`,
+              [githubId, subId, String(resource.plan_id)]
+            )
+          }
+        } else if (
           eventType === 'BILLING.SUBSCRIPTION.ACTIVATED' ||
           eventType === 'BILLING.SUBSCRIPTION.RE-ACTIVATED'
         ) {
@@ -192,6 +235,10 @@ export function registerPayPalWebhookRoute(router: any, logger: {error: (msg: st
           })
         }
       })
+      if (postUpgradeTask) {
+        const task = postUpgradeTask as {githubId: number; subId: string; plan: PaidPlanTier; region: Region}
+        await schedulePostUpgradeRenewal(task.githubId, 'paypal', task.subId, task.plan, task.region).catch(() => {})
+      }
       return res.json({received: true, ...(duplicate ? {duplicate: true} : {})})
     } catch (err: any) {
       logger.error(`PayPal Webhook Error: ${err.message}`)
