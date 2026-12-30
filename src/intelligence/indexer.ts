@@ -15,6 +15,8 @@
 import {db} from '../supabase'
 import {ignored, type PrixConfig} from '../prix-config'
 import type {AuthorizedRepoContext} from './auth'
+import {isTestFile, moduleStem, normalizeImportStem} from './paths'
+export {isTestFile} from './paths'
 
 export interface RouteDef {
   method: string
@@ -76,7 +78,12 @@ export interface RepositoryIndexResult {
 
 const MAX_INDEX_FILES = 200
 const MAX_FILE_BYTES = 100_000
-const INDEX_VERSION = 2
+const INDEX_VERSION = 3
+
+const CODE_COMPLEXITY_LANGS = new Set([
+  'typescript', 'tsx', 'javascript', 'jsx', 'python', 'go', 'rust',
+  'java', 'kotlin', 'csharp', 'php', 'ruby', 'cpp', 'c', 'scala', 'swift', 'dart'
+])
 
 const SKIP_DIRS = [
   'node_modules/',
@@ -143,10 +150,6 @@ export function shouldSkipPath(filePath: string, config?: PrixConfig): boolean {
   if (SECRET_FILE_RE.test(norm)) return true
   if (config && ignored(config, norm)) return true
   return false
-}
-
-export function isTestFile(filePath: string): boolean {
-  return /(^|\/)(__tests__|tests|test)\/|\.test\.|\.spec\.|_test\.py$|_test\.go$|Tests?\.(java|kt|cs)$|Spec\.(scala|rb)$/i.test(filePath)
 }
 
 function uniqueCap(items: string[], max = 60): string[] {
@@ -473,34 +476,196 @@ export function extractFileMetadata(
   }
 
   if (isTestFile(filePath)) {
-    testRefs.push(...imports.filter(i => i.startsWith('.') || i.startsWith('@/')).slice(0, 20))
-  } else if (['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)) {
-    // Lightweight static security & reliability signals (metadata only — never stores raw source code)
+    testRefs.push(
+      ...imports
+        .filter(i => i.startsWith('.') || i.startsWith('@/') || i.startsWith('crate::') || i.startsWith('super::'))
+        .slice(0, 20)
+    )
+  } else if (language === 'dockerfile') {
+    let hasNonRootUser = false
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1
+      const t = line.trim()
+      if (!t || t.startsWith('#')) return
+      if (/^FROM\s+[^\s]+:latest(?:\s|$)/i.test(t)) {
+        addSignal({rule: 'docker-latest-tag', severity: 'medium', category: 'reliability', line: lineNo, summary: 'Dockerfile uses mutable `:latest` base image tag'})
+      }
+      if (/^USER\s+(?!root\b|0\b)\S+/i.test(t)) {
+        hasNonRootUser = true
+      }
+      if (/^USER\s+(?:root|0)\b/i.test(t)) {
+        addSignal({rule: 'docker-root-user', severity: 'high', category: 'security', line: lineNo, summary: 'Container explicitly runs as root user'})
+      }
+      if (/\b(?:curl|wget)\b.*\|\s*(?:ba)?sh\b/i.test(t)) {
+        addSignal({rule: 'docker-curl-pipe-sh', severity: 'high', category: 'security', line: lineNo, summary: 'Piping remote download directly into a shell in Dockerfile'})
+      }
+      if (/^ENV\s+[A-Z0-9_]*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[A-Z0-9_]*\s*[=\s]\s*\S+/i.test(t) && !/\$\{?[A-Z_]/.test(t)) {
+        addSignal({rule: 'docker-secret-env', severity: 'high', category: 'security', line: lineNo, summary: 'Possible hardcoded secret baked into Dockerfile ENV layer'})
+      }
+    })
+    if (!hasNonRootUser && lines.some(l => /^FROM\s+/i.test(l.trim()))) {
+      addSignal({rule: 'docker-root-user', severity: 'medium', category: 'security', line: 1, summary: 'Dockerfile omits a non-root USER instruction'})
+    }
+  } else if (language === 'yaml' && /(?:^|\/)\.github\/workflows\/.+\.ya?ml$/i.test(filePath)) {
+    let usesPrTarget = false
+    let inRunBlock = false
+    let runIndent = 0
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1
+      const t = line.trim()
+      if (!t || t.startsWith('#')) return
+      const indent = line.search(/\S/)
+      if (inRunBlock && indent <= runIndent && !t.startsWith('-')) {
+        inRunBlock = false
+      }
+      if (/^permissions:\s*write-all\b/i.test(t)) {
+        addSignal({rule: 'gha-write-all-perms', severity: 'high', category: 'security', line: lineNo, summary: 'GitHub Actions workflow grants `permissions: write-all`'})
+      }
+      if (/\bpull_request_target\b/.test(t)) {
+        usesPrTarget = true
+      }
+      if (usesPrTarget && /github\.event\.pull_request\.head\.(?:sha|ref)/.test(t)) {
+        addSignal({rule: 'gha-pull-request-target-checkout', severity: 'critical', category: 'security', line: lineNo, summary: 'Checking out untrusted PR head under privileged `pull_request_target`'})
+      }
+      if (/uses:\s*[\w.-]+\/[\w.-]+@(?:main|master|HEAD)\b/.test(t)) {
+        addSignal({rule: 'gha-unpinned-action', severity: 'medium', category: 'security', line: lineNo, summary: 'GitHub Action pinned to mutable branch ref instead of tag or commit SHA'})
+      }
+      if (/^(?:-\s+)?run:\s*/.test(t)) {
+        inRunBlock = t.endsWith('|') || t.endsWith('>') || t.endsWith('|-')
+        runIndent = indent
+      }
+      if ((inRunBlock || /^(?:-\s+)?run:\s*/.test(t)) && /\$\{\{\s*github\.event\.(?:issue|pull_request|comment|review|head_commit)\.(?:title|body|message|head\.ref)/.test(t)) {
+        addSignal({rule: 'gha-script-injection', severity: 'critical', category: 'security', line: lineNo, summary: 'Untrusted GitHub event text interpolated directly into workflow `run:` shell'})
+      }
+    })
+  } else if (CODE_COMPLEXITY_LANGS.has(language)) {
+    // Lightweight multi-language static security & reliability signals (metadata only — never stores raw source code)
     lines.forEach((line, idx) => {
       const lineNo = idx + 1
       const t = line.trim()
       if (/^(\/\/|#|\*)/.test(t)) return
-      if (
-        (/`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i.test(line)) ||
-        (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*["']\s*\+\s*\w+/i.test(line)) ||
-        (/f["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{/i.test(line))
-      ) {
-        addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via string interpolation/concatenation'})
-      }
-      if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(line)) {
-        addSignal({rule: 'dynamic-code-eval', severity: 'high', category: 'security', line: lineNo, summary: 'Dynamic code execution via eval() or new Function()'})
-      }
-      if (/dangerouslySetInnerHTML/.test(line)) {
-        addSignal({rule: 'xss-inner-html', severity: 'medium', category: 'security', line: lineNo, summary: 'Use of dangerouslySetInnerHTML requires strict sanitization'})
-      }
-      if (/\b(?:exec|execSync)\s*\(\s*`[^`]*\$\{/.test(line)) {
-        addSignal({rule: 'command-injection', severity: 'critical', category: 'security', line: lineNo, summary: 'Shell command constructed with template interpolation'})
-      }
-      if (/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/.test(line)) {
-        addSignal({rule: 'empty-catch-block', severity: 'low', category: 'reliability', line: lineNo, summary: 'Empty catch block silently swallows errors'})
-      }
-      if (/(?:api[_-]?key|secret|password|auth[_-]?token)\s*[:=]\s*["'][A-Za-z0-9+/=_-]{16,}["']/i.test(line) && !/example|placeholder|changeme|dummy|test/i.test(line)) {
+      const isSecretLiteral =
+        /(?:api[_-]?key|secret|password|auth[_-]?token)\s*[:=]\s*["'][A-Za-z0-9+/=_-]{16,}["']/i.test(line) &&
+        !/example|placeholder|changeme|dummy|test/i.test(line)
+      if (isSecretLiteral) {
         addSignal({rule: 'hardcoded-secret', severity: 'high', category: 'security', line: lineNo, summary: 'Possible hardcoded credential or secret literal'})
+      }
+
+      if (['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)) {
+        if (
+          /`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i.test(line) ||
+          /\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*["']\s*\+\s*\w+/i.test(line) ||
+          /f["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{/i.test(line)
+        ) {
+          addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via string interpolation/concatenation'})
+        }
+        if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(line)) {
+          addSignal({rule: 'dynamic-code-eval', severity: 'high', category: 'security', line: lineNo, summary: 'Dynamic code execution via eval() or new Function()'})
+        }
+        if (/dangerouslySetInnerHTML/.test(line)) {
+          addSignal({rule: 'xss-inner-html', severity: 'medium', category: 'security', line: lineNo, summary: 'Use of dangerouslySetInnerHTML requires strict sanitization'})
+        }
+        if (/\b(?:exec|execSync)\s*\(\s*`[^`]*\$\{/.test(line)) {
+          addSignal({rule: 'command-injection', severity: 'critical', category: 'security', line: lineNo, summary: 'Shell command constructed with template interpolation'})
+        }
+        if (/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/.test(line)) {
+          addSignal({rule: 'empty-catch-block', severity: 'low', category: 'reliability', line: lineNo, summary: 'Empty catch block silently swallows errors'})
+        }
+        if (/createHash\s*\(\s*['"](?:md5|sha1)['"]\s*\)|hashlib\.(?:md5|sha1)\s*\(/i.test(line)) {
+          addSignal({rule: 'weak-crypto', severity: 'medium', category: 'security', line: lineNo, summary: 'Weak cryptographic hash algorithm (MD5/SHA-1)'})
+        }
+        if (/rejectUnauthorized\s*:\s*false|\bverify\s*=\s*False\b/.test(line)) {
+          addSignal({rule: 'tls-skip-verify', severity: 'high', category: 'security', line: lineNo, summary: 'TLS certificate verification disabled'})
+        }
+        if (/yaml\.load\s*\(/.test(line) && !/SafeLoader|safe_load/.test(line)) {
+          addSignal({rule: 'yaml-unsafe-load', severity: 'high', category: 'security', line: lineNo, summary: 'Unsafe YAML deserialization via yaml.load() without SafeLoader'})
+        }
+      } else if (language === 'go') {
+        if (/fmt\.Sprintf\s*\([^)]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b/i.test(line)) {
+          addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via fmt.Sprintf in Go query'})
+        }
+        if (/exec\.Command\s*\(\s*["'](?:ba)?sh["']\s*,\s*["']-c["']/.test(line)) {
+          addSignal({rule: 'command-injection', severity: 'high', category: 'security', line: lineNo, summary: 'Shell invocation via exec.Command("sh", "-c", ...)'})
+        }
+        if (/InsecureSkipVerify\s*:\s*true/.test(line)) {
+          addSignal({rule: 'tls-skip-verify', severity: 'high', category: 'security', line: lineNo, summary: 'TLS certificate verification disabled (InsecureSkipVerify: true)'})
+        }
+        if (/["']crypto\/(?:md5|sha1)["']|\b(?:md5|sha1)\.New\s*\(/.test(line)) {
+          addSignal({rule: 'weak-crypto', severity: 'medium', category: 'security', line: lineNo, summary: 'Weak cryptographic hash package (md5/sha1)'})
+        }
+        if (/if\s+err\s*!=\s*nil\s*\{\s*\}/.test(line)) {
+          addSignal({rule: 'empty-catch-block', severity: 'low', category: 'reliability', line: lineNo, summary: 'Empty `if err != nil {}` silently discards error'})
+        }
+      } else if (language === 'rust') {
+        if (/format!\s*\(\s*["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{/i.test(line)) {
+          addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via format!() query construction'})
+        }
+        if (/\bunsafe\s*\{/.test(line)) {
+          addSignal({rule: 'unsafe-block', severity: 'medium', category: 'security', line: lineNo, summary: 'Rust `unsafe` block bypasses memory safety guarantees'})
+        }
+        if (/Command::new\s*\(\s*["'](?:ba)?sh["']/.test(line)) {
+          addSignal({rule: 'command-injection', severity: 'high', category: 'security', line: lineNo, summary: 'Shell command spawned via Command::new("sh")'})
+        }
+        if (/danger_accept_invalid_certs\s*\(\s*true\s*\)/.test(line)) {
+          addSignal({rule: 'tls-skip-verify', severity: 'high', category: 'security', line: lineNo, summary: 'TLS certificate verification disabled (danger_accept_invalid_certs)'})
+        }
+        if (/\b(?:md5|sha1)::|\bSha1::/.test(line)) {
+          addSignal({rule: 'weak-crypto', severity: 'medium', category: 'security', line: lineNo, summary: 'Weak cryptographic hash algorithm (MD5/SHA-1)'})
+        }
+      } else if (language === 'java' || language === 'kotlin') {
+        if (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*["']\s*\+\s*\w+/i.test(line)) {
+          addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via string concatenation'})
+        }
+        if (/Runtime\.getRuntime\s*\(\s*\)\.exec\s*\(/.test(line)) {
+          addSignal({rule: 'command-injection', severity: 'high', category: 'security', line: lineNo, summary: 'OS command execution via Runtime.getRuntime().exec()'})
+        }
+        if (/MessageDigest\.getInstance\s*\(\s*["'](?:MD5|SHA-?1)["']/i.test(line)) {
+          addSignal({rule: 'weak-crypto', severity: 'medium', category: 'security', line: lineNo, summary: 'Weak cryptographic hash algorithm (MD5/SHA-1)'})
+        }
+        if (/\bnew\s+ObjectInputStream\s*\(/.test(line)) {
+          addSignal({rule: 'insecure-deserialization', severity: 'high', category: 'security', line: lineNo, summary: 'Potentially unsafe Java deserialization via ObjectInputStream'})
+        }
+        if (/\bDocumentBuilderFactory\.newInstance\s*\(/.test(line)) {
+          addSignal({rule: 'xxe-risk', severity: 'medium', category: 'security', line: lineNo, summary: 'Verify XXE protections (disallow-doctype-decl) on DocumentBuilderFactory'})
+        }
+        if (/\bcatch\s*\([^)]*\)\s*\{\s*\}/.test(line)) {
+          addSignal({rule: 'empty-catch-block', severity: 'low', category: 'reliability', line: lineNo, summary: 'Empty catch block silently swallows exception'})
+        }
+      } else if (language === 'csharp') {
+        if (/\$["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{/i.test(line)) {
+          addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via interpolated string query'})
+        }
+        if (/\bProcess\.Start\s*\(/.test(line)) {
+          addSignal({rule: 'command-injection', severity: 'medium', category: 'security', line: lineNo, summary: 'External process execution via Process.Start() requires input validation'})
+        }
+        if (/\b(?:MD5|SHA1)\.Create\s*\(/.test(line)) {
+          addSignal({rule: 'weak-crypto', severity: 'medium', category: 'security', line: lineNo, summary: 'Weak cryptographic hash algorithm (MD5/SHA1)'})
+        }
+        if (/\bHtml\.Raw\s*\(/.test(line)) {
+          addSignal({rule: 'xss-inner-html', severity: 'medium', category: 'security', line: lineNo, summary: 'Unencoded HTML rendering via Html.Raw() requires strict sanitization'})
+        }
+        if (/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/.test(line)) {
+          addSignal({rule: 'empty-catch-block', severity: 'low', category: 'reliability', line: lineNo, summary: 'Empty catch block silently swallows exception'})
+        }
+      } else if (language === 'php') {
+        if (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*(?:\$_(?:GET|POST|REQUEST|COOKIE)|\$\w+)/i.test(line)) {
+          addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via interpolated PHP variable'})
+        }
+        if (/\beval\s*\(/.test(line)) {
+          addSignal({rule: 'dynamic-code-eval', severity: 'critical', category: 'security', line: lineNo, summary: 'Dynamic code execution via PHP eval()'})
+        }
+        if (/\b(?:shell_exec|passthru|system|proc_open|exec)\s*\(/.test(line)) {
+          addSignal({rule: 'command-injection', severity: 'high', category: 'security', line: lineNo, summary: 'Shell command execution in PHP requires strict escaping/allowlisting'})
+        }
+        if (/\bunserialize\s*\(/.test(line)) {
+          addSignal({rule: 'insecure-deserialization', severity: 'high', category: 'security', line: lineNo, summary: 'Unsafe PHP deserialization via unserialize()'})
+        }
+        if (/\b(?:md5|sha1)\s*\(/.test(line)) {
+          addSignal({rule: 'weak-crypto', severity: 'medium', category: 'security', line: lineNo, summary: 'Weak cryptographic hash function (md5/sha1)'})
+        }
+        if (/\becho\s+.*\$_(?:GET|POST|REQUEST)\b/.test(line)) {
+          addSignal({rule: 'xss-inner-html', severity: 'high', category: 'security', line: lineNo, summary: 'Direct unescaped echo of request input risks XSS'})
+        }
       }
     })
   }
@@ -518,7 +683,7 @@ export function extractFileMetadata(
     dbRefs: dbRefs.slice(0, 40),
     testRefs: uniqueCap(testRefs, 20),
     dependencies: uniqueCap(dependencies, 120),
-    complexity: ['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)
+    complexity: CODE_COMPLEXITY_LANGS.has(language)
       ? estimateComplexity(content)
       : 0,
     lineCount: lines.length,
@@ -536,21 +701,20 @@ export function computeInvalidatedDependents(
 ): string[] {
   if (changedPaths.size === 0) return []
   const invalidated = new Set<string>()
-  const stemOf = (p: string) =>
-    p.replace(/\.(ts|tsx|js|jsx|mjs|cjs|py)$/, '').replace(/\/index$/, '')
-
   const frontier: string[] = Array.from(changedPaths)
   const visited = new Set<string>(changedPaths)
 
   while (frontier.length > 0) {
     const current = frontier.shift()!
-    const currentStem = stemOf(current)
+    const currentStem = moduleStem(current).toLowerCase()
     for (const entry of entries) {
       if (visited.has(entry.filePath)) continue
       const hit = entry.imports.some(imp => {
-        if (!imp.startsWith('.') && !imp.startsWith('@/')) return false
-        const normImp = imp.replace(/^@\//, '').replace(/^\.+\//, '').replace(/\.(ts|tsx|js|jsx|mjs|cjs)$/, '')
-        return currentStem.endsWith(normImp) || normImp.endsWith(currentStem)
+        if (!imp.startsWith('.') && !imp.startsWith('@/') && !imp.startsWith('crate::') && !imp.startsWith('super::')) {
+          return false
+        }
+        const normImp = normalizeImportStem(imp, entry.language)
+        return normImp && (currentStem.endsWith(normImp) || normImp.endsWith(currentStem))
       })
       if (hit) {
         visited.add(entry.filePath)

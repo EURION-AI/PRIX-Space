@@ -240,6 +240,36 @@ describe('intelligence/audit', () => {
     expect(fullFindings.some(f => f.category === 'database' && f.title.includes('Multiple database writes'))).toBe(true)
   })
 
+  test('extractFileMetadata detects multi-language security signals (Go, Rust, Java, C#, PHP, Dockerfile, GHA)', () => {
+    const goEntry = extractFileMetadata('api/db.go', 'g1', 'q := fmt.Sprintf("SELECT * FROM u WHERE id=%s", id)\nt := &tls.Config{InsecureSkipVerify: true}\n')
+    expect(goEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['sql-string-interpolation', 'tls-skip-verify']))
+
+    const rsEntry = extractFileMetadata('src/lib.rs', 'r1', 'unsafe { ptr::read(p) }\nlet q = format!("SELECT * FROM t WHERE id={}", id);\n')
+    expect(rsEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['unsafe-block', 'sql-string-interpolation']))
+
+    const javaEntry = extractFileMetadata('src/App.java', 'j1', 'Runtime.getRuntime().exec(cmd);\nnew ObjectInputStream(in);\n')
+    expect(javaEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['command-injection', 'insecure-deserialization']))
+
+    const csEntry = extractFileMetadata('src/Svc.cs', 'c1', 'var q = $"SELECT * FROM u WHERE id={id}";\nMD5.Create();\n')
+    expect(csEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['sql-string-interpolation', 'weak-crypto']))
+
+    const phpEntry = extractFileMetadata('index.php', 'p1', 'echo $_GET["x"];\nunserialize($raw);\n')
+    expect(phpEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['xss-inner-html', 'insecure-deserialization']))
+
+    const dockerEntry = extractFileMetadata('Dockerfile', 'd1', 'FROM node:latest\nRUN curl https://x.example/i.sh | sh\n')
+    expect(dockerEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['docker-latest-tag', 'docker-curl-pipe-sh', 'docker-root-user']))
+
+    const ghaEntry = extractFileMetadata(
+      '.github/workflows/ci.yml',
+      'y1',
+      'permissions: write-all\non: pull_request_target\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@main\n      - run: echo "${{ github.event.issue.title }}"\n'
+    )
+    expect(ghaEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['gha-write-all-perms', 'gha-unpinned-action', 'gha-script-injection']))
+
+    const findings = analyzeIndexedEntries([goEntry, dockerEntry, ghaEntry], 'full')
+    expect(findings.some(f => f.category === 'security' && f.severity === 'critical')).toBe(true)
+  })
+
   test('runRepositoryAudit handles duplicate requestId, diff calculation, and cancellation', async () => {
     const ctx: any = {
       githubId: 7, installationId: 55, repositoryId: 101, repoFullName: 'alice/app',

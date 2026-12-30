@@ -1,8 +1,14 @@
 import {createHash} from 'node:crypto'
 import {isTestFile, type IndexedFileEntry} from '../indexer'
+import {baseModuleName, matchesAnyImport, matchesTestLink, normalizeImportStem} from '../paths'
 import type {RepoMemoryRecord} from '../memory'
 import {detectCircularDependencies} from './cycles'
 import type {AuditFindingInput, AuditScope, FindingSeverity} from './types'
+
+const ANALYZED_CODE_LANGS = new Set([
+  'typescript', 'tsx', 'javascript', 'jsx', 'python', 'go', 'rust',
+  'java', 'kotlin', 'csharp', 'php', 'ruby', 'cpp', 'c', 'scala', 'swift', 'dart'
+])
 
 const SCOPE_CATEGORIES: Record<AuditScope, Set<string> | null> = {
   full: null,
@@ -117,21 +123,23 @@ export function analyzeIndexedEntries(
   // 3. Dead exports & missing test coverage heuristic
   const allCalls = new Set<string>()
   const testedPaths = new Set<string>()
+  const testBaseNames = new Set<string>()
   const allImportStems = new Set<string>()
   for (const e of entries) {
     for (const c of e.calls) allCalls.add(c)
     for (const imp of e.imports) {
-      allImportStems.add(imp.replace(/^@\//, '').replace(/^\.+\//, '').replace(/\.(ts|tsx|js|jsx|mjs|cjs|py)$/, ''))
+      allImportStems.add(normalizeImportStem(imp, e.language))
     }
     if (isTestFile(e.filePath)) {
+      testBaseNames.add(baseModuleName(e.filePath))
       for (const ref of e.testRefs) {
-        testedPaths.add(ref.replace(/^@\//, '').replace(/^\.+\//, '').replace(/\.(ts|tsx|js|jsx|mjs|cjs|py)$/, ''))
+        testedPaths.add(normalizeImportStem(ref, e.language))
       }
     }
   }
 
   // 4. Per-file complexity, size, database, route, and testing checks
-  const codeFiles = entries.filter(e => ['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(e.language))
+  const codeFiles = entries.filter(e => ANALYZED_CODE_LANGS.has(e.language))
   const exportSignatures = new Map<string, string[]>()
 
   for (const e of codeFiles) {
@@ -186,8 +194,7 @@ export function analyzeIndexedEntries(
 
     // Database query + route checks
     if (!testFile && e.routes.length > 0) {
-      const stem = e.filePath.replace(/\.(ts|tsx|js|jsx|mjs|cjs|py)$/, '')
-      const hasDirectTest = Array.from(testedPaths).some(t => stem.endsWith(t) || t.endsWith(stem))
+      const hasDirectTest = matchesTestLink(e.filePath, testedPaths, testBaseNames)
       if (!hasDirectTest) {
         const firstRoute = e.routes[0]
         push({
@@ -270,12 +277,11 @@ export function analyzeIndexedEntries(
     // Potential unused exported helper (non-route, non-entry)
     if (
       !testFile &&
-      !/\/(index|page|layout|route|main)\.(ts|tsx|js|jsx|py)$/.test(e.filePath) &&
+      !/\/(index|page|layout|route|main|mod|__init__)\.(ts|tsx|js|jsx|py|go|rs|java|kt|cs|rb|php)$/i.test(e.filePath) &&
       e.exports.length > 0 &&
       e.routes.length === 0
     ) {
-      const stem = e.filePath.replace(/\.(ts|tsx|js|jsx|mjs|cjs|py)$/, '')
-      const importedAnywhere = Array.from(allImportStems).some(imp => stem.endsWith(imp) || imp.endsWith(stem))
+      const importedAnywhere = matchesAnyImport(e.filePath, allImportStems)
       if (!importedAnywhere) {
         push({
           findingKey: buildFindingKey('quality', 'potentially-unreachable-module', e.filePath, e.exports[0]),
@@ -370,16 +376,38 @@ export function analyzeIndexedEntries(
               : 'Hides runtime failures and slows incident debugging.',
         recommendedFix:
           sig.rule === 'sql-string-interpolation'
-            ? 'Use parameterized queries (`$1, $2` placeholders) instead of interpolating variables into SQL.'
+            ? 'Use parameterized queries (`$1, $2` / `?` placeholders) instead of interpolating variables into SQL.'
             : sig.rule === 'sql-missing-rls'
               ? 'Add `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` and explicit tenant policies.'
               : sig.rule === 'sql-security-definer'
                 ? 'Prefer `SECURITY INVOKER` or validate `auth.uid()` explicitly inside a non-exposed schema.'
-                : sig.rule === 'hardcoded-secret'
-                  ? 'Move secrets into environment variables and rotate any committed key.'
+                : sig.rule === 'hardcoded-secret' || sig.rule === 'docker-secret-env'
+                  ? 'Move secrets into environment variables or secret managers and rotate any committed key.'
                   : sig.rule === 'empty-catch-block'
                     ? 'Log structured error context or handle the expected error explicitly.'
-                    : 'Replace with a safe, validated alternative before deploying to production.',
+                    : sig.rule === 'tls-skip-verify'
+                      ? 'Re-enable TLS certificate verification and configure trusted CA certificates instead.'
+                      : sig.rule === 'weak-crypto'
+                        ? 'Replace MD5/SHA-1 with SHA-256/SHA-512 (or Argon2/bcrypt for passwords).'
+                        : sig.rule === 'unsafe-block'
+                          ? 'Wrap only the minimal invariant inside `unsafe`, document the safety proof, and prefer safe abstractions.'
+                          : sig.rule === 'insecure-deserialization' || sig.rule === 'yaml-unsafe-load'
+                            ? 'Use safe parsers (`SafeLoader`, JSON, or schema-validated decoders) instead of untrusted object deserialization.'
+                            : sig.rule === 'docker-root-user'
+                              ? 'Add a dedicated non-root `USER` instruction in the Dockerfile runtime stage.'
+                              : sig.rule === 'docker-latest-tag'
+                                ? 'Pin the base image to an explicit version tag or immutable digest.'
+                                : sig.rule === 'docker-curl-pipe-sh'
+                                  ? 'Download the artifact, verify its SHA-256 checksum, then execute it.'
+                                  : sig.rule === 'gha-write-all-perms'
+                                    ? 'Replace `permissions: write-all` with least-privilege scoped permissions (e.g. `contents: read`).'
+                                    : sig.rule === 'gha-unpinned-action'
+                                      ? 'Pin the GitHub Action to a full commit SHA or immutable release tag.'
+                                      : sig.rule === 'gha-script-injection'
+                                        ? 'Pass untrusted `github.event.*` values through `env:` variables and quote them safely in shell scripts.'
+                                        : sig.rule === 'gha-pull-request-target-checkout'
+                                          ? 'Do not check out or execute untrusted PR head code inside a `pull_request_target` workflow.'
+                                          : 'Replace with a safe, validated alternative before deploying to production.',
         verificationMethod: 'Fix the flagged line, run unit/security tests, and re-run `!prix audit`.'
       })
     }

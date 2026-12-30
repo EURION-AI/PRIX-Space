@@ -1,13 +1,13 @@
 import type {IndexedFileEntry} from '../indexer'
+import {isInternalImport, moduleStem, normalizeImportStem} from '../paths'
 
 /**
- * Detects circular dependencies across internal relative imports via DFS.
+ * Detects circular dependencies across internal relative/crate imports via DFS.
  */
 export function detectCircularDependencies(entries: IndexedFileEntry[]): string[][] {
   const byStem = new Map<string, string>()
-  const stemOf = (p: string) => p.replace(/\\/g, '/').replace(/\.(ts|tsx|js|jsx|mjs|cjs|py)$/, '').replace(/\/index$/, '')
   for (const e of entries) {
-    byStem.set(stemOf(e.filePath), e.filePath)
+    byStem.set(moduleStem(e.filePath).toLowerCase(), e.filePath)
   }
 
   const adj = new Map<string, string[]>()
@@ -15,15 +15,23 @@ export function detectCircularDependencies(entries: IndexedFileEntry[]): string[
     const dir = e.filePath.includes('/') ? e.filePath.slice(0, e.filePath.lastIndexOf('/')) : ''
     const deps: string[] = []
     for (const imp of e.imports) {
-      if (!imp.startsWith('.')) continue
-      const parts = (dir ? dir + '/' + imp : imp).split('/')
-      const resolved: string[] = []
-      for (const part of parts) {
-        if (!part || part === '.') continue
-        if (part === '..') resolved.pop()
-        else resolved.push(part)
+      if (!isInternalImport(imp, e.language)) continue
+      let candidateStem: string
+      if (imp.startsWith('.')) {
+        const parts = (dir ? dir + '/' + imp : imp).split('/')
+        const resolved: string[] = []
+        for (const part of parts) {
+          if (!part || part === '.') continue
+          if (part === '..') resolved.pop()
+          else resolved.push(part)
+        }
+        candidateStem = moduleStem(resolved.join('/')).toLowerCase()
+      } else {
+        candidateStem = normalizeImportStem(imp, e.language)
       }
-      const target = byStem.get(stemOf(resolved.join('/')))
+      const target =
+        byStem.get(candidateStem) ||
+        Array.from(byStem.entries()).find(([stem]) => stem.endsWith('/' + candidateStem))?.[1]
       if (target && target !== e.filePath) deps.push(target)
     }
     adj.set(e.filePath, Array.from(new Set(deps)))
