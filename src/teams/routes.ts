@@ -4,9 +4,12 @@
  * Mounted under /api/teams/orgs with strict RBAC enforced on the backend.
  */
 
+import {randomInt} from 'node:crypto'
 import {db} from '../supabase'
 import {withTransaction} from '../billing/ledger'
 import {getSessionFromRequest} from '../auth/session'
+import {hasFeature} from '../entitlements'
+import {currentAccount} from '../period'
 import {
   changeMemberRoleSafe,
   generateInvitationToken,
@@ -51,6 +54,58 @@ export function registerTeamRoutes(router: any): void {
           )
         ).rows
         return res.json({organizations: rows})
+      }
+
+      if (action === 'create') {
+        const displayName = String(req.body.displayName || '').trim().slice(0, 80)
+        if (displayName.length < 2) {
+          return res.status(400).json({error: 'Organization name must be at least 2 characters.'})
+        }
+        const acct = await currentAccount(session.githubId)
+        const userPlan = String(acct?.plan || 'free')
+        if (!hasFeature(userPlan, 'organizations')) {
+          return res.status(403).json({error: 'Organizations require a Team plan.'})
+        }
+        const rawSlug = String(req.body.orgLogin || displayName)
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 48)
+        const orgLogin = `${rawSlug || 'team'}-${randomInt(1000, 9999)}`
+        const created = await withTransaction(async client => {
+          // Allocate a safe JS-integer synthetic ID outside GitHub's typical org ID space
+          const orgId = 9_000_000_000_000 + randomInt(1, 99_999_999)
+          const ins = await client.query(
+            `INSERT INTO public.organizations(
+               org_id, installation_id, org_login, display_name, plan,
+               subscription_id, subscription_provider, subscription_status,
+               seat_limit, status
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 10, 'active')
+             RETURNING org_id, org_login, display_name, plan, seat_limit, monthly_grand_total, status`,
+            [
+              orgId,
+              acct?.github_installation_id ? Number(acct.github_installation_id) : null,
+              orgLogin,
+              displayName,
+              userPlan,
+              acct?.subscription_id || null,
+              acct?.subscription_provider || null,
+              acct?.subscription_status || 'active'
+            ]
+          )
+          await client.query(
+            `INSERT INTO public.org_memberships(org_id, github_id, username, role, status, invited_by_id)
+             VALUES ($1, $2, $3, 'owner', 'active', $2)`,
+            [orgId, session.githubId, session.username]
+          )
+          await client.query(
+            `INSERT INTO public.org_permission_audit(org_id, actor_id, actor_login, target_github_id, action, detail)
+             VALUES ($1, $2, $3, $2, 'org_created', $4::jsonb)`,
+            [orgId, session.githubId, session.username, JSON.stringify({displayName, orgLogin})]
+          )
+          return {...ins.rows[0], role: 'owner'}
+        })
+        return res.status(201).json({organization: created})
       }
 
       if (action === 'accept-invite') {
