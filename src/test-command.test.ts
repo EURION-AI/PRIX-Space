@@ -1,4 +1,4 @@
-import {handleTestCommand, frameworkFor, validProposal} from './test-command'
+import {handleTestCommand, frameworkFor, detectTestProfile, validProposal} from './test-command'
 import {parsePrixCommand} from './command-parser'
 import {
   admit,
@@ -142,7 +142,10 @@ test.each([
     f.get.mockResolvedValueOnce({
       data: {state: 'open', base: {sha: 'base'}, head: {sha: 'prior'}}
     })
-  if (mode === 'unknown') f.blobs.pkg = '{}'
+  if (mode === 'unknown') {
+    f.blobs.pkg = '{}'
+    f.blobs.tests = '// no test framework'
+  }
   if (mode === 'symlink') f.files[0].mode = '120000'
   if (mode === 'secret') f.blobs.src = 'const token="secret-value"'
   if (mode === 'quota')
@@ -220,3 +223,47 @@ test.each([
 ])('rejects unsafe or empty proposal %#', s =>
   expect(validProposal(s, 'jest')).toBe(false)
 )
+
+test('validates multi-language test proposals and rejects unsafe/trivial ones', () => {
+  expect(validProposal('package p\nimport "testing"\nfunc TestSum(t *testing.T) { if sum(1,2) != 3 { t.Fatalf("bad") } }', 'go:test')).toBe(true)
+  expect(validProposal('func TestBad(t *testing.T) { t.Skip("x") }', 'go:test')).toBe(false)
+  expect(validProposal('#[test]\nfn test_sum() { assert_eq!(sum(1, 2), 3); }', 'cargo:test')).toBe(true)
+  expect(validProposal('#[test]\nfn test_bad() { assert!(true); }', 'cargo:test')).toBe(false)
+  expect(validProposal('class T { @Test void adds() { assertEquals(3, sum(1, 2)); } }', 'junit')).toBe(true)
+  expect(validProposal('class T { @Test void bad() { assertTrue(true); } }', 'junit')).toBe(false)
+  expect(validProposal('public class T { [Fact] public void Adds() { Assert.Equal(3, Sum(1, 2)); } }', 'xunit')).toBe(true)
+  expect(validProposal('class T(unittest.TestCase):\n    def test_sum(self):\n        self.assertEqual(add(1, 2), 3)', 'unittest')).toBe(true)
+  expect(validProposal('class T(unittest.TestCase):\n    def test_bad(self):\n        self.assertTrue(True)', 'unittest')).toBe(false)
+  expect(validProposal('RSpec.describe Sum do\n  it "adds" do\n    expect(Sum.add(1, 2)).to eq(3)\n  end\nend', 'rspec')).toBe(true)
+  expect(validProposal('class SumTest extends TestCase { public function testAdd() { $this->assertEquals(3, add(1, 2)); } }', 'phpunit')).toBe(true)
+  expect(validProposal("import {test, expect} from 'bun:test'; test('adds', () => { expect(sum(1, 2)).toBe(3) })", 'bun:test')).toBe(true)
+})
+
+test('detectTestProfile walks monorepo manifests and falls back to existing test conventions', async () => {
+  expect(frameworkFor(false, new Set(['bunfig.toml']), '{}')).toBe('bun:test')
+  expect(frameworkFor(false, new Set(['.mocharc.json']), '{}')).toBe('mocha')
+  expect(frameworkFor(true, new Set(), 'unittest')).toBe('unittest')
+
+  const goFiles = new Set(['services/api/go.mod', 'services/api/handler.go', 'services/api/handler_test.go'])
+  const goProfile = await detectTestProfile('services/api/handler.go', goFiles, async p =>
+    p.endsWith('_test.go') ? 'package api\nfunc TestHandler(t *testing.T) {}' : 'module example.com/api'
+  )
+  expect(goProfile?.framework).toBe('go:test')
+
+  // No manifest at all — infers runner from existing test file convention
+  const fallbackFiles = new Set(['src/math.ts', 'src/other.test.ts'])
+  const fallback = await detectTestProfile('src/math.ts', fallbackFiles, async p =>
+    p.endsWith('.test.ts') ? "import {test, expect} from 'bun:test'\ntest('ok', () => expect(fn()).toBe(1))" : ''
+  )
+  expect(fallback?.framework).toBe('bun:test')
+})
+
+test('supports --file targeting and reports specific skip reasons', async () => {
+  const f = fixture()
+  f.files.push({path: 'other.ts', sha: 'other', mode: '100644', size: 100})
+  f.blobs.other = 'export function sub(a,b){return a-b}'
+  await f.run('!prix test --file missing.ts')
+  expect(admit).not.toHaveBeenCalled()
+  expect(f.createComment.mock.calls[0][0].body).toContain('missing.ts')
+  expect(f.createComment.mock.calls[0][0].body).toContain('No quota used')
+})

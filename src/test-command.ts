@@ -28,32 +28,407 @@ const pathOk = (name: string) =>
   !name.includes('..') &&
   !name.startsWith('/') &&
   !/(^|\/)(?:secrets?|credentials?|\.env|private[-_]key)(?:[/.]|$)/i.test(name)
-const testFile =
-  /(?:^|\/)(?:__tests__\/|tests?\/|test_[^/]+\.py$)|(?:\.(?:spec|test)\.[cm]?[jt]sx?|_test\.py)$/i
+const SOURCE_EXT_RE = /\.(?:[cm]?[jt]sx?|py|go|rs|java|kt|cs|rb|php)$/i
+const TEST_FILE_RE =
+  /(?:^|\/)(?:__tests__\/|tests?\/|spec\/|test_[^/]+\.py$)|(?:\.(?:spec|test)\.[cm]?[jt]sx?|_test\.(?:py|go)|(?:Tests?)\.(?:java|kt|cs|php)|_spec\.rb)$/i
 const regular = (e: Entry) =>
   ['100644', '100755'].includes(e.mode ?? '') && e.sha && e.path
+
+const LOCK_ALLOWLIST = new Set([
+  'pnpm-lock.yaml',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+  'requirements.txt',
+  'go.mod',
+  'Cargo.toml',
+  'Gemfile',
+  'composer.json',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts'
+])
+
 export function frameworkFor(
   py: boolean,
   files: Set<string>,
   manifest: string
-) {
-  if (py)
-    return [...files].some(f => /(^|\/)(pytest\.ini|conftest\.py)$/.test(f)) ||
+): string | null {
+  if (py) {
+    if (
+      [...files].some(f => /(^|\/)(pytest\.ini|conftest\.py)$/.test(f)) ||
       /\bpytest\b/i.test(manifest)
-      ? 'pytest'
-      : null
+    )
+      return 'pytest'
+    if (/\bunittest\b/i.test(manifest)) return 'unittest'
+    return null
+  }
   const matches = ['vitest', 'jest'].filter(
     name =>
-      [...files].some(f => f.startsWith(name + '.config.')) ||
+      [...files].some(f => /(?:^|\/)/.test(f) && posix.basename(f).startsWith(name + '.config.')) ||
       new RegExp('\\b' + name + '\\b').test(manifest)
   )
   if (matches.length === 1) return matches[0]
   if (matches.length > 1) return null
+  if (
+    /\bbun:test\b|\bbun\s+test\b/.test(manifest) ||
+    [...files].some(f => /(^|\/)bunfig\.toml$/.test(f))
+  )
+    return 'bun:test'
+  if (
+    /\bmocha\b/.test(manifest) ||
+    [...files].some(f => /(^|\/)\.mocharc\b/.test(f))
+  )
+    return 'mocha'
   if (/node\s+--test\b|node:test\b/.test(manifest)) return 'node:test'
   return null
 }
 
-async function collect(ctx: Event, sha: string, config: PrixConfig) {
+function ancestorDirs(filePath: string): string[] {
+  const dirs: string[] = []
+  let dir = posix.dirname(filePath)
+  while (true) {
+    const normalized = dir === '.' ? '' : dir
+    dirs.push(normalized)
+    if (!normalized) break
+    const parent = posix.dirname(normalized)
+    dir = parent === normalized ? '' : parent
+  }
+  return dirs
+}
+
+function joinDir(dir: string, name: string): string {
+  return dir ? `${dir}/${name}` : name
+}
+
+function inferFrameworkFromSample(
+  filePath: string,
+  sampleCode: string
+): string | null {
+  const ext = posix.extname(filePath).toLowerCase()
+  if (/\.(?:py)$/.test(ext)) {
+    if (/\bpytest\b/.test(sampleCode)) return 'pytest'
+    if (/\bunittest\b|\bTestCase\b/.test(sampleCode)) return 'unittest'
+    if (/\bdef\s+test_/.test(sampleCode)) return 'pytest'
+    return null
+  }
+  if (/\.(?:[cm]?[jt]sx?)$/.test(ext)) {
+    if (/from\s+['"]vitest['"]|\bvi\./.test(sampleCode)) return 'vitest'
+    if (/from\s+['"]bun:test['"]/.test(sampleCode)) return 'bun:test'
+    if (/from\s+['"]node:test['"]|require\(['"]node:test['"]\)/.test(sampleCode))
+      return 'node:test'
+    if (/from\s+['"]@jest\/globals['"]|\bjest\./.test(sampleCode)) return 'jest'
+    if (/from\s+['"]chai['"]|require\(['"]chai['"]\)|\bmocha\b/.test(sampleCode))
+      return 'mocha'
+    if (/\b(?:describe|it|test)\s*\(/.test(sampleCode) && /\bexpect\s*\(/.test(sampleCode))
+      return `custom:${ext.slice(1)}`
+    return null
+  }
+  if (ext === '.go' && /\bfunc\s+Test[A-Z]/.test(sampleCode)) return 'go:test'
+  if (ext === '.rs' && /#\[(?:[\w:]+::)?test\]/.test(sampleCode)) return 'cargo:test'
+  if ((ext === '.java' || ext === '.kt') && /@Test\b/.test(sampleCode)) return 'junit'
+  if (ext === '.cs') {
+    if (/\[Fact\]|\[Theory\]|Xunit/.test(sampleCode)) return 'xunit'
+    if (/NUnit/.test(sampleCode)) return 'nunit'
+    if (/\[TestMethod\]|MSTest/.test(sampleCode)) return 'mstest'
+    return null
+  }
+  if (ext === '.rb') {
+    if (/\bRSpec\.describe\b|\bit\s+['"]/.test(sampleCode)) return 'rspec'
+    if (/Minitest|def test_/.test(sampleCode)) return 'minitest'
+    return null
+  }
+  if (ext === '.php' && /PHPUnit|function\s+test/.test(sampleCode)) return 'phpunit'
+  return null
+}
+
+function codeFenceFor(framework: string, filename: string): string {
+  if (framework === 'pytest' || framework === 'unittest' || filename.endsWith('.py'))
+    return 'python'
+  if (framework === 'go:test' || filename.endsWith('.go')) return 'go'
+  if (framework === 'cargo:test' || filename.endsWith('.rs')) return 'rust'
+  if (filename.endsWith('.kt')) return 'kotlin'
+  if (framework === 'junit' || filename.endsWith('.java')) return 'java'
+  if (filename.endsWith('.cs')) return 'csharp'
+  if (framework === 'rspec' || framework === 'minitest' || filename.endsWith('.rb'))
+    return 'ruby'
+  if (framework === 'phpunit' || filename.endsWith('.php')) return 'php'
+  return 'typescript'
+}
+
+function outputPathFor(
+  filename: string,
+  framework: string,
+  samplePath?: string
+): string {
+  const dir = posix.dirname(filename)
+  const ext = posix.extname(filename)
+  const stem = posix.basename(filename, ext)
+  const baseDir = dir === '.' ? '' : dir
+
+  if (framework === 'pytest' || framework === 'unittest') {
+    return joinDir(
+      samplePath && samplePath.includes('/') ? posix.dirname(samplePath) : 'tests',
+      `test_${stem}_prix.py`
+    )
+  }
+  if (framework === 'go:test') {
+    return joinDir(baseDir, `${stem}_prix_test.go`)
+  }
+  if (framework === 'cargo:test') {
+    return `tests/${stem}_prix_test.rs`
+  }
+  if (framework === 'junit') {
+    return joinDir(
+      baseDir.replace(/(^|\/)src\/main\//, '$1src/test/'),
+      `${stem}PrixTest${ext}`
+    )
+  }
+  if (['xunit', 'nunit', 'mstest', 'dotnet:test'].includes(framework)) {
+    return joinDir(baseDir, `${stem}PrixTests.cs`)
+  }
+  if (framework === 'rspec') {
+    return `spec/${stem}_prix_spec.rb`
+  }
+  if (framework === 'minitest') {
+    return `test/${stem}_prix_test.rb`
+  }
+  if (framework === 'phpunit') {
+    return `tests/${stem}PrixTest.php`
+  }
+  const suffix = samplePath?.includes('.spec.') ? 'spec' : 'test'
+  return filename.slice(0, -ext.length) + `.prix.${suffix}${ext}`
+}
+
+function packageManagerFor(
+  framework: string,
+  names: Set<string>,
+  pkgDir: string
+): string {
+  if (framework === 'pytest' || framework === 'unittest') return framework
+  if (framework === 'go:test') return 'go test'
+  if (framework === 'cargo:test') return 'cargo test'
+  if (framework === 'junit') {
+    return names.has(joinDir(pkgDir, 'pom.xml')) || names.has('pom.xml')
+      ? 'mvn test'
+      : 'gradle test'
+  }
+  if (['xunit', 'nunit', 'mstest', 'dotnet:test'].includes(framework)) return 'dotnet test'
+  if (framework === 'rspec') return 'rspec'
+  if (framework === 'minitest') return 'minitest'
+  if (framework === 'phpunit') return 'phpunit'
+  if (framework === 'bun:test') return 'bun'
+  if (names.has(joinDir(pkgDir, 'pnpm-lock.yaml')) || names.has('pnpm-lock.yaml'))
+    return 'pnpm'
+  if (names.has(joinDir(pkgDir, 'yarn.lock')) || names.has('yarn.lock'))
+    return 'yarn'
+  if (
+    names.has(joinDir(pkgDir, 'bun.lock')) ||
+    names.has(joinDir(pkgDir, 'bun.lockb')) ||
+    names.has('bun.lock') ||
+    names.has('bun.lockb')
+  )
+    return 'bun'
+  return 'npm'
+}
+
+export async function detectTestProfile(
+  filename: string,
+  names: Set<string>,
+  read: (path: string, limit: number) => Promise<string>
+): Promise<{
+  framework: string
+  pkgDir: string
+  samplePath?: string
+  example: string
+} | null> {
+  const ext = posix.extname(filename).toLowerCase()
+  const isJsTs = /\.(?:[cm]?[jt]sx?)$/.test(ext)
+  const isPy = ext === '.py'
+  const dirs = ancestorDirs(filename)
+
+  // Filter matching sample tests (prefer nearest directory first)
+  const sameExt = (candidate: string) => {
+    const cExt = posix.extname(candidate).toLowerCase()
+    if (isJsTs) return /\.(?:[cm]?[jt]sx?)$/.test(cExt)
+    if (ext === '.java' || ext === '.kt') return cExt === '.java' || cExt === '.kt'
+    return cExt === ext
+  }
+  const allSamples = [...names].filter(n => TEST_FILE_RE.test(n) && sameExt(n))
+
+  // Helper to read nearest sample once
+  const loadNearestSample = async (dir: string) => {
+    const candidate =
+      allSamples.find(s => !dir || s.startsWith(dir + '/')) || allSamples[0]
+    if (!candidate) return {samplePath: undefined, sampleCode: ''}
+    return {
+      samplePath: candidate,
+      sampleCode: await read(candidate, 16000)
+    }
+  }
+
+  for (const dir of dirs) {
+    if (isPy) {
+      const manifestParts = await Promise.all(
+        ['pyproject.toml', 'requirements.txt', 'requirements-dev.txt', 'setup.cfg'].map(
+          m => read(joinDir(dir, m), 64000)
+        )
+      )
+      const manifest = manifestParts.join('\n')
+      const localFiles = new Set(
+        [...names].filter(f => !dir || f.startsWith(dir + '/') || posix.dirname(f) === dir)
+      )
+      const detected = frameworkFor(true, localFiles, manifest)
+      if (detected) {
+        const {samplePath, sampleCode} = await loadNearestSample(dir)
+        return {framework: detected, pkgDir: dir, samplePath, example: sampleCode}
+      }
+      continue
+    }
+
+    if (isJsTs) {
+      const pkgPath = joinDir(dir, 'package.json')
+      const hasLocalConfig = [...names].some(f => {
+        const d = posix.dirname(f)
+        return (
+          (d === '.' ? '' : d) === dir &&
+          /^(?:vitest|jest)\.config\.|^\.mocharc|^bunfig\.toml$/.test(posix.basename(f))
+        )
+      })
+      if (!names.has(pkgPath) && !hasLocalConfig) continue
+      const manifest = await read(pkgPath, 64000)
+      const localFiles = new Set(
+        [...names].filter(f => {
+          const d = posix.dirname(f)
+          return (d === '.' ? '' : d) === dir
+        })
+      )
+      const detected = frameworkFor(false, localFiles, manifest)
+      if (detected) {
+        const {samplePath, sampleCode} = await loadNearestSample(dir)
+        return {framework: detected, pkgDir: dir, samplePath, example: sampleCode}
+      }
+      // Ambiguous or missing script inside nearest package.json: check sample convention
+      const {samplePath, sampleCode} = await loadNearestSample(dir)
+      const fromSample = sampleCode ? inferFrameworkFromSample(filename, sampleCode) : null
+      if (fromSample) {
+        return {framework: fromSample, pkgDir: dir, samplePath, example: sampleCode}
+      }
+      // Stop walking if this package.json explicitly had conflicting jest + vitest
+      const both =
+        /\bjest\b/.test(manifest) && /\bvitest\b/.test(manifest)
+      if (both) return null
+      continue
+    }
+
+    if (ext === '.go' && names.has(joinDir(dir, 'go.mod'))) {
+      const {samplePath, sampleCode} = await loadNearestSample(dir)
+      return {framework: 'go:test', pkgDir: dir, samplePath, example: sampleCode}
+    }
+    if (ext === '.rs' && names.has(joinDir(dir, 'Cargo.toml'))) {
+      const {samplePath, sampleCode} = await loadNearestSample(dir)
+      return {framework: 'cargo:test', pkgDir: dir, samplePath, example: sampleCode}
+    }
+    if (ext === '.java' || ext === '.kt') {
+      if (
+        names.has(joinDir(dir, 'pom.xml')) ||
+        names.has(joinDir(dir, 'build.gradle')) ||
+        names.has(joinDir(dir, 'build.gradle.kts'))
+      ) {
+        const {samplePath, sampleCode} = await loadNearestSample(dir)
+        return {framework: 'junit', pkgDir: dir, samplePath, example: sampleCode}
+      }
+    }
+    if (ext === '.cs') {
+      const csproj = [...names].find(
+        f => (posix.dirname(f) === '.' ? '' : posix.dirname(f)) === dir && f.endsWith('.csproj')
+      )
+      if (csproj) {
+        const manifest = await read(csproj, 64000)
+        const framework = /xunit/i.test(manifest)
+          ? 'xunit'
+          : /nunit/i.test(manifest)
+            ? 'nunit'
+            : /mstest/i.test(manifest)
+              ? 'mstest'
+              : 'dotnet:test'
+        const {samplePath, sampleCode} = await loadNearestSample(dir)
+        return {framework, pkgDir: dir, samplePath, example: sampleCode}
+      }
+    }
+    if (ext === '.rb' && names.has(joinDir(dir, 'Gemfile'))) {
+      const gemfile = await read(joinDir(dir, 'Gemfile'), 64000)
+      const framework = /rspec/i.test(gemfile)
+        ? 'rspec'
+        : /minitest/i.test(gemfile)
+          ? 'minitest'
+          : allSamples.some(s => s.endsWith('_spec.rb'))
+            ? 'rspec'
+            : 'minitest'
+      const {samplePath, sampleCode} = await loadNearestSample(dir)
+      return {framework, pkgDir: dir, samplePath, example: sampleCode}
+    }
+    if (ext === '.php' && names.has(joinDir(dir, 'composer.json'))) {
+      const {samplePath, sampleCode} = await loadNearestSample(dir)
+      return {framework: 'phpunit', pkgDir: dir, samplePath, example: sampleCode}
+    }
+  }
+
+  // Universal fallback: infer runner & conventions from existing test files in the repository
+  if (allSamples.length > 0) {
+    const samplePath = allSamples[0]
+    const sampleCode = await read(samplePath, 16000)
+    const inferred = sampleCode ? inferFrameworkFromSample(filename, sampleCode) : null
+    if (inferred) {
+      return {framework: inferred, pkgDir: '', samplePath, example: sampleCode}
+    }
+  }
+
+  return null
+}
+
+type SkipReason =
+  | 'truncated-tree'
+  | 'file-not-in-pr'
+  | 'no-source-files'
+  | 'unsupported-or-ambiguous-runner'
+  | 'oversized-or-sensitive'
+  | 'all-ignored-or-existing-proposal'
+
+type CollectResult =
+  | {
+      ok: true
+      source: string
+      example: string
+      output: string
+      framework: string
+      manager: string
+      filename: string
+      patch: string
+    }
+  | {ok: false; reason: SkipReason; detail?: string}
+
+const SKIP_MESSAGES: Record<SkipReason, string> = {
+  'truncated-tree':
+    'Repository file tree was truncated by GitHub API limits. Pass `--file <path>` once smaller or check repository size. No quota used.',
+  'file-not-in-pr':
+    'The requested `--file` path is not an eligible changed source file in this PR (first 100 files). No quota used.',
+  'no-source-files':
+    'No eligible changed source files found in the first 100 PR files (non-test source code, not removed). No quota used.',
+  'unsupported-or-ambiguous-runner':
+    'Could not determine an unambiguous test runner from repo manifests or existing test files (supported presets: Jest, Vitest, node:test, bun:test, Mocha, pytest, unittest, Go test, Cargo test, JUnit, xUnit/NUnit/MSTest, RSpec/Minitest, PHPUnit, plus existing-test convention fallback). Add a test config or example test file. No quota used.',
+  'oversized-or-sensitive':
+    'Candidate source files exceeded the 32 KB limit or matched sensitive-value safety checks. No quota used.',
+  'all-ignored-or-existing-proposal':
+    'All candidate output paths are ignored by `.prix.yml` or already exist in the PR. No quota used.'
+}
+
+async function collect(
+  ctx: Event,
+  sha: string,
+  config: PrixConfig,
+  requestedFile?: string
+): Promise<CollectResult> {
   const api = ctx.octokit,
     repo = ctx.repo()
   const {data: tree} = await api.git.getTree({
@@ -61,23 +436,19 @@ async function collect(ctx: Event, sha: string, config: PrixConfig) {
     tree_sha: sha,
     recursive: '1'
   })
-  if (tree.truncated) return null
+  if (tree.truncated) return {ok: false, reason: 'truncated-tree'}
   const entries = new Map<string, Entry>()
-  for (const item of tree.tree)
+  for (const item of tree.tree) {
+    const base = item.path ? posix.basename(item.path) : ''
     if (
       regular(item) &&
       item.path &&
       pathOk(item.path) &&
       !ignored(config, item.path) &&
-      (!isGeneratedFile(item.path) ||
-        [
-          'pnpm-lock.yaml',
-          'yarn.lock',
-          'bun.lock',
-          'requirements.txt'
-        ].includes(item.path))
+      (!isGeneratedFile(item.path) || LOCK_ALLOWLIST.has(base))
     )
       entries.set(item.path, item)
+  }
   const read = async (path: string, limit: number) => {
     const entry = entries.get(path)
     if (!entry?.sha || (entry.size ?? Infinity) > limit) return ''
@@ -90,74 +461,67 @@ async function collect(ctx: Event, sha: string, config: PrixConfig) {
     pull_number: ctx.payload.issue.number,
     per_page: 100
   })
-  const candidates = changed.data.filter(
+  const eligibleFiles = changed.data.filter(
     f =>
       f.status !== 'removed' &&
       f.patch &&
       entries.get(f.filename)?.sha === f.sha &&
-      /\.(?:[jt]sx?|py)$/.test(f.filename) &&
-      !testFile.test(f.filename) &&
+      SOURCE_EXT_RE.test(f.filename) &&
+      !TEST_FILE_RE.test(f.filename) &&
       !sensitive.test(f.patch)
   )
-  for (const file of candidates.slice(0, 4)) {
-    const py = file.filename.endsWith('.py')
-    const names = new Set(entries.keys())
-    const manifest = py
-      ? (
-          await Promise.all(
-            [
-              'pyproject.toml',
-              'requirements.txt',
-              'requirements-dev.txt',
-              'setup.cfg'
-            ].map(f => read(f, 64000))
-          )
-        ).join('\n')
-      : await read('package.json', 64000)
-    const framework = frameworkFor(py, names, manifest)
-    if (!framework) continue
-    const source = await read(file.filename, 32000)
-    if (!source) continue
-    const sample = [...names].find(
-      n =>
-        testFile.test(n) &&
-        n.endsWith('.py') === py &&
-        /\.(?:[jt]sx?|py)$/.test(n)
-    )
-    const example = sample
-      ? smartTruncateCode(await read(sample, 16000), 3000, '\n// ...truncated')
-      : ''
-    const ext = posix.extname(file.filename),
-      stem = posix.basename(file.filename, ext)
-    const output = py
-      ? 'tests/test_' + stem + '_prix.py'
-      : file.filename.slice(0, -ext.length) +
-        '.prix.' +
-        (sample?.includes('.spec.') ? 'spec' : 'test') +
-        ext
-    if (ignored(config, output) || tree.tree.some(e => e.path === output))
+  const candidates = requestedFile
+    ? eligibleFiles.filter(f => f.filename === requestedFile)
+    : eligibleFiles
+
+  if (!candidates.length) {
+    return {
+      ok: false,
+      reason: requestedFile ? 'file-not-in-pr' : 'no-source-files',
+      detail: requestedFile
+    }
+  }
+
+  const names = new Set(entries.keys())
+  let lastSkip: SkipReason = 'unsupported-or-ambiguous-runner'
+  let lastDetail: string | undefined
+
+  for (const file of candidates.slice(0, requestedFile ? 1 : 6)) {
+    const profile = await detectTestProfile(file.filename, names, read)
+    if (!profile) {
+      lastSkip = 'unsupported-or-ambiguous-runner'
+      lastDetail = file.filename
       continue
-    const manager = py
-      ? 'pytest'
-      : names.has('pnpm-lock.yaml')
-        ? 'pnpm'
-        : names.has('yarn.lock')
-          ? 'yarn'
-          : names.has('bun.lock')
-            ? 'bun'
-            : 'npm'
+    }
+    const source = await read(file.filename, 32000)
+    if (!source) {
+      lastSkip = 'oversized-or-sensitive'
+      lastDetail = file.filename
+      continue
+    }
+    const output = outputPathFor(file.filename, profile.framework, profile.samplePath)
+    if (ignored(config, output) || tree.tree.some(e => e.path === output)) {
+      lastSkip = 'all-ignored-or-existing-proposal'
+      lastDetail = output
+      continue
+    }
+    const example = profile.example
+      ? smartTruncateCode(profile.example, 3000, '\n// ...truncated')
+      : ''
+    const manager = packageManagerFor(profile.framework, names, profile.pkgDir)
     if (!file.patch) continue
     return {
+      ok: true,
       source,
       example,
       output,
-      framework,
+      framework: profile.framework,
       manager,
       filename: file.filename,
       patch: smartTruncateCode(file.patch, 8000, '\n// ...truncated')
     }
   }
-  return null
+  return {ok: false, reason: lastSkip, detail: lastDetail}
 }
 
 export async function handleTestCommand(
@@ -175,15 +539,37 @@ export async function handleTestCommand(
   const configOnly = parsed.command === 'config'
   if (!issue.pull_request)
     return reply('Use this command on an open pull request.')
-  if (
-    parsed.args.length > (configOnly ? 0 : 1) ||
-    parsed.args.some(a => !modes.includes(a))
-  )
+
+  let modeFlag: string | undefined
+  let requestedFile: string | undefined
+  let invalidArgs = false
+  if (configOnly) {
+    invalidArgs = parsed.args.length > 0
+  } else {
+    for (let i = 0; i < parsed.args.length; i++) {
+      const arg = parsed.args[i]
+      if (modes.includes(arg) && !modeFlag) {
+        modeFlag = arg
+      } else if (arg === '--file' && i + 1 < parsed.args.length && !requestedFile) {
+        const candidate = parsed.args[++i]
+        if (!pathOk(candidate)) {
+          invalidArgs = true
+          break
+        }
+        requestedFile = candidate
+      } else {
+        invalidArgs = true
+        break
+      }
+    }
+  }
+  if (invalidArgs)
     return reply(
-      'Use `!prix config` or `!prix test` with one optional flag — ' +
+      'Use `!prix config` or `!prix test` with optional mode (' +
         modes.join(', ') +
-        '.'
+        ') and/or `--file <path>`.'
     )
+
   const allowed = async () => {
     if (
       !comment.user ||
@@ -229,14 +615,14 @@ export async function handleTestCommand(
     )
   if (!config.features.test_generation)
     return reply('Test generation is disabled by the base .prix.yml.')
-  const data = await collect(ctx, pr.head.sha, config)
-  if (!data)
-    return reply(
-      'No eligible source with unambiguous Jest, Vitest, node:test, or pytest tooling. Check the first 100 changed files, file sizes, existing proposals and ignore rules. No quota used.'
-    )
+  const data = await collect(ctx, pr.head.sha, config, requestedFile)
+  if (!data.ok) {
+    const detail = data.detail ? ` (\`${data.detail}\`)` : ''
+    return reply(SKIP_MESSAGES[data.reason].replace('. No quota used.', `${detail}. No quota used.`))
+  }
   if (!(await fresh())) return
   const started = Date.now()
-  const mode = parsed.args[0] ?? 'balanced'
+  const mode = modeFlag ?? 'balanced'
   const eligibility = await verifyEligibility(
     repository.owner.id,
     repository.full_name,
@@ -298,6 +684,7 @@ export async function handleTestCommand(
       return reply(
         'No usable test proposal passed the static checks. No files were written. One fix allowance was used.'
       )
+    const fence = codeFenceFor(data.framework, data.filename)
     await reply(
       [
         '### PRIX test proposal · ' + data.framework + ' · ' + mode,
@@ -310,11 +697,7 @@ export async function handleTestCommand(
           '. One fix allowance used.',
         '**Unverified** · Tests have not run. Measured coverage unavailable. After reviewing the code, use `!prix verify --full --test COMMENT_ID` with the number after #issuecomment- in this comment’s link (Pro or higher, one operation).',
         'Suggested new file `' + data.output + '`',
-        '```' +
-          (data.framework === 'pytest' ? 'python' : 'typescript') +
-          '\n' +
-          result.code +
-          '\n```'
+        '```' + fence + '\n' + result.code + '\n```'
       ].join('\n\n')
     )
   })
