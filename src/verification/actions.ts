@@ -149,7 +149,105 @@ export async function dispatchVerificationWorkflow(
   })
 }
 
-export function renderActionsWorkflow(): string {
+export type ProjectEcosystem =
+  | 'node'
+  | 'python'
+  | 'go'
+  | 'rust'
+  | 'java'
+  | 'dotnet'
+  | 'ruby'
+  | 'php'
+  | 'polyglot'
+
+export function detectProjectEcosystem(files: Set<string>): ProjectEcosystem {
+  const has = (re: RegExp) => [...files].some(f => re.test(f))
+  const found: ProjectEcosystem[] = []
+  if (has(/(^|\/)package\.json$/)) found.push('node')
+  if (has(/(^|\/)(?:pyproject\.toml|requirements\.txt|setup\.py)$/)) found.push('python')
+  if (has(/(^|\/)go\.mod$/)) found.push('go')
+  if (has(/(^|\/)Cargo\.toml$/)) found.push('rust')
+  if (has(/(^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?)$/)) found.push('java')
+  if (has(/\.csproj$/i)) found.push('dotnet')
+  if (has(/(^|\/)Gemfile$/)) found.push('ruby')
+  if (has(/(^|\/)composer\.json$/)) found.push('php')
+  if (found.length === 1) return found[0]
+  if (found.includes('node') && found.includes('python') && found.length === 2) return 'polyglot'
+  return found[0] ?? 'polyglot'
+}
+
+export function renderActionsWorkflow(ecosystem?: ProjectEcosystem): string {
+  if (ecosystem && ecosystem !== 'node' && ecosystem !== 'python' && ecosystem !== 'polyglot') {
+    const setupMap: Record<'go' | 'rust' | 'java' | 'dotnet' | 'ruby' | 'php', {step: string; test: string}> = {
+      go: {
+        step: `      - name: Setup Go\n        uses: actions/setup-go@v5\n        with:\n          go-version: '1.22'`,
+        test: 'go test ./...'
+      },
+      rust: {
+        step: `      - name: Setup Rust\n        uses: dtolnay/rust-toolchain@stable`,
+        test: 'cargo test'
+      },
+      java: {
+        step: `      - name: Setup Java\n        uses: actions/setup-java@v4\n        with:\n          distribution: 'temurin'\n          java-version: '21'`,
+        test: 'if [ -f gradlew ]; then ./gradlew test; else mvn -B test; fi'
+      },
+      dotnet: {
+        step: `      - name: Setup .NET\n        uses: actions/setup-dotnet@v4\n        with:\n          dotnet-version: '8.0.x'`,
+        test: 'dotnet test'
+      },
+      ruby: {
+        step: `      - name: Setup Ruby\n        uses: ruby/setup-ruby@v1\n        with:\n          ruby-version: '3.3'\n          bundler-cache: true`,
+        test: 'bundle exec rspec 2>/dev/null || bundle exec rake test'
+      },
+      php: {
+        step: `      - name: Setup PHP\n        uses: shivammathur/setup-php@v2\n        with:\n          php-version: '8.3'`,
+        test: 'composer install --no-interaction --prefer-dist && vendor/bin/phpunit'
+      }
+    }
+    const cfg = setupMap[ecosystem]
+    return `name: PRIX Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: PRIX verification job ID
+        required: true
+        type: string
+      token:
+        description: Short-lived single-job callback token
+        required: true
+        type: string
+      callback_url:
+        description: PRIX callback endpoint URL
+        required: false
+        type: string
+        default: https://www.prixai.xyz/api/verification/callback
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prix-verify-\${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+${cfg.step}
+
+      - name: Run ${ecosystem} test suite
+        run: ${cfg.test}
+`
+  }
   return `name: PRIX Verify
 
 on:

@@ -14,6 +14,7 @@ import {
   type Job
 } from './queue'
 import {
+  detectProjectEcosystem,
   dispatchVerificationWorkflow,
   hasVerificationWorkflow,
   mintJobToken,
@@ -414,6 +415,20 @@ export async function handleVerify(
         ...repo,
         ref: 'heads/' + defaultBranch
       })
+      let ecosystem: ReturnType<typeof detectProjectEcosystem> = 'polyglot'
+      try {
+        const {data: tree} = await api.git.getTree({
+          ...repo,
+          tree_sha: baseRef.object.sha,
+          recursive: '1'
+        })
+        const fileSet = new Set(
+          (tree.tree || []).map((t: any) => String(t.path || '')).filter(Boolean)
+        )
+        ecosystem = detectProjectEcosystem(fileSet)
+      } catch {
+        ecosystem = 'polyglot'
+      }
       const targetPr = {
         ...pr,
         head: {ref: defaultBranch, sha: baseRef.object.sha, repo: pr.base.repo}
@@ -423,9 +438,9 @@ export async function handleVerify(
         repo,
         targetPr,
         WORKFLOW_PATH,
-        renderActionsWorkflow(),
+        renderActionsWorkflow(ecosystem),
         'verify-setup',
-        'Adds the PRIX GitHub Actions verification workflow so `!prix verify` runs on your own repository runner with zero external worker hosting.',
+        `Adds the PRIX GitHub Actions verification workflow (${ecosystem}) so \`!prix verify\` runs on your own repository runner with zero external worker hosting.`,
         async () => {
           if (
             !(await canAccessSelectedRepo(r, id)) ||

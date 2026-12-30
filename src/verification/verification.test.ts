@@ -435,3 +435,23 @@ test('commands, tier limits and trusted settings', () => {
   expect(() => parseConfig('verification: {runner: bash}')).toThrow()
   expect(() => parseConfig('verification: {command: echo}')).toThrow()
 })
+
+import {detectProjectEcosystem, renderActionsWorkflow} from './actions'
+
+test('detects ecosystem and renders tailored verify --setup workflow templates', () => {
+  expect(detectProjectEcosystem(new Set(['go.mod', 'main.go']))).toBe('go')
+  expect(detectProjectEcosystem(new Set(['Cargo.toml', 'src/lib.rs']))).toBe('rust')
+  expect(detectProjectEcosystem(new Set(['pom.xml']))).toBe('java')
+  expect(detectProjectEcosystem(new Set(['app/Api.csproj']))).toBe('dotnet')
+  expect(detectProjectEcosystem(new Set(['Gemfile']))).toBe('ruby')
+  expect(detectProjectEcosystem(new Set(['composer.json']))).toBe('php')
+  expect(detectProjectEcosystem(new Set(['package.json', 'requirements.txt']))).toBe('polyglot')
+
+  expect(renderActionsWorkflow('go')).toContain('actions/setup-go@v5')
+  expect(renderActionsWorkflow('rust')).toContain('dtolnay/rust-toolchain@stable')
+  expect(renderActionsWorkflow('java')).toContain('actions/setup-java@v4')
+  expect(renderActionsWorkflow('dotnet')).toContain('actions/setup-dotnet@v4')
+  expect(renderActionsWorkflow('ruby')).toContain('ruby/setup-ruby@v1')
+  expect(renderActionsWorkflow('php')).toContain('shivammathur/setup-php@v2')
+  expect(renderActionsWorkflow('polyglot')).toContain('PRIX_CALLBACK_URL')
+})
