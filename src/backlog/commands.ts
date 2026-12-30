@@ -13,6 +13,7 @@
 import type {ParsedCommand} from '../command-parser'
 import {authorizeUserRepo, IntelligenceAuthError, verifyCollaboratorWriteAccess} from '../intelligence/auth'
 import {getStoredIndexEntries, indexRepository, isTestFile, type IndexedFileEntry} from '../intelligence/indexer'
+import {baseModuleName, matchesAnyImport, matchesTestLink, normalizeImportStem} from '../intelligence/paths'
 
 export interface BacklogReport {
   command: string
@@ -28,25 +29,6 @@ const CODE_LANGS = new Set([
   'java', 'kotlin', 'csharp', 'cpp', 'c', 'ruby', 'php', 'swift', 'scala', 'dart'
 ])
 
-function stemOf(filePath: string): string {
-  return filePath
-    .replace(/\\/g, '/')
-    .replace(/\.(?:test|spec)\.[cm]?[jt]sx?$/i, '')
-    .replace(/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php)$/i, '')
-    .replace(/\/index$/i, '')
-}
-
-function baseNameStem(filePath: string): string {
-  const norm = filePath.replace(/\\/g, '/')
-  const base = norm.split('/').pop() || norm
-  return base
-    .replace(/^(?:test_)/i, '')
-    .replace(/(?:_test|\.(?:test|spec))\.[cm]?[jt]sx?$/i, '')
-    .replace(/_test\.(?:py|go)$/i, '')
-    .replace(/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php)$/i, '')
-    .toLowerCase()
-}
-
 function collectImportSets(entries: IndexedFileEntry[]) {
   const allImportedStems = new Set<string>()
   const testImportedStems = new Set<string>()
@@ -56,16 +38,16 @@ function collectImportSets(entries: IndexedFileEntry[]) {
   for (const e of entries) {
     for (const c of e.calls) allCalls.add(c)
     for (const imp of e.imports) {
-      if (imp.startsWith('.') || imp.startsWith('@/')) {
-        const clean = imp.replace(/^@\//, '').replace(/^(?:\.+\/)+/, '').replace(/\.(?:ts|tsx|js|jsx|mjs|cjs|py)$/, '').replace(/\/index$/, '')
-        allImportedStems.add(clean.toLowerCase())
+      if (imp.startsWith('.') || imp.startsWith('@/') || imp.startsWith('crate::') || imp.startsWith('super::') || e.language === 'go' || e.language === 'python' || e.language === 'java' || e.language === 'kotlin' || e.language === 'csharp') {
+        const clean = normalizeImportStem(imp, e.language)
+        if (clean) allImportedStems.add(clean)
       }
     }
     if (isTestFile(e.filePath)) {
-      testBaseNames.add(baseNameStem(e.filePath))
+      testBaseNames.add(baseModuleName(e.filePath))
       for (const ref of e.testRefs) {
-        const clean = ref.replace(/^@\//, '').replace(/^(?:\.+\/)+/, '').replace(/\.(?:ts|tsx|js|jsx|mjs|cjs|py)$/, '').replace(/\/index$/, '')
-        testImportedStems.add(clean.toLowerCase())
+        const clean = normalizeImportStem(ref, e.language)
+        if (clean) testImportedStems.add(clean)
       }
     }
   }
@@ -73,24 +55,11 @@ function collectImportSets(entries: IndexedFileEntry[]) {
 }
 
 function isFileTested(entry: IndexedFileEntry, testImportedStems: Set<string>, testBaseNames: Set<string>): boolean {
-  const stem = stemOf(entry.filePath).toLowerCase()
-  const base = baseNameStem(entry.filePath)
-  if (testBaseNames.has(base)) return true
-  for (const t of testImportedStems) {
-    if (stem.endsWith(t) || t.endsWith(stem)) return true
-  }
-  return false
+  return matchesTestLink(entry.filePath, testImportedStems, testBaseNames)
 }
 
 function isFileImported(entry: IndexedFileEntry, allImportedStems: Set<string>): boolean {
-  const stem = stemOf(entry.filePath).toLowerCase()
-  const base = baseNameStem(entry.filePath)
-  for (const imp of allImportedStems) {
-    if (stem === imp || stem.endsWith('/' + imp) || imp.endsWith('/' + stem) || imp === base) {
-      return true
-    }
-  }
-  return false
+  return matchesAnyImport(entry.filePath, allImportedStems)
 }
 
 export function buildBacklogReport(
@@ -406,6 +375,13 @@ export function buildBacklogReport(
           routes.length ? `API surface: ${routes.length} indexed route(s) (first: \`${routes[0].method} ${routes[0].path}\`).` : '',
           entries.some(e => e.filePath.endsWith('package.json')) ? 'Node.js: `npm ci && npm test`' : '',
           entries.some(e => e.filePath.endsWith('requirements.txt')) ? 'Python: `pip install -r requirements.txt && pytest`' : '',
+          entries.some(e => e.filePath.endsWith('go.mod')) ? 'Go: `go test ./...`' : '',
+          entries.some(e => e.filePath.endsWith('Cargo.toml')) ? 'Rust: `cargo test`' : '',
+          entries.some(e => e.filePath.endsWith('pom.xml')) ? 'Java (Maven): `mvn test`' : '',
+          entries.some(e => e.filePath.endsWith('build.gradle') || e.filePath.endsWith('build.gradle.kts')) ? 'Java/Kotlin (Gradle): `./gradlew test`' : '',
+          entries.some(e => e.filePath.endsWith('.csproj')) ? '.NET: `dotnet test`' : '',
+          entries.some(e => e.filePath.endsWith('Gemfile')) ? 'Ruby: `bundle exec rspec` or `bundle exec rake test`' : '',
+          entries.some(e => e.filePath.endsWith('composer.json')) ? 'PHP: `composer install && vendor/bin/phpunit`' : '',
           'Copy `.env.example` to local env without committing secrets.'
         ].filter(Boolean),
         status: 'guidance_ready'
