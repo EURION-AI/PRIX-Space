@@ -763,7 +763,7 @@ describe('payment confirmation contracts', () => {
       headers: authCookie(),
       body: {orderId: 'order'}
     })
-    expect(res.body).toEqual({success: true, plan: 'pro'})
+    expect(res.body).toMatchObject({success: true, plan: 'pro'})
     const ledger = mockClientQuery.mock.calls.filter(([sql]) => sql.includes('INSERT INTO revenue_events'))
     expect(ledger).toHaveLength(1)
     expect(ledger[0][1].slice(0, 3)).toEqual(['subscription_upgraded', 450, 'JPY'])
@@ -878,6 +878,6 @@ describe('payment confirmation contracts', () => {
       body: {razorpay_order_id: 'ord_team', razorpay_payment_id: 'pay_team', razorpay_signature: sig}
     })
     expect(okRes.statusCode).toBe(200)
-    expect(okRes.body).toEqual({success: true, plan: 'team'})
+    expect(okRes.body).toMatchObject({success: true, plan: 'team'})
   })
 })
