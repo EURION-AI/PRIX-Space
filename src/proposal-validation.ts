@@ -66,6 +66,35 @@ export function validProposal(code: string, framework: string) {
               return true
           }
         }
+        if (
+          framework === 'node:test' &&
+          ts.isCallExpression(n) &&
+          ts.isPropertyAccessExpression(n.expression) &&
+          n.expression.expression.getText(source) === 'assert' &&
+          [
+            'strictEqual',
+            'notStrictEqual',
+            'deepStrictEqual',
+            'equal',
+            'deepEqual',
+            'ok',
+            'match',
+            'throws',
+            'rejects'
+          ].includes(n.expression.name.text)
+        ) {
+          const firstArg = n.arguments[0]
+          const secondArg = n.arguments[1]
+          if (
+            firstArg &&
+            !ts.isLiteralExpression(firstArg) &&
+            !['true', 'false', 'null', 'undefined'].includes(
+              firstArg.getText(source)
+            ) &&
+            (!secondArg || firstArg.getText(source) !== secondArg.getText(source))
+          )
+            return true
+        }
         return ts.forEachChild(n, assertionBranch) === true
       }
       function assertionBranch(child: ts.Node) {

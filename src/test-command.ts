@@ -47,7 +47,10 @@ export function frameworkFor(
       [...files].some(f => f.startsWith(name + '.config.')) ||
       new RegExp('\\b' + name + '\\b').test(manifest)
   )
-  return matches.length === 1 ? matches[0] : null
+  if (matches.length === 1) return matches[0]
+  if (matches.length > 1) return null
+  if (/node\s+--test\b|node:test\b/.test(manifest)) return 'node:test'
+  return null
 }
 
 async function collect(ctx: Event, sha: string, config: PrixConfig) {
@@ -229,7 +232,7 @@ export async function handleTestCommand(
   const data = await collect(ctx, pr.head.sha, config)
   if (!data)
     return reply(
-      'No eligible source with unambiguous Jest, Vitest or pytest tooling. Check the first 100 changed files, file sizes, existing proposals and ignore rules. No quota used.'
+      'No eligible source with unambiguous Jest, Vitest, node:test, or pytest tooling. Check the first 100 changed files, file sizes, existing proposals and ignore rules. No quota used.'
     )
   if (!(await fresh())) return
   const started = Date.now()

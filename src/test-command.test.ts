@@ -188,6 +188,7 @@ test('config command reads only trusted base and uses no allowance', async () =>
 test('detects supported frameworks conservatively', () => {
   expect(frameworkFor(false, new Set(['jest.config.js']), '')).toBe('jest')
   expect(frameworkFor(false, new Set(['jest.config.js']), 'vitest')).toBeNull()
+  expect(frameworkFor(false, new Set(), '{"scripts":{"test":"node --test"}}')).toBe('node:test')
   expect(frameworkFor(true, new Set(), 'pytest==8')).toBe('pytest')
   expect(
     validProposal('def test_sum():\n    assert sum([1,2]) == 3', 'pytest')
@@ -195,6 +196,15 @@ test('detects supported frameworks conservatively', () => {
   expect(validProposal('def test_sum():\n    assert True', 'pytest')).toBe(
     false
   )
+  expect(
+    validProposal(
+      "import test from 'node:test'; import assert from 'node:assert/strict'; test('adds', () => { assert.strictEqual(sum(2, 3), 5) })",
+      'node:test'
+    )
+  ).toBe(true)
+  expect(
+    validProposal("test('bad', () => { assert.ok(true) })", 'node:test')
+  ).toBe(false)
 })
 test.each([
   'test("x",()=>{})',
