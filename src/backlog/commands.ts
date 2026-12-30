@@ -1,12 +1,13 @@
 /**
  * Roadmap §5 Additional Command Backlog Handlers
  *
- * Implements guarded, evidence-backed workflows for:
+ * Implements grounded, evidence-backed workflows for:
  *   !prix refactor | optimize | split | rebase | migrate | issue | release
  *   !prix explain  | benchmark | coverage | reproduce | clean | onboarding | checklist
  *
- * Every handler enforces real guardrails (no force pushes, characterization tests,
- * dynamic-import safety, explicit approval for issues/releases, exact citations).
+ * Every handler inspects real indexed repository metadata (symbols, imports, routes,
+ * DB references, static security signals, test links, complexity, and manifests) while
+ * enforcing strict guardrails (no force pushes, characterization tests, explicit approvals).
  */
 
 import type {ParsedCommand} from '../command-parser'
@@ -22,172 +23,411 @@ export interface BacklogReport {
   status: 'guidance_ready' | 'approval_required' | 'incomplete'
 }
 
+const CODE_LANGS = new Set([
+  'typescript', 'tsx', 'javascript', 'jsx', 'python', 'go', 'rust',
+  'java', 'kotlin', 'csharp', 'cpp', 'c', 'ruby', 'php', 'swift', 'scala', 'dart'
+])
+
+function stemOf(filePath: string): string {
+  return filePath
+    .replace(/\\/g, '/')
+    .replace(/\.(?:test|spec)\.[cm]?[jt]sx?$/i, '')
+    .replace(/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php)$/i, '')
+    .replace(/\/index$/i, '')
+}
+
+function baseNameStem(filePath: string): string {
+  const norm = filePath.replace(/\\/g, '/')
+  const base = norm.split('/').pop() || norm
+  return base
+    .replace(/^(?:test_)/i, '')
+    .replace(/(?:_test|\.(?:test|spec))\.[cm]?[jt]sx?$/i, '')
+    .replace(/_test\.(?:py|go)$/i, '')
+    .replace(/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs|java|kt|cs|rb|php)$/i, '')
+    .toLowerCase()
+}
+
+function collectImportSets(entries: IndexedFileEntry[]) {
+  const allImportedStems = new Set<string>()
+  const testImportedStems = new Set<string>()
+  const testBaseNames = new Set<string>()
+  const allCalls = new Set<string>()
+
+  for (const e of entries) {
+    for (const c of e.calls) allCalls.add(c)
+    for (const imp of e.imports) {
+      if (imp.startsWith('.') || imp.startsWith('@/')) {
+        const clean = imp.replace(/^@\//, '').replace(/^(?:\.+\/)+/, '').replace(/\.(?:ts|tsx|js|jsx|mjs|cjs|py)$/, '').replace(/\/index$/, '')
+        allImportedStems.add(clean.toLowerCase())
+      }
+    }
+    if (isTestFile(e.filePath)) {
+      testBaseNames.add(baseNameStem(e.filePath))
+      for (const ref of e.testRefs) {
+        const clean = ref.replace(/^@\//, '').replace(/^(?:\.+\/)+/, '').replace(/\.(?:ts|tsx|js|jsx|mjs|cjs|py)$/, '').replace(/\/index$/, '')
+        testImportedStems.add(clean.toLowerCase())
+      }
+    }
+  }
+  return {allImportedStems, testImportedStems, testBaseNames, allCalls}
+}
+
+function isFileTested(entry: IndexedFileEntry, testImportedStems: Set<string>, testBaseNames: Set<string>): boolean {
+  const stem = stemOf(entry.filePath).toLowerCase()
+  const base = baseNameStem(entry.filePath)
+  if (testBaseNames.has(base)) return true
+  for (const t of testImportedStems) {
+    if (stem.endsWith(t) || t.endsWith(stem)) return true
+  }
+  return false
+}
+
+function isFileImported(entry: IndexedFileEntry, allImportedStems: Set<string>): boolean {
+  const stem = stemOf(entry.filePath).toLowerCase()
+  const base = baseNameStem(entry.filePath)
+  for (const imp of allImportedStems) {
+    if (stem === imp || stem.endsWith('/' + imp) || imp.endsWith('/' + stem) || imp === base) {
+      return true
+    }
+  }
+  return false
+}
+
 export function buildBacklogReport(
   command: string,
   args: string[],
   repoFullName: string,
   commitSha: string,
-  entries: IndexedFileEntry[]
+  entries: IndexedFileEntry[],
+  changedFiles: string[] = []
 ): BacklogReport {
   const shortSha = commitSha.slice(0, 8)
   const target = args.filter(a => !a.startsWith('--')).join(' ').trim()
   const prod = entries.filter(e => !isTestFile(e.filePath))
+  const codeProd = prod.filter(e => CODE_LANGS.has(e.language))
   const tests = entries.filter(e => isTestFile(e.filePath))
+  const migrations = entries.filter(e => e.language === 'sql' || /migrations?\//i.test(e.filePath))
+  const routes = prod.flatMap(e => e.routes.map(r => ({...r, filePath: e.filePath})))
+  const {allImportedStems, testImportedStems, testBaseNames} = collectImportSets(entries)
+  const changedSet = new Set(changedFiles.map(f => f.toLowerCase()))
+  const changedEntries = codeProd.filter(e => changedSet.has(e.filePath.toLowerCase()))
 
   switch (command) {
     case 'refactor': {
-      const heavy = [...prod].sort((a, b) => b.complexity - a.complexity).slice(0, 5)
+      const heavy = [...codeProd]
+        .sort((a, b) => b.complexity - a.complexity || b.lineCount - a.lineCount)
+        .slice(0, 5)
       return {
         command,
         title: `Refactor Candidates · \`${shortSha}\``,
-        summary: `Identified ${heavy.length} highest-complexity module(s) in \`${repoFullName}\`.`,
+        summary: `Identified ${heavy.length} highest-complexity source module(s) in \`${repoFullName}\`.`,
         guardrails: ['Run characterization tests before and after refactoring via `!prix verify --full`.'],
-        items: heavy.map(f => `\`${f.filePath}\` — complexity ~${f.complexity}, ${f.lineCount} lines`),
+        items: heavy.map(
+          f =>
+            `\`${f.filePath}\` — complexity ~${f.complexity}, ${f.lineCount} lines` +
+            (f.routes.length ? `, ${f.routes.length} route(s)` : '') +
+            (f.dbRefs.length ? `, ${f.dbRefs.length} DB ref(s)` : '')
+        ),
         status: heavy.length ? 'guidance_ready' : 'incomplete'
       }
     }
+
     case 'optimize': {
-      const dbHeavy = [...prod].filter(f => f.dbRefs.length >= 3).sort((a, b) => b.dbRefs.length - a.dbRefs.length).slice(0, 5)
+      const scored = [...prod]
+        .filter(e => e.dbRefs.length > 0 || e.complexity >= 20 || e.lineCount >= 200)
+        .map(e => ({
+          entry: e,
+          score: e.dbRefs.length * 4 + e.complexity + (e.routes.length * 3)
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5)
       return {
         command,
         title: `Optimization Targets · \`${shortSha}\``,
-        summary: 'Requires comparable baseline vs. candidate benchmark evidence before claiming gains.',
+        summary: scored.length
+          ? `Ranked ${scored.length} hotspot(s) by DB density, branching complexity, and route load (benchmark before claiming gains).`
+          : 'Requires comparable baseline vs. candidate benchmark evidence before claiming gains.',
         guardrails: ['Measure runtime, repetitions, and variance before adopting any optimization.'],
-        items: dbHeavy.length
-          ? dbHeavy.map(f => `\`${f.filePath}\` — ${f.dbRefs.length} DB refs (audit batching/joins)`)
-          : ['No high-density DB modules found in indexed files; specify a target path or query.'],
+        items: scored.length
+          ? scored.map(({entry: f}) => {
+              const parts: string[] = []
+              if (f.dbRefs.length) {
+                const tables = Array.from(new Set(f.dbRefs.map(r => r.table))).slice(0, 4).join(', ')
+                parts.push(`${f.dbRefs.length} DB refs${tables ? ` on \`${tables}\`` : ''}`)
+              }
+              if (f.complexity > 1) parts.push(`complexity ~${f.complexity}`)
+              if (f.routes.length) parts.push(`${f.routes.length} route(s)`)
+              return `\`${f.filePath}\` (${f.lineCount}L) — ${parts.join(', ')}`
+            })
+          : ['No high-density DB or complex modules found in indexed files; specify a target path or query.'],
         status: 'incomplete'
       }
     }
-    case 'split':
+
+    case 'split': {
+      const pool = changedEntries.length ? changedEntries : [...codeProd].sort((a, b) => b.lineCount - a.lineCount).slice(0, 8)
+      const schemaFiles = migrations.slice(0, 3).map(f => `\`${f.filePath}\``)
+      const backendFiles = pool.filter(f => f.routes.length || /route|api|service|db|auth|server/i.test(f.filePath)).slice(0, 4).map(f => `\`${f.filePath}\``)
+      const uiFiles = pool.filter(f => f.language === 'tsx' || f.language === 'jsx' || /component|page|ui/i.test(f.filePath)).slice(0, 4).map(f => `\`${f.filePath}\``)
+      const testFiles = tests.slice(0, 4).map(f => `\`${f.filePath}\``)
+      const items = [
+        schemaFiles.length ? `1. **Schema & migrations:** ${schemaFiles.join(', ')}` : '1. **Schema & types:** Keep additive migrations/types in PR #1.',
+        backendFiles.length ? `2. **Backend logic & API:** ${backendFiles.join(', ')}` : '2. **Backend handlers:** Separate route/service logic from UI changes.',
+        uiFiles.length ? `3. **Frontend UI:** ${uiFiles.join(', ')}` : '',
+        testFiles.length ? `${uiFiles.length ? 4 : 3}. **Verification tests:** ${testFiles.join(', ')}` : ''
+      ].filter(Boolean)
       return {
         command,
         title: `PR Split Plan · \`${shortSha}\``,
-        summary: 'Group changes into layered reviewable PRs while preserving the original branch untouched.',
-        guardrails: ['Never delete or overwrite the original branch.', 'Order PRs: schema → backend → frontend → cleanup.'],
-        items: ['1. Additive migrations & types', '2. Backend handlers & unit tests', '3. Frontend UI & BFF allowlist'],
+        summary: `Suggested layered PR breakdown across ${entries.length} indexed file(s) while leaving your original branch untouched.`,
+        guardrails: ['Never delete or overwrite the original branch.', 'Order PRs: schema → backend → frontend → tests/cleanup.'],
+        items,
         status: 'guidance_ready'
       }
-    case 'rebase':
+    }
+
+    case 'rebase': {
+      const conflictRisk = [...codeProd]
+        .filter(e => changedSet.size === 0 || changedSet.has(e.filePath.toLowerCase()))
+        .sort((a, b) => b.complexity - a.complexity)
+        .slice(0, 3)
       return {
         command,
         title: `Safe Rebase Proposal · \`${shortSha}\``,
-        summary: 'Prepare an updated helper branch against latest base without force-pushing.',
+        summary: `Prepare an updated helper branch against latest base for \`${repoFullName}\` without force-pushing.`,
         guardrails: ['Create a separate `prix/rebase-*` branch; never force-push the user branch.'],
-        items: ['Run `!prix merge --new-pr` if conflicts exist on the base branch.'],
+        items: [
+          'Run `!prix merge --new-pr` to generate a conflict-free helper PR automatically.',
+          ...conflictRisk.map(f => `Watch high-churn module \`${f.filePath}\` (~${f.complexity} complexity, ${f.lineCount}L).`),
+          'Re-run `!prix verify --full` on the helper branch before merging.'
+        ],
         status: 'guidance_ready'
       }
-    case 'migrate':
+    }
+
+    case 'migrate': {
+      const tables = Array.from(new Set(entries.flatMap(e => e.dbRefs.map(r => r.table)))).slice(0, 8)
+      const pkg = entries.find(e => e.filePath.endsWith('package.json'))
       return {
         command,
         title: `Migration & Upgrade Plan · \`${shortSha}\``,
-        summary: 'Expand-and-contract checklist with rollback recovery instructions.',
+        summary: `Expand-and-contract checklist grounded on ${migrations.length} migration file(s) and ${tables.length} referenced table(s).`,
         guardrails: ['Keep migrations additive.', 'Document rollback owner & recovery SQL before applying.'],
-        items: ['1. Audit breaking API/dependency changes', '2. Update lockfile & run isolated tests', '3. Verify staging before production'],
+        items: [
+          migrations.length
+            ? `Existing migrations: ${migrations.slice(0, 5).map(m => `\`${m.filePath}\``).join(', ')}`
+            : 'No SQL migration files indexed yet.',
+          tables.length ? `Tables touched across codebase: ${tables.map(t => `\`${t}\``).join(', ')}` : '',
+          pkg ? `Manifest dependencies tracked in \`${pkg.filePath}\` (${pkg.dependencies.length} package(s)).` : '',
+          'Rollout order: additive schema → staging verify → backward-compatible app deploy → cleanup.'
+        ].filter(Boolean),
         status: 'approval_required'
       }
-    case 'issue':
+    }
+
+    case 'issue': {
+      const signals = entries.flatMap(e => (e.securitySignals || []).map(s => ({filePath: e.filePath, ...s})))
+      const top = signals.sort((a, b) => (a.severity === 'critical' ? -1 : b.severity === 'critical' ? 1 : 0)).slice(0, 5)
       return {
         command,
         title: `Issue Creation Preview · \`${shortSha}\``,
         summary: 'Issue creation requires explicit confirmation and deduplication by finding ID.',
         guardrails: ['Use Dashboard → Intelligence → Findings → Create Issue to preview and confirm.'],
-        items: [target ? `Requested topic: ${target}` : 'Select confirmed audit findings before creating issues.'],
+        items: [
+          target ? `Requested topic: ${target}` : '',
+          ...top.map(s => `Proposed [${s.severity}] \`${s.filePath}:${s.line}\` — ${s.summary}`),
+          !target && !top.length ? 'Run `!prix audit --full` first to populate confirmed findings for issue creation.' : ''
+        ].filter(Boolean),
         status: 'approval_required'
       }
-    case 'release':
+    }
+
+    case 'release': {
+      const pkg = entries.find(e => e.filePath.endsWith('package.json'))
       return {
         command,
         title: `Release Draft · \`${shortSha}\``,
-        summary: 'Publishing a release requires explicit maintainer approval and passing release readiness.',
+        summary: `Pre-release snapshot for \`${repoFullName}\` (${routes.length} route(s), ${migrations.length} migration(s), ${tests.length} test file(s)).`,
         guardrails: ['Run `!prix readiness --release --prod` first.', 'Never auto-publish releases.'],
-        items: ['Generate draft changelog via `!prix docs --changelog`.', 'Review breaking changes and migration order.'],
+        items: [
+          'Generate draft changelog via `!prix docs --changelog`.',
+          migrations.length ? `Verify ${migrations.length} migration(s) in staging before deploy: ${migrations.slice(0, 3).map(m => `\`${m.filePath}\``).join(', ')}` : 'No database migrations detected in index.',
+          pkg ? `Check version bump & scripts in \`${pkg.filePath}\`.` : '',
+          routes.length ? `Smoke-test ${routes.length} indexed API route(s) post-deploy.` : ''
+        ].filter(Boolean),
         status: 'approval_required'
       }
+    }
+
     case 'explain': {
-      const hit = target
-        ? entries.find(e => e.filePath.toLowerCase().includes(target.toLowerCase()) || e.exports.some(ex => ex.toLowerCase().includes(target.toLowerCase())))
-        : entries[0]
+      let hit: IndexedFileEntry | undefined
+      if (target) {
+        const lower = target.toLowerCase()
+        hit =
+          entries.find(e => e.filePath.toLowerCase() === lower) ||
+          entries.find(e => e.filePath.toLowerCase().includes(lower)) ||
+          entries.find(e => e.exports.some(ex => ex.toLowerCase().includes(lower))) ||
+          entries.find(e => e.symbols.some(s => s.name.toLowerCase().includes(lower)))
+      } else {
+        // Default to the PR's changed source file, else highest-complexity source file — never YAML/config!
+        hit =
+          [...changedEntries].sort((a, b) => b.complexity - a.complexity || b.lineCount - a.lineCount)[0] ||
+          [...codeProd].sort((a, b) => b.complexity - a.complexity || b.lineCount - a.lineCount)[0] ||
+          prod[0] ||
+          entries[0]
+      }
+      const tested = hit ? isFileTested(hit, testImportedStems, testBaseNames) : false
       return {
         command,
         title: `Code Explanation · \`${shortSha}\``,
-        summary: hit ? `Explaining \`${hit.filePath}\` (lines 1-${hit.lineCount}).` : 'No matching indexed file found.',
+        summary: hit
+          ? `Explaining \`${hit.filePath}\` (${hit.language}, lines 1–${hit.lineCount}, complexity ~${hit.complexity}).`
+          : 'No matching indexed file found.',
         guardrails: ['References are pinned to the exact indexed commit SHA.'],
         items: hit
           ? [
-              `Exports: ${hit.exports.slice(0, 8).join(', ') || 'none'}`,
-              `Imports: ${hit.imports.slice(0, 8).join(', ') || 'none'}`,
-              `Routes: ${hit.routes.map(r => `${r.method} ${r.path}`).join(', ') || 'none'}`
-            ]
+              `Symbols (${hit.symbols.length}): ${hit.symbols.slice(0, 10).map(s => `\`${s.name}\` (${s.kind}, L${s.line})`).join(', ') || 'none'}`,
+              `Exports (${hit.exports.length}): ${hit.exports.slice(0, 10).map(x => `\`${x}\``).join(', ') || 'none'}`,
+              `Imports (${hit.imports.length}): ${hit.imports.slice(0, 10).map(x => `\`${x}\``).join(', ') || 'none'}`,
+              `Routes (${hit.routes.length}): ${hit.routes.slice(0, 8).map(r => `\`${r.method} ${r.path}\``).join(', ') || 'none'}`,
+              hit.dbRefs.length ? `DB refs: ${Array.from(new Set(hit.dbRefs.map(d => `\`${d.table}\` (${d.operation})`))).slice(0, 8).join(', ')}` : '',
+              `Linked test file: ${tested ? 'yes' : 'none detected'}`
+            ].filter(Boolean)
           : ['Provide a filename or symbol name after `!prix explain`.'],
         status: hit ? 'guidance_ready' : 'incomplete'
       }
     }
-    case 'benchmark':
+
+    case 'benchmark': {
+      const targets = [...prod]
+        .filter(e => e.dbRefs.length > 0 || e.routes.length > 0 || e.complexity >= 20)
+        .sort((a, b) => b.dbRefs.length * 3 + b.complexity - (a.dbRefs.length * 3 + a.complexity))
+        .slice(0, 4)
       return {
         command,
         title: `Benchmark Protocol · \`${shortSha}\``,
         summary: 'No benchmark runner results recorded yet; distinguish missing measurements from zero.',
         guardrails: ['Record runtime environment, warmup/repetitions, median, p95, and variance.'],
-        items: ['Execute comparable baseline and candidate runs on identical hardware before comparing.'],
+        items: [
+          'Execute comparable baseline and candidate runs on identical hardware before comparing.',
+          ...targets.map(f => `Candidate: \`${f.filePath}\` (${f.routes.length} route(s), ${f.dbRefs.length} DB ref(s), complexity ~${f.complexity})`)
+        ],
         status: 'incomplete'
       }
-    case 'coverage':
+    }
+
+    case 'coverage': {
+      const untested = codeProd
+        .filter(e => !isFileTested(e, testImportedStems, testBaseNames))
+        .sort((a, b) => (b.routes.length * 10 + b.dbRefs.length * 3 + b.complexity) - (a.routes.length * 10 + a.dbRefs.length * 3 + a.complexity))
+      const testedCount = codeProd.length - untested.length
+      const pct = codeProd.length ? Math.round((testedCount / codeProd.length) * 100) : 0
       return {
         command,
         title: `Coverage Gap Summary · \`${shortSha}\``,
-        summary: `Indexed ${prod.length} production file(s) and ${tests.length} test file(s). Missing coverage reports are distinct from 0%.`,
+        summary: `Indexed ${codeProd.length} source file(s) and ${tests.length} test file(s) (${testedCount}/${codeProd.length}, ~${pct}% have a linked test file). Missing line-coverage reports are distinct from 0%.`,
         guardrails: ['Enable `verification.coverage: true` in `.prix.yml` and run `!prix verify --full` for measured line coverage.'],
-        items: [`Production files: ${prod.length}`, `Test files: ${tests.length}`],
+        items: [
+          ...untested.slice(0, 8).map(
+            f =>
+              `Untested: \`${f.filePath}\` (complexity ~${f.complexity}` +
+              (f.routes.length ? `, ${f.routes.length} route(s)` : '') +
+              (f.dbRefs.length ? `, ${f.dbRefs.length} DB ref(s)` : '') +
+              ')'
+          ),
+          untested.length > 8 ? `…and ${untested.length - 8} more source file(s) without linked tests.` : '',
+          !untested.length && codeProd.length ? 'All indexed source files have at least one linked test file.' : ''
+        ].filter(Boolean),
         status: 'incomplete'
       }
-    case 'reproduce':
+    }
+
+    case 'reproduce': {
+      const sig = entries.flatMap(e => (e.securitySignals || []).map(s => ({filePath: e.filePath, ...s})))[0]
+      const focus = target || (sig ? `${sig.filePath}:${sig.line} (${sig.summary})` : changedEntries[0]?.filePath || codeProd[0]?.filePath || '')
       return {
         command,
         title: `Reproduction Workflow · \`${shortSha}\``,
         summary: 'Generate a minimal regression test that fails on baseline before patching.',
         guardrails: ['Use `!prix test --edge-cases` then replay with `!prix verify --full --test COMMENT_ID`.'],
-        items: [target ? `Target: ${target}` : 'Reference the specific bug or finding to reproduce.'],
-        status: 'guidance_ready'
-      }
-    case 'clean': {
-      const candidates = prod.filter(f => !f.routes.length && !/index|page|layout|route/.test(f.filePath) && f.exports.length > 0)
-      return {
-        command,
-        title: `Cleanup Review · \`${shortSha}\``,
-        summary: 'Conservative dead-code checklist protecting dynamic imports and generated assets.',
-        guardrails: ['Verify dynamic `import()`, reflection, and external entrypoints before removing any file.'],
-        items: candidates.slice(0, 6).map(f => `Review \`${f.filePath}\` (exports: ${f.exports.slice(0, 3).join(', ')})`),
+        items: [
+          focus ? `Target: \`${focus}\`` : 'Reference the specific bug or finding to reproduce.',
+          tests.length ? `Follow existing test style from \`${tests[0].filePath}\`.` : 'Add a minimal test file matching your project test runner.'
+        ],
         status: 'guidance_ready'
       }
     }
-    case 'onboarding':
+
+    case 'clean': {
+      const unimported = codeProd.filter(
+        f =>
+          !f.routes.length &&
+          !/(^|\/)(index|server|main|app|cli|page|layout|route)\.[cm]?[jt]sx?$/i.test(f.filePath) &&
+          !isFileImported(f, allImportedStems)
+      )
+      const emptyCatchFiles = entries
+        .filter(e => e.securitySignals?.some(s => s.rule === 'empty-catch-block'))
+        .map(e => `\`${e.filePath}\` (contains empty catch block)`)
+      const candidates = [
+        ...unimported.slice(0, 6).map(
+          f =>
+            `Unimported module: \`${f.filePath}\` (${f.lineCount}L` +
+            (f.exports.length ? `, exports: ${f.exports.slice(0, 3).join(', ')}` : '') +
+            ')'
+        ),
+        ...emptyCatchFiles.slice(0, 4)
+      ]
+      return {
+        command,
+        title: `Cleanup Review · \`${shortSha}\``,
+        summary: candidates.length
+          ? `Found ${candidates.length} conservative cleanup candidate(s) (verify dynamic imports before deleting).`
+          : `All ${codeProd.length} indexed source module(s) appear statically referenced or serve as entrypoints.`,
+        guardrails: ['Verify dynamic `import()`, reflection, and external entrypoints before removing any file.'],
+        items: candidates.length
+          ? candidates
+          : [`Checked ${codeProd.length} production file(s) and ${tests.length} test file(s); no obvious unreferenced modules found.`],
+        status: 'guidance_ready'
+      }
+    }
+
+    case 'onboarding': {
+      const langs = Array.from(new Set(entries.map(e => e.language)))
+      const entrypoints = prod.filter(e => /(^|\/)(server|main|index|app)\.[cm]?[jt]sx?$/i.test(e.filePath)).slice(0, 4)
+      const topDirs = Array.from(new Set(entries.map(e => e.filePath.split('/')[0]).filter(Boolean))).slice(0, 8)
       return {
         command,
         title: `Contributor Onboarding Guide · \`${shortSha}\``,
-        summary: `Repository has ${entries.length} indexed files across ${Array.from(new Set(entries.map(e => e.language))).join(', ') || 'unknown languages'}.`,
+        summary: `Repository has ${entries.length} indexed files across ${langs.join(', ') || 'unknown languages'}.`,
         guardrails: ['Validate setup commands in a clean environment before merging into README.md.'],
         items: [
+          topDirs.length ? `Top-level layout: ${topDirs.map(d => `\`${d}\``).join(', ')}` : '',
+          entrypoints.length ? `Entrypoints: ${entrypoints.map(e => `\`${e.filePath}\``).join(', ')}` : '',
+          routes.length ? `API surface: ${routes.length} indexed route(s) (first: \`${routes[0].method} ${routes[0].path}\`).` : '',
           entries.some(e => e.filePath.endsWith('package.json')) ? 'Node.js: `npm ci && npm test`' : '',
           entries.some(e => e.filePath.endsWith('requirements.txt')) ? 'Python: `pip install -r requirements.txt && pytest`' : '',
           'Copy `.env.example` to local env without committing secrets.'
         ].filter(Boolean),
         status: 'guidance_ready'
       }
+    }
+
     case 'checklist':
     default: {
-      const hasApi = prod.some(e => e.routes.length > 0)
+      const hasApi = routes.length > 0
       const hasUi = prod.some(e => e.language === 'tsx' || e.language === 'jsx')
-      const hasSql = entries.some(e => e.language === 'sql')
+      const hasSql = migrations.length > 0
+      const hasAuth = prod.some(e => /auth|session|login|jwt|rbac/i.test(e.filePath))
       return {
         command,
         title: `Manual QA Checklist · \`${shortSha}\``,
         summary: `Generated targeted manual verification items for \`${repoFullName}\`.`,
         guardrails: ['Record environment assumptions and expected outcomes for each check.'],
         items: [
-          hasApi ? '[ ] API routes reject unauthenticated/cross-tenant requests with 401/403.' : '',
+          hasApi ? `[ ] Smoke-test ${routes.length} API route(s) (starting with \`${routes[0].method} ${routes[0].path}\`) for 401/403 and validation errors.` : '',
+          hasAuth ? '[ ] Verify login, session persistence, logout, and unauthorized access paths.' : '',
           hasUi ? '[ ] UI handles loading, empty, error, retry, and full browser refresh.' : '',
-          hasSql ? '[ ] Migrations preserve existing rows, enforce RLS, and pass rollback tests.' : '',
+          hasSql ? `[ ] Verify ${migrations.length} migration(s) preserve existing rows, enforce RLS, and roll back cleanly.` : '',
           '[ ] Critical happy path and boundary inputs pass on staging.'
         ].filter(Boolean),
         status: 'guidance_ready'
@@ -225,7 +465,23 @@ export async function handleBacklogCommand(context: any, parsed: ParsedCommand):
       const built = await indexRepository(ctx)
       stored = {commitSha: built.commitSha, entries: built.entries, state: null}
     }
-    const report = buildBacklogReport(parsed.command || 'checklist', parsed.args, ctx.repoFullName, ctx.commitSha, stored.entries)
+    let changedFiles: string[] = []
+    if (issue.pull_request) {
+      try {
+        const filesRes = await context.octokit.pulls.listFiles({...repo, pull_number: issueNumber, per_page: 50})
+        changedFiles = (filesRes.data || []).map((f: any) => String(f.filename || '')).filter(Boolean)
+      } catch {
+        changedFiles = []
+      }
+    }
+    const report = buildBacklogReport(
+      parsed.command || 'checklist',
+      parsed.args,
+      ctx.repoFullName,
+      ctx.commitSha,
+      stored.entries,
+      changedFiles
+    )
     await reply(
       [
         `## PRIX ${report.title}`,

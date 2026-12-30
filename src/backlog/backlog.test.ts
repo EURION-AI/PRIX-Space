@@ -36,4 +36,25 @@ describe('Roadmap §5 Backlog Commands', () => {
     expect(buildBacklogReport('issue', [], 'owner/repo', '1234567890', entries).status).toBe('approval_required')
     expect(buildBacklogReport('release', [], 'owner/repo', '1234567890', entries).status).toBe('approval_required')
   })
+
+  test('explain skips YAML configs and defaults to highest-complexity code file', () => {
+    const withYaml = [
+      extractFileMetadata('.github/workflows/prix-verify.yml', '0', 'name: verify\non: push'),
+      ...entries
+    ]
+    const report = buildBacklogReport('explain', [], 'owner/repo', '1234567890', withYaml)
+    expect(report.summary).toContain('src/components/Orders.tsx')
+    expect(report.summary).not.toContain('.github/workflows')
+  })
+
+  test('coverage lists exact untested source files and clean surfaces unimported modules', () => {
+    const withUntested = [
+      ...entries,
+      extractFileMetadata('src/services/discounts.ts', '5', 'export function applyDiscount(x) { return x * 0.9 }')
+    ]
+    const cov = buildBacklogReport('coverage', [], 'owner/repo', '1234567890', withUntested)
+    expect(cov.items.some(i => i.includes('src/services/discounts.ts'))).toBe(true)
+    const clean = buildBacklogReport('clean', [], 'owner/repo', '1234567890', withUntested)
+    expect(clean.items.some(i => i.includes('discounts.ts'))).toBe(true)
+  })
 })
