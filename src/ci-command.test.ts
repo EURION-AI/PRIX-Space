@@ -274,3 +274,52 @@ test('attaches confirmed PR file stack frame to pure Jest failure', () => {
     line: 12
   })
 })
+
+test('recognizes multi-language CI failures with confirmed paths and never leaks secrets', () => {
+  const rustLog = [
+    'error[E0308]: mismatched types PRIVATE_VALUE',
+    ' --> src/lib.rs:42:5'
+  ].join('\n')
+  const rustDiag = diagnose(rustLog, new Set(['src/lib.rs']))
+  expect(rustDiag).toEqual({kind: 'Rust', code: 'E0308', file: 'src/lib.rs', line: 42})
+  expect(explain(rustDiag, true)).toContain('E0308')
+  expect(explain(rustDiag, true)).toContain('src/lib.rs:42')
+  expect(explain(rustDiag, true)).not.toContain('PRIVATE_VALUE')
+
+  const csLog = 'src/Order.cs(19,7): error CS0029: SECRET_TOKEN cannot convert'
+  expect(diagnose(csLog, new Set(['src/Order.cs']))).toEqual({
+    kind: 'Dotnet',
+    code: 'CS0029',
+    file: 'src/Order.cs',
+    line: 19
+  })
+
+  const ruffLog = 'app/main.py:12:1: F401 `secret_mod` imported but unused'
+  expect(diagnose(ruffLog, new Set(['app/main.py']))).toEqual({
+    kind: 'Ruff',
+    code: 'F401',
+    file: 'app/main.py',
+    line: 12
+  })
+
+  const mypyLog = 'app/main.py:8: error: SECRET_DETAIL [arg-type]'
+  const mypyDiag = diagnose(mypyLog, new Set(['app/main.py']))
+  expect(mypyDiag).toEqual({kind: 'Mypy', rule: 'arg-type', file: 'app/main.py', line: 8})
+  expect(explain(mypyDiag, true)).not.toContain('SECRET_DETAIL')
+
+  const pytestLog = [
+    'FAILED tests/test_orders.py::test_refund - SECRET_PAYLOAD',
+    'E   AssertionError: expected 1 got 2 SECRET_PAYLOAD'
+  ].join('\n')
+  const pyDiag = diagnose(pytestLog, new Set(['tests/test_orders.py']))
+  expect(pyDiag).toEqual({kind: 'Pytest', file: 'tests/test_orders.py', errorType: 'AssertionError'})
+  expect(explain(pyDiag, true)).toContain('AssertionError')
+  expect(explain(pyDiag, true)).not.toContain('SECRET_PAYLOAD')
+
+  const goLog = '--- FAIL: TestRefund (0.01s)\n    refund_test.go:27: SECRET_VALUE'
+  expect(diagnose(goLog, new Set(['refund_test.go']))).toEqual({
+    kind: 'Go',
+    file: 'refund_test.go',
+    line: 27
+  })
+})
