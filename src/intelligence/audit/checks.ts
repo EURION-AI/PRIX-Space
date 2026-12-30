@@ -136,10 +136,10 @@ export function analyzeIndexedEntries(
 
   for (const e of codeFiles) {
     const testFile = isTestFile(e.filePath)
-    if (!testFile && e.complexity >= 60) {
+    if (!testFile && e.complexity >= 45) {
       push({
         findingKey: buildFindingKey('maintainability', 'high-complexity', e.filePath, 'module-complexity'),
-        severity: e.complexity >= 120 ? 'high' : 'medium',
+        severity: e.complexity >= 100 ? 'high' : 'medium',
         confidence: 'high',
         category: 'maintainability',
         classification: 'confirmed',
@@ -344,6 +344,44 @@ export function analyzeIndexedEntries(
           createdTables.set(ref.table, e.filePath)
         }
       }
+    }
+  }
+
+  // 7. Static security, SQL safety, and reliability signals from indexing
+  for (const e of entries) {
+    if (!e.securitySignals?.length) continue
+    for (const sig of e.securitySignals) {
+      push({
+        findingKey: buildFindingKey(sig.category, sig.rule, e.filePath, `line-${sig.line}`),
+        severity: sig.severity,
+        confidence: sig.severity === 'critical' || sig.rule.startsWith('sql-') ? 'high' : 'medium',
+        category: sig.category === 'reliability' ? 'maintainability' : sig.category,
+        classification: 'confirmed',
+        filePath: e.filePath,
+        startLine: sig.line,
+        endLine: sig.line,
+        title: sig.summary,
+        evidence: `Detected static pattern \`${sig.rule}\` at ${e.filePath}:${sig.line}.`,
+        impact:
+          sig.category === 'security'
+            ? 'Exposes the application to injection, unauthorized access, or credential leakage.'
+            : sig.category === 'database'
+              ? 'Risks destructive schema changes or data loss if applied without safeguards.'
+              : 'Hides runtime failures and slows incident debugging.',
+        recommendedFix:
+          sig.rule === 'sql-string-interpolation'
+            ? 'Use parameterized queries (`$1, $2` placeholders) instead of interpolating variables into SQL.'
+            : sig.rule === 'sql-missing-rls'
+              ? 'Add `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` and explicit tenant policies.'
+              : sig.rule === 'sql-security-definer'
+                ? 'Prefer `SECURITY INVOKER` or validate `auth.uid()` explicitly inside a non-exposed schema.'
+                : sig.rule === 'hardcoded-secret'
+                  ? 'Move secrets into environment variables and rotate any committed key.'
+                  : sig.rule === 'empty-catch-block'
+                    ? 'Log structured error context or handle the expected error explicitly.'
+                    : 'Replace with a safe, validated alternative before deploying to production.',
+        verificationMethod: 'Fix the flagged line, run unit/security tests, and re-run `!prix audit`.'
+      })
     }
   }
 

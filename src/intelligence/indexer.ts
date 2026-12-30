@@ -35,6 +35,14 @@ export interface DbRef {
   line: number
 }
 
+export interface SecuritySignal {
+  rule: string
+  severity: 'low' | 'medium' | 'high' | 'critical'
+  category: 'security' | 'database' | 'reliability'
+  line: number
+  summary: string
+}
+
 export interface IndexedFileEntry {
   filePath: string
   blobSha: string
@@ -50,6 +58,7 @@ export interface IndexedFileEntry {
   dependencies: string[]
   complexity: number
   lineCount: number
+  securitySignals?: SecuritySignal[]
 }
 
 export interface RepositoryIndexResult {
@@ -67,7 +76,7 @@ export interface RepositoryIndexResult {
 
 const MAX_INDEX_FILES = 200
 const MAX_FILE_BYTES = 100_000
-const INDEX_VERSION = 1
+const INDEX_VERSION = 2
 
 const SKIP_DIRS = [
   'node_modules/',
@@ -168,6 +177,12 @@ export function extractFileMetadata(
   const dbRefs: DbRef[] = []
   const testRefs: string[] = []
   const dependencies: string[] = []
+  const securitySignals: SecuritySignal[] = []
+  const addSignal = (s: SecuritySignal) => {
+    if (securitySignals.length < 30 && !securitySignals.some(x => x.rule === s.rule && x.line === s.line)) {
+      securitySignals.push(s)
+    }
+  }
 
   if (language === 'json' && filePath.endsWith('package.json')) {
     try {
@@ -183,10 +198,28 @@ export function extractFileMetadata(
       if (m && !line.trim().startsWith('#')) dependencies.push(m[1])
     }
   } else if (language === 'sql') {
+    const createdTables: Array<{name: string; line: number}> = []
+    const rlsTables = new Set<string>()
     lines.forEach((line, idx) => {
+      const lineNo = idx + 1
       const ddl = line.match(/\b(?:CREATE|ALTER|DROP)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
-      if (ddl) dbRefs.push({table: ddl[1].toLowerCase(), operation: 'ddl', line: idx + 1})
+      if (ddl) dbRefs.push({table: ddl[1].toLowerCase(), operation: 'ddl', line: lineNo})
+      const createTbl = line.match(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)/i)
+      if (createTbl) createdTables.push({name: createTbl[1].toLowerCase(), line: lineNo})
+      const rlsTbl = line.match(/\bALTER\s+TABLE\s+(?:public\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY/i)
+      if (rlsTbl) rlsTables.add(rlsTbl[1].toLowerCase())
+      if (/\bDROP\s+TABLE\b/i.test(line) && !/--\s*safe-drop/i.test(line)) {
+        addSignal({rule: 'sql-drop-table', severity: 'high', category: 'database', line: lineNo, summary: 'Destructive DROP TABLE statement in SQL migration'})
+      }
+      if (/\bSECURITY\s+DEFINER\b/i.test(line)) {
+        addSignal({rule: 'sql-security-definer', severity: 'high', category: 'security', line: lineNo, summary: 'SECURITY DEFINER function bypasses Row Level Security'})
+      }
     })
+    for (const tbl of createdTables) {
+      if (!rlsTables.has(tbl.name)) {
+        addSignal({rule: 'sql-missing-rls', severity: 'high', category: 'security', line: tbl.line, summary: `Table \`${tbl.name}\` created without ENABLE ROW LEVEL SECURITY`})
+      }
+    }
   } else if (['typescript', 'tsx', 'javascript', 'jsx'].includes(language)) {
     lines.forEach((line, idx) => {
       const lineNo = idx + 1
@@ -441,6 +474,35 @@ export function extractFileMetadata(
 
   if (isTestFile(filePath)) {
     testRefs.push(...imports.filter(i => i.startsWith('.') || i.startsWith('@/')).slice(0, 20))
+  } else if (['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)) {
+    // Lightweight static security & reliability signals (metadata only — never stores raw source code)
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1
+      const t = line.trim()
+      if (/^(\/\/|#|\*)/.test(t)) return
+      if (
+        (/`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i.test(line)) ||
+        (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*["']\s*\+\s*\w+/i.test(line)) ||
+        (/f["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{/i.test(line))
+      ) {
+        addSignal({rule: 'sql-string-interpolation', severity: 'critical', category: 'security', line: lineNo, summary: 'Potential SQL injection via string interpolation/concatenation'})
+      }
+      if (/\beval\s*\(|\bnew\s+Function\s*\(/.test(line)) {
+        addSignal({rule: 'dynamic-code-eval', severity: 'high', category: 'security', line: lineNo, summary: 'Dynamic code execution via eval() or new Function()'})
+      }
+      if (/dangerouslySetInnerHTML/.test(line)) {
+        addSignal({rule: 'xss-inner-html', severity: 'medium', category: 'security', line: lineNo, summary: 'Use of dangerouslySetInnerHTML requires strict sanitization'})
+      }
+      if (/\b(?:exec|execSync)\s*\(\s*`[^`]*\$\{/.test(line)) {
+        addSignal({rule: 'command-injection', severity: 'critical', category: 'security', line: lineNo, summary: 'Shell command constructed with template interpolation'})
+      }
+      if (/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/.test(line)) {
+        addSignal({rule: 'empty-catch-block', severity: 'low', category: 'reliability', line: lineNo, summary: 'Empty catch block silently swallows errors'})
+      }
+      if (/(?:api[_-]?key|secret|password|auth[_-]?token)\s*[:=]\s*["'][A-Za-z0-9+/=_-]{16,}["']/i.test(line) && !/example|placeholder|changeme|dummy|test/i.test(line)) {
+        addSignal({rule: 'hardcoded-secret', severity: 'high', category: 'security', line: lineNo, summary: 'Possible hardcoded credential or secret literal'})
+      }
+    })
   }
 
   return {
@@ -459,7 +521,8 @@ export function extractFileMetadata(
     complexity: ['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)
       ? estimateComplexity(content)
       : 0,
-    lineCount: lines.length
+    lineCount: lines.length,
+    ...(securitySignals.length ? {securitySignals} : {})
   }
 }
 
