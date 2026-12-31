@@ -133,3 +133,111 @@ export function compareContracts(
 export function extractRoutesFromIndex(entries: IndexedFileEntry[]): Array<RouteDef & {filePath: string}> {
   return entries.flatMap(e => e.routes.map(r => ({...r, filePath: e.filePath})))
 }
+
+const HTTP_CALL_RE = /\b(?:fetch|axios(?:\.(get|post|put|patch|delete|head|options))?|request|client\.(get|post|put|patch|delete)|api\.(get|post|put|patch|delete))\s*\(\s*['"`]((?:\/[A-Za-z0-9_.:{}/$-]+)|https?:\/\/[^'"`\s]+)['"`]/gi
+
+/**
+ * Extracts outbound HTTP endpoint calls from PR diff patches (for consumer repos
+ * like client SDKs / BFFs that call a producer API without declaring Express routes).
+ */
+export function extractConsumerCallsFromPatches(
+  files: Array<{filename: string; patch?: string}>,
+  repoLabel?: string
+): Array<{method: string; path: string; filePath: string; line: number; declared?: boolean}> {
+  const results: Array<{method: string; path: string; filePath: string; line: number; declared?: boolean}> = []
+  const seen = new Set<string>()
+  for (const file of files) {
+    if (!file.patch) continue
+    let currentLine = 0
+    for (const raw of file.patch.split(/\r?\n/)) {
+      const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+      if (hunk) {
+        currentLine = Number(hunk[1]) - 1
+        continue
+      }
+      if (raw.startsWith('-') && !raw.startsWith('---')) continue
+      currentLine++
+      if (raw.startsWith('+++')) continue
+      const lineText = raw.startsWith('+') ? raw.slice(1) : raw
+      HTTP_CALL_RE.lastIndex = 0
+      let m: RegExpExecArray | null
+      while ((m = HTTP_CALL_RE.exec(lineText)) !== null) {
+        let method = (m[1] || m[2] || m[3] || '').toUpperCase()
+        if (!method) {
+          const methodHint = lineText.match(/method\s*:\s*['"`](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"`]/i)
+          method = methodHint ? methodHint[1].toUpperCase() : 'GET'
+        }
+        let targetPath = m[4]
+        try {
+          if (/^https?:\/\//i.test(targetPath)) targetPath = new URL(targetPath).pathname
+        } catch {
+          continue
+        }
+        targetPath = targetPath
+          .replace(/\$\{[^}]+\}/g, ':param')
+          .replace(/\?.*$/, '')
+        if (!targetPath.startsWith('/') || targetPath === '/') continue
+        const label = repoLabel ? `${repoLabel}:${file.filename}` : file.filename
+        const key = `${method} ${targetPath} ${label}:${currentLine}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        results.push({
+          method,
+          path: targetPath,
+          filePath: label,
+          line: Math.max(1, currentLine),
+          declared: false
+        })
+      }
+    }
+  }
+  return results.slice(0, 60)
+}
+
+/**
+ * Extracts meaningful impact tokens (route segments, symbols, file stems, DB tables)
+ * from changed PR files so `!prix impact --cross-repo` inspects the actual PR diff
+ * instead of falling back to hardcoded targets.
+ */
+export function extractImpactTargetsFromPrFiles(
+  files: Array<{filename: string; patch?: string}>,
+  maxTargets = 12
+): string[] {
+  const stop = new Set([
+    'src', 'app', 'lib', 'dist', 'test', 'tests', 'index', 'main', 'server',
+    'util', 'utils', 'helper', 'helpers', 'types', 'type', 'config', 'route',
+    'routes', 'service', 'services', 'const', 'function', 'return', 'export',
+    'import', 'default', 'async', 'await', 'string', 'number', 'boolean', 'null',
+    'true', 'false', 'undefined', 'class', 'interface', 'data', 'item', 'items',
+    'value', 'result', 'error', 'response', 'request', 'handler', 'module', 'exports'
+  ])
+  const out = new Set<string>()
+  const add = (raw: string) => {
+    const clean = raw.toLowerCase().replace(/[^a-z0-9_/-]/g, '').trim()
+    if (clean.length >= 3 && !stop.has(clean)) out.add(clean)
+  }
+  for (const f of files) {
+    const stem = (f.filename.split('/').pop() || '')
+      .replace(/\.[^.]+$/, '')
+      .replace(/[._-]+/g, ' ')
+    for (const part of stem.split(/\s+/)) add(part)
+    if (!f.patch) continue
+    for (const raw of f.patch.split(/\r?\n/)) {
+      if (!raw.startsWith('+') && !raw.startsWith('-')) continue
+      if (raw.startsWith('+++') || raw.startsWith('---')) continue
+      const line = raw.slice(1)
+      const route = line.match(/['"`](\/[a-zA-Z0-9_/:{}-]{2,})['"`]/)
+      if (route) {
+        for (const seg of route[1].split('/')) {
+          if (seg && !seg.startsWith(':') && !seg.startsWith('{') && seg !== 'api') add(seg)
+        }
+      }
+      const fn = line.match(/\b(?:function|def|func|class|fn)\s+([A-Za-z_][A-Za-z0-9_]{2,})/)
+      if (fn) add(fn[1])
+      const tbl = line.match(/\b(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|FROM|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]{2,})/i)
+      if (tbl) add(tbl[1])
+    }
+    if (out.size >= maxTargets) break
+  }
+  return Array.from(out).slice(0, maxTargets)
+}

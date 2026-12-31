@@ -25,6 +25,7 @@ import {
 } from './workspaces'
 import {analyzeImpact} from './impact'
 import {compareContracts, extractRoutesFromIndex} from './contracts'
+import {loadWorkspaceLinkContext, runRoleAwareContractCheck} from './commands'
 import {reviewSqlMigrations} from './database-review'
 import {assessReleaseReadiness} from './release-readiness'
 
@@ -154,20 +155,56 @@ export function registerConnectedRoutes(router: any): void {
 
       if (action === 'impact') {
         const targets = Array.isArray(req.body.targets) ? req.body.targets.map(String) : []
+        const workspaceId =
+          typeof req.body.workspaceId === 'string' && z.uuid().safeParse(req.body.workspaceId).success
+            ? req.body.workspaceId
+            : undefined
         const local = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId)
+        const {linked} = await loadWorkspaceLinkContext(ctx.installationId, ctx.repositoryId, workspaceId)
+        const linkedRepos = []
+        for (const lr of linked) {
+          const other = await getStoredIndexEntries(lr.installationId, lr.repositoryId)
+          linkedRepos.push({
+            repoFullName: lr.repoFullName,
+            isPrivate: lr.isPrivate,
+            approved: true,
+            entries: other.entries
+          })
+        }
         const report = analyzeImpact({
           sourceRepo: ctx.repoFullName,
           sourceIsPrivate: ctx.isPrivate,
           changedTargets: targets,
-          localEntries: local.entries
+          localEntries: local.entries,
+          linkedRepos
         })
         return res.json({report})
       }
       if (action === 'contracts') {
         const producerIdx = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId)
         const expectations = Array.isArray(req.body.expectations) ? req.body.expectations : []
-        const report = compareContracts(extractRoutesFromIndex(producerIdx.entries), expectations)
-        return res.json({report})
+        if (expectations.length > 0) {
+          const report = compareContracts(extractRoutesFromIndex(producerIdx.entries), expectations)
+          return res.json({report})
+        }
+        const workspaceId =
+          typeof req.body.workspaceId === 'string' && z.uuid().safeParse(req.body.workspaceId).success
+            ? req.body.workspaceId
+            : undefined
+        const outcome = await runRoleAwareContractCheck({
+          repoFullName: ctx.repoFullName,
+          repositoryId: ctx.repositoryId,
+          installationId: ctx.installationId,
+          isPrivate: ctx.isPrivate,
+          entries: producerIdx.entries,
+          workspaceId,
+          redactPrivate: false
+        })
+        return res.json({
+          report: outcome.report,
+          mode: outcome.mode,
+          linkedPeerCount: outcome.linkedPeerCount
+        })
       }
       if (action === 'db-review') {
         const migrations = Array.isArray(req.body.migrations) ? req.body.migrations : []

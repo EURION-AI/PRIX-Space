@@ -45,7 +45,7 @@ import {handleConnectedCommand} from './commands'
 import {assessReleaseReadiness, formatReleaseReadinessMarkdown} from './release-readiness'
 import {reviewSqlMigrations} from './database-review'
 import {analyzeImpact, formatImpactForPrComment} from './impact'
-import {compareContracts} from './contracts'
+import {compareContracts, extractConsumerCallsFromPatches, extractImpactTargetsFromPrFiles} from './contracts'
 
 const mockDb = db.query as jest.Mock
 const mockAccount = currentAccount as jest.Mock
@@ -333,8 +333,8 @@ describe('connected/routes and connected/commands', () => {
       if (typeof sql === 'string' && sql.includes('wr2.role')) {
         return {
           rows: [
-            {repo_full_name: 'alice/web', repository_id: 202, is_private: false, installation_id: 55, role: 'consumer'},
-            {repo_full_name: 'alice/secret-ops', repository_id: 303, is_private: true, installation_id: 55, role: 'shared'}
+            {current_role: 'producer', repo_full_name: 'alice/web', repository_id: 202, is_private: false, installation_id: 55, role: 'consumer'},
+            {current_role: 'producer', repo_full_name: 'alice/secret-ops', repository_id: 303, is_private: true, installation_id: 55, role: 'shared'}
           ]
         }
       }
@@ -347,5 +347,102 @@ describe('connected/routes and connected/commands', () => {
     expect(contractBody).toContain('alice/web')
     expect(contractBody).not.toContain('alice/secret-ops')
     expect(contractBody).toContain('Privacy notice')
+  })
+
+  test('extracts real PR diff targets and consumer calls, avoids role inversion & private 0-route FPs, and uses PR head SHA', async () => {
+    const targets = extractImpactTargetsFromPrFiles([
+      {
+        filename: 'src/routes/catalog.ts',
+        patch: '@@ -1,2 +1,4 @@\n-app.get("/api/products", list)\n+app.get("/api/catalog/products", listCatalog)\n+CREATE TABLE catalog_items (id uuid);'
+      }
+    ])
+    expect(targets).toEqual(expect.arrayContaining(['catalog', 'products', 'catalog_items']))
+
+    const calls = extractConsumerCallsFromPatches([
+      {
+        filename: 'src/client.js',
+        patch: "@@ -1,2 +1,3 @@\n+await axios.post('/orders/123/void', {})\n+await api.put(`/orders/${id}/refund`, {})"
+      }
+    ], 'alice/R2')
+    expect(calls.map(c => `${c.method} ${c.path}`)).toEqual(['POST /orders/123/void', 'PUT /orders/:param/refund'])
+
+    // Consumer role (R2) checks linked producer without flipping into producer
+    const createComment = jest.fn().mockResolvedValue({data: {id: 1}})
+    const prHeadSha = 'c'.repeat(40)
+    mockDb.mockImplementation(async (sql: string) => {
+      if (typeof sql === 'string' && sql.includes('wr2.role')) {
+        return {rows: [{current_role: 'consumer', repo_full_name: 'alice/gng', repository_id: 202, is_private: false, installation_id: 55, role: 'producer'}]}
+      }
+      if (typeof sql === 'string' && sql.includes('FROM public.repo_index_entries')) {
+        return {
+          rows: [{
+            file_path: 'src/api.js', blob_sha: 'b', language: 'javascript', byte_size: 100,
+            imports: [], exports: [], symbols: [], calls: [],
+            routes: [{method: 'POST', path: '/orders/:id/cancel', line: 10}],
+            db_refs: [], test_refs: [], dependencies: [], complexity: 1, line_count: 20
+          }]
+        }
+      }
+      return {rows: []}
+    })
+    await handleConnectedCommand({
+      payload: {
+        repository: {id: 101, full_name: 'alice/R2', owner: {id: 7}},
+        issue: {number: 6, pull_request: {}},
+        comment: {id: 12, user: {login: 'alice', id: 7}}
+      },
+      repo: () => ({owner: 'alice', repo: 'R2'}),
+      octokit: {
+        issues: {createComment},
+        pulls: {
+          get: jest.fn().mockResolvedValue({data: {head: {sha: prHeadSha}}}),
+          listFiles: jest.fn().mockResolvedValue({
+            data: [{filename: 'src/client.js', patch: "@@ -1,1 +1,2 @@\n+await api.post('/orders/123/void', {})"}]
+          })
+        }
+      }
+    }, {isPrixCommand: true, command: 'contracts', args: [], rawCommand: '!prix contracts'})
+    const r2Body = createComment.mock.calls.at(-1)[0].body
+    expect(r2Body).toContain(prHeadSha.slice(0, 8))
+    expect(r2Body).toContain('**Role:** `consumer`')
+    expect(r2Body).toContain('`breaking`')
+    expect(r2Body).toContain('POST /orders/123/void')
+
+    // Shared 0-route repo (private) never impersonates a producer
+    mockDb.mockImplementation(async (sql: string) => {
+      if (typeof sql === 'string' && sql.includes('wr2.role')) {
+        return {rows: [{current_role: 'shared', repo_full_name: 'alice/R2', repository_id: 202, is_private: false, installation_id: 55, role: 'consumer'}]}
+      }
+      if (typeof sql === 'string' && sql.includes('FROM public.repo_index_entries')) {
+        return {
+          rows: [{
+            file_path: 'src/tolerance.js', blob_sha: 'b', language: 'javascript', byte_size: 50,
+            imports: [], exports: ['tolerance'], symbols: [], calls: [],
+            routes: [], db_refs: [], test_refs: [], dependencies: [], complexity: 1, line_count: 10
+          }]
+        }
+      }
+      return {rows: []}
+    })
+    await handleConnectedCommand({
+      payload: {
+        repository: {id: 101, full_name: 'alice/private', owner: {id: 7}},
+        issue: {number: 2, pull_request: {}},
+        comment: {id: 13, user: {login: 'alice', id: 7}}
+      },
+      repo: () => ({owner: 'alice', repo: 'private'}),
+      octokit: {
+        issues: {createComment},
+        pulls: {
+          get: jest.fn().mockResolvedValue({data: {head: {sha: prHeadSha}}}),
+          listFiles: jest.fn().mockResolvedValue({data: []})
+        }
+      }
+    }, {isPrixCommand: true, command: 'contracts', args: [], rawCommand: '!prix contracts'})
+    const privBody = createComment.mock.calls.at(-1)[0].body
+    expect(privBody).toContain('shared-no-routes')
+    expect(privBody).toContain('0 HTTP routes')
+    expect(privBody).not.toContain('BREAKING')
+    mockDb.mockResolvedValue({rows: [], rowCount: 0})
   })
 })
