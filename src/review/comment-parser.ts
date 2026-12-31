@@ -145,26 +145,39 @@ export async function parseExistingReviewContext(
   )
 
   try {
-    const reviewComments: any[] = []
-    for (let page = 1; page <= 3; page++) {
-      const {data} = await octokit.pulls.listReviewComments({
+    // Fetch page 1 of review comments and issue comments in parallel
+    const [firstPage, issueCommentsRes] = await Promise.all([
+      octokit.pulls.listReviewComments({
         owner,
         repo,
         pull_number: prNumber,
-        per_page: 100,
-        ...(page > 1 ? {page} : {})
+        per_page: 100
+      }),
+      octokit.issues.listComments({
+        owner,
+        repo,
+        issue_number: prNumber,
+        per_page: 100
       })
-      if (!Array.isArray(data) || data.length === 0) break
-      reviewComments.push(...data)
-      if (data.length < 100) break
+    ])
+
+    const reviewComments: any[] = Array.isArray(firstPage?.data) ? [...firstPage.data] : []
+    if (reviewComments.length === 100) {
+      for (let page = 2; page <= 3; page++) {
+        const {data} = await octokit.pulls.listReviewComments({
+          owner,
+          repo,
+          pull_number: prNumber,
+          per_page: 100,
+          page
+        })
+        if (!Array.isArray(data) || data.length === 0) break
+        reviewComments.push(...data)
+        if (data.length < 100) break
+      }
     }
 
-    const {data: issueComments} = await octokit.issues.listComments({
-      owner,
-      repo,
-      issue_number: prNumber,
-      per_page: 100
-    })
+    const issueComments = issueCommentsRes?.data || []
 
     const suggestions: VerifiedSuggestion[] = []
 
