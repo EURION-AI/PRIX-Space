@@ -97,10 +97,14 @@ export async function runRoleAwareContractCheck(input: {
     let redactedPrivateCount = 0
     let unindexedCount = 0
 
-    for (const p of producers) {
+    const peerIndexes = await Promise.all(
+      producers.map(p => getStoredIndexEntries(p.installationId, p.repositoryId))
+    )
+    for (let i = 0; i < producers.length; i++) {
+      const p = producers[i]
+      const other = peerIndexes[i]
       if (input.redactPrivate && !input.isPrivate && p.isPrivate) redactedPrivateCount++
       else visiblePeers.push(p.repoFullName)
-      const other = await getStoredIndexEntries(p.installationId, p.repositoryId)
       if (!other.entries.length) {
         unindexedCount++
         continue
@@ -170,10 +174,14 @@ export async function runRoleAwareContractCheck(input: {
   let redactedPrivateCount = 0
   let unindexedCount = 0
 
-  for (const lr of candidateConsumers) {
+  const consumerIndexes = await Promise.all(
+    candidateConsumers.map(lr => getStoredIndexEntries(lr.installationId, lr.repositoryId))
+  )
+  for (let i = 0; i < candidateConsumers.length; i++) {
+    const lr = candidateConsumers[i]
+    const other = consumerIndexes[i]
     if (input.redactPrivate && !input.isPrivate && lr.isPrivate) redactedPrivateCount++
     else visiblePeers.push(lr.repoFullName)
-    const other = await getStoredIndexEntries(lr.installationId, lr.repositoryId)
     if (!other.entries.length) {
       unindexedCount++
       continue
@@ -307,15 +315,17 @@ export async function handleConnectedCommand(context: any, parsed: ParsedCommand
 
       if (crossRepo) {
         const {linked} = await loadWorkspaceLinkContext(effectiveCtx.installationId, effectiveCtx.repositoryId)
-        for (const lr of linked) {
-          const other = await getStoredIndexEntries(lr.installationId, lr.repositoryId)
+        const otherIndexes = await Promise.all(
+          linked.map(lr => getStoredIndexEntries(lr.installationId, lr.repositoryId))
+        )
+        linked.forEach((lr, idx) => {
           linkedRepos.push({
             repoFullName: lr.repoFullName,
             isPrivate: lr.isPrivate,
             approved: true,
-            entries: other.entries
+            entries: otherIndexes[idx].entries
           })
-        }
+        })
       }
 
       if (!targets.length) {

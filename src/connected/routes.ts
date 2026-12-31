@@ -161,7 +161,10 @@ export function registerConnectedRoutes(router: any): void {
           typeof req.body.workspaceId === 'string' && z.uuid().safeParse(req.body.workspaceId).success
             ? req.body.workspaceId
             : undefined
-        const local = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId)
+        const [local, linkCtx] = await Promise.all([
+          getStoredIndexEntries(ctx.installationId, ctx.repositoryId),
+          loadWorkspaceLinkContext(ctx.installationId, ctx.repositoryId, workspaceId)
+        ])
         const derivedTargets = new Set<string>()
         if (!explicitTargets.length) {
           for (const e of local.entries) {
@@ -176,17 +179,16 @@ export function registerConnectedRoutes(router: any): void {
           }
         }
         const targets = explicitTargets.length ? explicitTargets : Array.from(derivedTargets).slice(0, 12)
-        const {linked} = await loadWorkspaceLinkContext(ctx.installationId, ctx.repositoryId, workspaceId)
-        const linkedRepos = []
-        for (const lr of linked) {
-          const other = await getStoredIndexEntries(lr.installationId, lr.repositoryId)
-          linkedRepos.push({
-            repoFullName: lr.repoFullName,
-            isPrivate: lr.isPrivate,
-            approved: true,
-            entries: other.entries
-          })
-        }
+        const {linked} = linkCtx
+        const linkedIndexes = await Promise.all(
+          linked.map(lr => getStoredIndexEntries(lr.installationId, lr.repositoryId))
+        )
+        const linkedRepos = linked.map((lr, idx) => ({
+          repoFullName: lr.repoFullName,
+          isPrivate: lr.isPrivate,
+          approved: true,
+          entries: linkedIndexes[idx].entries
+        }))
         const report = analyzeImpact({
           sourceRepo: ctx.repoFullName,
           sourceIsPrivate: ctx.isPrivate,
