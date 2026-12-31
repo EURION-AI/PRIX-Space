@@ -29,6 +29,24 @@ export interface AutonomousPlan {
   verificationSteps: string[]
 }
 
+function readNumEnv(name: string, fallback: number, min: number, max: number): number {
+  const parsed = Number(process.env[name])
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(min, Math.min(parsed, max))
+}
+
+export function getAutonomousDefaults(kind: 'heal' | 'implement') {
+  return {
+    estimatedCostUsd:
+      kind === 'heal'
+        ? readNumEnv('PRIX_AUTONOMOUS_HEAL_COST_USD', 0.35, 0, 2)
+        : readNumEnv('PRIX_AUTONOMOUS_IMPLEMENT_COST_USD', 0.5, 0, 2),
+    maxIterations: Math.floor(readNumEnv('PRIX_AUTONOMOUS_MAX_ITERATIONS', 3, 1, 10)),
+    maxFiles: Math.floor(readNumEnv('PRIX_AUTONOMOUS_MAX_FILES', 5, 1, 20)),
+    maxPatchBytes: Math.floor(readNumEnv('PRIX_AUTONOMOUS_MAX_PATCH_BYTES', 24000, 1000, 100000))
+  }
+}
+
 export function hashPlan(plan: AutonomousPlan): string {
   return createHash('sha256').update(JSON.stringify(plan)).digest('hex')
 }

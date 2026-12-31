@@ -8,7 +8,7 @@
 import type {ParsedCommand} from '../command-parser'
 import {authorizeUserRepo, IntelligenceAuthError, verifyCollaboratorAdminAccess, verifyCollaboratorWriteAccess} from '../intelligence/auth'
 import {getStoredIndexEntries, indexRepository} from '../intelligence/indexer'
-import {createAutonomousRun, traceFeatureCompleteness} from './workflows'
+import {createAutonomousRun, getAutonomousDefaults, traceFeatureCompleteness} from './workflows'
 
 export async function handleAutonomousCommand(context: any, parsed: ParsedCommand): Promise<void> {
   const {repository, issue, comment} = context.payload
@@ -92,6 +92,7 @@ export async function handleAutonomousCommand(context: any, parsed: ParsedComman
     }
 
     const kind = parsed.command === 'heal' ? 'heal' : 'implement'
+    const defaults = getAutonomousDefaults(kind)
     const plan = {
       kind: kind as 'heal' | 'implement',
       baseSha: ctx.commitSha,
@@ -101,11 +102,8 @@ export async function handleAutonomousCommand(context: any, parsed: ParsedComman
           ? `Bounded self-healing plan for #${issueNumber} pinned to commit ${ctx.commitSha.slice(0, 8)}.`
           : `Bounded issue-to-implementation plan for #${issueNumber} pinned to commit ${ctx.commitSha.slice(0, 8)}.`,
       acceptanceCriteria: [issue.title || 'Satisfy linked issue acceptance criteria'],
-      affectedFiles: stored.entries.slice(0, 5).map(e => e.filePath),
-      estimatedCostUsd: kind === 'heal' ? 0.35 : 0.5,
-      maxIterations: 3,
-      maxFiles: 5,
-      maxPatchBytes: 24000,
+      affectedFiles: stored.entries.slice(0, defaults.maxFiles).map(e => e.filePath),
+      ...defaults,
       verificationSteps: ['Generate regression test', 'Run isolated build & tests', 'Open draft PR for human review']
     }
     const created = await createAutonomousRun({

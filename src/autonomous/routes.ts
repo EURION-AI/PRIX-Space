@@ -7,7 +7,7 @@ import {db} from '../supabase'
 import {getSessionFromRequest} from '../auth/session'
 import {authorizeUserRepo, IntelligenceAuthError} from '../intelligence/auth'
 import {getStoredIndexEntries} from '../intelligence/indexer'
-import {approveAutonomousRun, createAutonomousRun, traceFeatureCompleteness} from './workflows'
+import {approveAutonomousRun, createAutonomousRun, getAutonomousDefaults, traceFeatureCompleteness} from './workflows'
 
 export function registerAutonomousRoutes(router: any): void {
   router.post('/autonomous/runs', async (req: any, res: any) => {
@@ -48,6 +48,7 @@ export function registerAutonomousRoutes(router: any): void {
 
       if (action === 'plan') {
         const kind = req.body.kind === 'implement' ? 'implement' : 'heal'
+        const defaults = getAutonomousDefaults(kind)
         const created = await createAutonomousRun({
           githubId: session.githubId,
           installationId: ctx.installationId,
@@ -64,10 +65,10 @@ export function registerAutonomousRoutes(router: any): void {
             affectedFiles: Array.isArray(req.body.affectedFiles)
               ? req.body.affectedFiles.filter((s: unknown) => typeof s === 'string' && s.trim()).map((s: string) => s.trim().slice(0, 200)).slice(0, 10)
               : [],
-            estimatedCostUsd: Number(req.body.maxCostUsd ?? 0.35),
-            maxIterations: Number(req.body.maxIterations ?? 3),
-            maxFiles: Number(req.body.maxFiles ?? 5),
-            maxPatchBytes: 24000,
+            estimatedCostUsd: Number(req.body.maxCostUsd ?? defaults.estimatedCostUsd),
+            maxIterations: Number(req.body.maxIterations ?? defaults.maxIterations),
+            maxFiles: Number(req.body.maxFiles ?? defaults.maxFiles),
+            maxPatchBytes: defaults.maxPatchBytes,
             verificationSteps: ['Regression test', 'Isolated build & test', 'Draft PR review']
           }
         })
