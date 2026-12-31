@@ -40,6 +40,8 @@ export interface AutofixOptions {
   maxSeverity?: 'minor' | 'major'
   // Whether to perform a dry run (no changes applied)
   dryRun?: boolean
+  // Per-finding LLM call timeout in milliseconds (default: env PRIX_AUTOFIX_TIMEOUT_MS or 45000)
+  timeoutMs?: number
 }
 
 export interface AutofixResult {
@@ -91,12 +93,26 @@ export async function processIssueForAutofix(
 
   // Step 4: Call LLM to generate patch
   let generatedCode: string | null = null
+  const timeoutMs =
+    options.timeoutMs ??
+    (Number(process.env.PRIX_AUTOFIX_TIMEOUT_MS) || 45_000)
 
   try {
-    // Use your existing Bot class
-    const [response] = await llmClient.chat(
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const chatPromise = llmClient.chat(
       `${prompt.systemPrompt}\n\n${prompt.userPrompt}`,
       {}
+    )
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`LLM request timed out after ${timeoutMs}ms`)),
+        timeoutMs
+      )
+    })
+    const [response] = await Promise.race([chatPromise, timeoutPromise]).finally(
+      () => {
+        if (timer) clearTimeout(timer)
+      }
     )
 
     generatedCode = cleanLLMResponse(response)
@@ -304,7 +320,7 @@ export function classifyIssue(
 
   // Security patterns
   if (
-    /\b(sql injection|xss|unsafe eval|injection|escape|sanitize|auth|permission|csrf|cve)\b/.test(
+    /\b(sql injection|sqli|xss|unsafe eval|injection|escape|sanitize|auth|permission|csrf|cve|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|secret|rls|row level security|security definer|ssrf|path traversal|zip slip|idor|deserializ)\b/.test(
       text
     )
   ) {

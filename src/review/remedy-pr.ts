@@ -6,6 +6,10 @@ import {Options} from '../options'
 import {octokit} from '../octokit'
 import {als} from '../context'
 import {trackEvent, trackError} from '../analytics/events'
+import {
+  renderLedgerMarkdown,
+  type LedgerSummary
+} from '../autofix/safety-gate'
 
 const error: (msg: string) => void = console.error
 const info: (msg: string) => void = console.log
@@ -19,6 +23,7 @@ export interface VerifiedSuggestion {
   suggestion?: string
   remedy?: string
   confidence?: number
+  deterministic?: boolean
   severity?: 'critical' | 'major' | 'minor' | 'info'
   astValid?: boolean
   validationConfidence?: 'strong' | 'partial' | 'failed'
@@ -30,6 +35,11 @@ export interface CreateRemedyPROptions {
   options: Options
   forceDraft?: boolean
   suppressFeedbackComment?: boolean
+  /** When true, caller already created per-finding atomic commits on branchName. */
+  preCommitted?: boolean
+  branchName?: string
+  ledger?: LedgerSummary
+  mode?: 'default' | 'all'
   prData: {
     number: number
     baseBranch: string
@@ -150,13 +160,17 @@ export const createRemedyPR = async ({
   suggestions,
   forceDraft = false,
   suppressFeedbackComment = false,
+  preCommitted = false,
+  branchName: branchOverride,
+  ledger,
+  mode = 'default',
   prData
 }: CreateRemedyPROptions): Promise<CreateRemedyPRResult> => {
-  const nonGeneratedSuggestions = suggestions.filter(
-    s => !isGeneratedFile(s.filename)
-  )
+  const nonGeneratedSuggestions = preCommitted
+    ? suggestions
+    : suggestions.filter(s => !isGeneratedFile(s.filename))
 
-  if (suggestions.length !== nonGeneratedSuggestions.length) {
+  if (!preCommitted && suggestions.length !== nonGeneratedSuggestions.length) {
     const skippedCount = suggestions.length - nonGeneratedSuggestions.length
     console.log(
       `AUTO_FIX_SAFETY: Skipped ${skippedCount} suggestions for generated files`
@@ -168,7 +182,7 @@ export const createRemedyPR = async ({
     }
   }
 
-  if (nonGeneratedSuggestions.length === 0) {
+  if (!preCommitted && nonGeneratedSuggestions.length === 0) {
     warning('AUTO_FIX_SKIPPED: All suggestions target generated files')
     return {success: false, error: 'All suggestions target generated files'}
   }
@@ -183,7 +197,7 @@ export const createRemedyPR = async ({
   } = prData
   const repoFullName = `${owner}/${repoName}`
 
-  if (commitSHA && isAlreadyProcessed(repoFullName, commitSHA)) {
+  if (!preCommitted && commitSHA && isAlreadyProcessed(repoFullName, commitSHA)) {
     info(
       `⏭️ Already processed commit ${commitSHA.substring(0, 7)} for ${repoFullName}, skipping duplicate work`
     )
@@ -193,27 +207,29 @@ export const createRemedyPR = async ({
   const shortSHA = commitSHA
     ? commitSHA.substring(0, 7)
     : Date.now().toString(36)
-  const branchName = `prix/fix/pr-${prNumber}-${shortSHA}`
+  const branchName = branchOverride || `prix/fix/pr-${prNumber}-${shortSHA}`
 
   info(
-    `🔧 PR Setup: owner=${owner}, repo=${repoName}, branch=${branchName}, base=${baseBranch}`
+    `🔧 PR Setup: owner=${owner}, repo=${repoName}, branch=${branchName}, base=${baseBranch}${preCommitted ? ' (per-finding commits)' : ''}`
   )
 
   const store = als.getStore()
   const workingDir = store?.workingDir || process.cwd()
 
-  const validSuggestions = filteredSuggestions.filter(s => {
-    if (s.astValid === false && s.validationConfidence === 'failed') {
-      info(`⏭️ Skipping failed fix for ${s.filename}:${s.startLine}`)
-      return false
-    }
-    if (s.validationConfidence === 'partial') {
-      info(
-        `⚠️ Partial validation for ${s.filename}:${s.startLine} - will include with review note`
-      )
-    }
-    return true
-  })
+  const validSuggestions = preCommitted
+    ? filteredSuggestions
+    : filteredSuggestions.filter(s => {
+        if (s.astValid === false && s.validationConfidence === 'failed') {
+          info(`⏭️ Skipping failed fix for ${s.filename}:${s.startLine}`)
+          return false
+        }
+        if (s.validationConfidence === 'partial') {
+          info(
+            `⚠️ Partial validation for ${s.filename}:${s.startLine} - will include with review note`
+          )
+        }
+        return true
+      })
 
   const strongFixes = validSuggestions.filter(
     s => s.validationConfidence === 'strong'
@@ -225,7 +241,7 @@ export const createRemedyPR = async ({
     partialFixes.length > 0 || strongFixes.length === 0
   const createDraft = forceDraft || hasValidationIssues
 
-  if (validSuggestions.length === 0) {
+  if (!preCommitted && validSuggestions.length === 0) {
     info('⚠️ No valid fixes to create PR (all failed validation)')
     await postAutoPRFeedback(
       owner,
@@ -246,128 +262,130 @@ export const createRemedyPR = async ({
   try {
     prixExec('git rev-parse --is-inside-work-tree')
 
-    const hasLocalChanges =
-      prixExec('git status --porcelain').toString().trim().length > 0
-    if (hasLocalChanges) {
-      info('🔒 Stashing uncommitted changes before branch switch...')
-      try {
-        prixExec('git stash push --include-untracked -m "prix-auto-stash"')
-      } catch (stashErr) {
-        warning(`⚠️ Could not stash changes: ${stashErr}`)
-      }
-    }
-
-    info('🔄 Fetching remote origin...')
-    prixExec('git fetch origin')
-
-    try {
-      const hasRemoteBranch =
-        prixExec(`git ls-remote --heads origin ${quote(branchName)}`)
-          .toString()
-          .trim().length > 0
-      if (!hasRemoteBranch) {
-        throw new Error('Remote remedy branch does not exist yet')
-      }
-      prixExec(`git checkout ${quote(branchName)}`)
-      prixExec(`git reset --hard origin/${branchName}`)
-    } catch {
-      try {
-        if (commitSHA) {
-          try {
-            const fetchSource = prData.headCloneUrl || 'origin'
-            prixExec(`git fetch --depth=1 ${quote(fetchSource)} ${commitSHA}`)
-          } catch {
-            prixExec('git fetch origin')
-          }
-          prixExec(`git checkout ${quote(commitSHA)}`)
-        } else {
-          prixExec(`git checkout ${quote(baseBranch)}`)
+    if (!preCommitted) {
+      const hasLocalChanges =
+        prixExec('git status --porcelain').toString().trim().length > 0
+      if (hasLocalChanges) {
+        info('🔒 Stashing uncommitted changes before branch switch...')
+        try {
+          prixExec('git stash push --include-untracked -m "prix-auto-stash"')
+        } catch (stashErr) {
+          warning(`⚠️ Could not stash changes: ${stashErr}`)
         }
+      }
+
+      info('🔄 Fetching remote origin...')
+      prixExec('git fetch origin')
+
+      try {
+        const hasRemoteBranch =
+          prixExec(`git ls-remote --heads origin ${quote(branchName)}`)
+            .toString()
+            .trim().length > 0
+        if (!hasRemoteBranch) {
+          throw new Error('Remote remedy branch does not exist yet')
+        }
+        prixExec(`git checkout ${quote(branchName)}`)
+        prixExec(`git reset --hard origin/${branchName}`)
       } catch {
-        prixExec(`git fetch origin ${quote(baseBranch)}`)
-        prixExec(
-          `git checkout -b ${quote(baseBranch)} origin/${quote(baseBranch)}`
-        )
-      }
-      prixExec(`git checkout -b ${quote(branchName)}`)
-    }
-
-    prixExec(`git config user.name "github-actions[bot]"`)
-    prixExec(
-      `git config user.email "github-actions[bot]@users.noreply.github.com"`
-    )
-
-    const suggestionsByFile: Record<string, Array<VerifiedSuggestion>> = {}
-    for (const s of validSuggestions) {
-      if (!suggestionsByFile[s.filename]) suggestionsByFile[s.filename] = []
-      suggestionsByFile[s.filename].push(s)
-    }
-
-    const modifiedFiles: string[] = []
-    for (const filename of Object.keys(suggestionsByFile)) {
-      const absFilename = path.resolve(workingDir, filename)
-      if (!fs.existsSync(absFilename)) {
-        warning(`⚠️ File ${filename} not found, skipping.`)
-        continue
-      }
-
-      const fileSuggestions = suggestionsByFile[filename]
-      const fullPatchedItems = fileSuggestions.filter(s => s.fullPatchedContent)
-      const fullPatch =
-        fullPatchedItems.length > 0
-          ? fullPatchedItems[fullPatchedItems.length - 1].fullPatchedContent
-          : undefined
-      const content = fullPatch || fs.readFileSync(absFilename, 'utf8')
-      const lines = content.split('\n')
-
-      const sortedSuggestions = [...fileSuggestions].sort(
-        (a, b) => b.startLine - a.startLine
-      )
-      for (const s of sortedSuggestions) {
-        if (fullPatch) continue
-        const fixContent = s.suggestion || s.remedy || ''
-        if (!fixContent.trim()) {
-          warning(
-            `Skipping suggestion with empty remedy content at line ${s.startLine}`
+        try {
+          if (commitSHA) {
+            try {
+              const fetchSource = prData.headCloneUrl || 'origin'
+              prixExec(`git fetch --depth=1 ${quote(fetchSource)} ${commitSHA}`)
+            } catch {
+              prixExec('git fetch origin')
+            }
+            prixExec(`git checkout ${quote(commitSHA)}`)
+          } else {
+            prixExec(`git checkout ${quote(baseBranch)}`)
+          }
+        } catch {
+          prixExec(`git fetch origin ${quote(baseBranch)}`)
+          prixExec(
+            `git checkout -b ${quote(baseBranch)} origin/${quote(baseBranch)}`
           )
+        }
+        prixExec(`git checkout -b ${quote(branchName)}`)
+      }
+
+      prixExec(`git config user.name "github-actions[bot]"`)
+      prixExec(
+        `git config user.email "github-actions[bot]@users.noreply.github.com"`
+      )
+
+      const suggestionsByFile: Record<string, Array<VerifiedSuggestion>> = {}
+      for (const s of validSuggestions) {
+        if (!suggestionsByFile[s.filename]) suggestionsByFile[s.filename] = []
+        suggestionsByFile[s.filename].push(s)
+      }
+
+      const modifiedFiles: string[] = []
+      for (const filename of Object.keys(suggestionsByFile)) {
+        const absFilename = path.resolve(workingDir, filename)
+        if (!fs.existsSync(absFilename)) {
+          warning(`⚠️ File ${filename} not found, skipping.`)
           continue
         }
-        lines.splice(s.startLine - 1, s.endLine - s.startLine + 1, fixContent)
+
+        const fileSuggestions = suggestionsByFile[filename]
+        const fullPatchedItems = fileSuggestions.filter(s => s.fullPatchedContent)
+        const fullPatch =
+          fullPatchedItems.length > 0
+            ? fullPatchedItems[fullPatchedItems.length - 1].fullPatchedContent
+            : undefined
+        const content = fullPatch || fs.readFileSync(absFilename, 'utf8')
+        const lines = content.split('\n')
+
+        const sortedSuggestions = [...fileSuggestions].sort(
+          (a, b) => b.startLine - a.startLine
+        )
+        for (const s of sortedSuggestions) {
+          if (fullPatch) continue
+          const fixContent = s.suggestion || s.remedy || ''
+          if (!fixContent.trim()) {
+            warning(
+              `Skipping suggestion with empty remedy content at line ${s.startLine}`
+            )
+            continue
+          }
+          lines.splice(s.startLine - 1, s.endLine - s.startLine + 1, fixContent)
+        }
+
+        fs.writeFileSync(absFilename, lines.join('\n'))
+        modifiedFiles.push(filename)
+        info(`✅ Applied ${fileSuggestions.length} fix(es) to ${filename}`)
       }
 
-      fs.writeFileSync(absFilename, lines.join('\n'))
-      modifiedFiles.push(filename)
-      info(`✅ Applied ${fileSuggestions.length} fix(es) to ${filename}`)
-    }
-
-    if (modifiedFiles.length === 0) {
-      await postAutoPRFeedback(
-        owner,
-        repoName,
-        prNumber,
-        '⚠️ **No changes applied**\n\nCould not apply any fixes. Files may not exist or changes already present.'
-      )
-      return {success: false, error: 'No files were modified'}
-    }
-
-    prixExec(`git add ${modifiedFiles.map(quote).join(' ')}`)
-    const statusOutput = prixExec('git status --porcelain').toString().trim()
-    if (statusOutput.length === 0) {
-      await postAutoPRFeedback(
-        owner,
-        repoName,
-        prNumber,
-        'ℹ️ **No changes needed**\n\nThe files are already in the desired state. No PR created.'
-      )
-      return {
-        success: false,
-        error: 'No changes to commit (files already in desired state)'
+      if (modifiedFiles.length === 0) {
+        await postAutoPRFeedback(
+          owner,
+          repoName,
+          prNumber,
+          '⚠️ **No changes applied**\n\nCould not apply any fixes. Files may not exist or changes already present.'
+        )
+        return {success: false, error: 'No files were modified'}
       }
-    }
 
-    prixExec(
-      `git commit -m ${quote(`[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`)}`
-    )
+      prixExec(`git add ${modifiedFiles.map(quote).join(' ')}`)
+      const statusOutput = prixExec('git status --porcelain').toString().trim()
+      if (statusOutput.length === 0) {
+        await postAutoPRFeedback(
+          owner,
+          repoName,
+          prNumber,
+          'ℹ️ **No changes needed**\n\nThe files are already in the desired state. No PR created.'
+        )
+        return {
+          success: false,
+          error: 'No changes to commit (files already in desired state)'
+        }
+      }
+
+      prixExec(
+        `git commit -m ${quote(`[PRIX AUTO-FIX] Automated fixes for PR #${prNumber}`)}`
+      )
+    }
 
     try {
       let remoteExists = false
@@ -438,9 +456,13 @@ export const createRemedyPR = async ({
       ? `[Draft] AI-generated fixes for PR #${prNumber}`
       : `AI-generated fixes for PR #${prNumber}`
 
+    const ledgerSection = ledger
+      ? `\n\n${renderLedgerMarkdown(ledger, mode)}`
+      : ''
+
     const prBody = `## 🤖 PRIX Auto-Fix for PR #${prNumber}
 
-${confidenceEmoji} ${confidenceLabel} — ${totalFixes} fix${totalFixes === 1 ? '' : 'es'} across ${totalFiles} file${totalFiles === 1 ? '' : 's'}
+${confidenceEmoji} ${confidenceLabel} — ${totalFixes} fix${totalFixes === 1 ? '' : 'es'} across ${totalFiles} file${totalFiles === 1 ? '' : 's'}${preCommitted ? ' (one atomic commit per finding — revert any single commit with one click)' : ''}
 
 ### 🔧 Fixes Applied
 
@@ -462,10 +484,10 @@ ${
         ? `${strongFixes.length} fix(es) passed syntax verification and ${partialFixes.length} are partially verified. Please review and run tests before merging.`
         : 'Patches passed lightweight checks. Please review and run tests before merging.'
       : 'Validation incomplete — review changes and run tests before merging.'
-}
+}${ledgerSection}
 
 ### 📋 Next Steps
-1. Review changes in each file
+1. Review each finding commit independently (revert any single commit if needed)
 2. Run tests to verify behavior
 3. Check compilation
 4. Merge when confident

@@ -27,6 +27,8 @@ export interface IssueDetails {
   remedyHint?: string
   /** Optional compact PR summary / walkthrough digest for broader context. */
   summaryContext?: string
+  /** Optional validation error from the previous failed patch attempt (retry only). */
+  retryFeedback?: string
 }
 
 export interface AutofixPrompt {
@@ -149,6 +151,12 @@ function buildUserPrompt(
     if (summaryDigest) {
       parts.push(`PR Summary note: ${summaryDigest}`)
     }
+    parts.push('')
+  }
+
+  if (issue.retryFeedback && issue.retryFeedback.trim()) {
+    parts.push(`PREVIOUS ATTEMPT FAILED VALIDATION — FIX THIS EXACT ERROR:`)
+    parts.push(issue.retryFeedback.trim().slice(0, 1200))
     parts.push('')
   }
 
