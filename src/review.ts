@@ -1335,7 +1335,7 @@ ${preview}
 
             // Parse review into structured issue for autofix
             // Use clean structured fields when available, NOT the formatted markdown comment
-            const issueSeverity: 'critical' | 'major' | 'minor' | 'info' = [
+            let issueSeverity: 'critical' | 'major' | 'minor' | 'info' = [
               'critical',
               'major',
               'minor',
@@ -1343,6 +1343,14 @@ ${preview}
             ].includes(review.severity || '')
               ? (review.severity as 'critical' | 'major' | 'minor' | 'info')
               : 'minor'
+            // Deterministic severity floor: prevent models from under-rating textbook critical vulns
+            const sevBlob = `${review.type || ''} ${review.title || ''} ${review.description || ''} ${review.comment || ''}`
+            if (
+              issueSeverity !== 'critical' &&
+              /\b(sql\s*injection|sqli|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|yaml\.load|unsafe\s+deserialization|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|timing[- ]unsafe|hmac\.compare_digest|timingsafeequal|idor)\b/i.test(sevBlob)
+            ) {
+              issueSeverity = 'critical'
+            }
             const cleanTitle = review.title || review.comment.substring(0, 100)
             const cleanDescription = review.description || review.comment
             const issue = parseReviewToIssue(

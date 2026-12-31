@@ -124,4 +124,19 @@ describe('static-analyzer', () => {
     const testHtml = 'const html = `<div class="preview">${raw}</div>`'
     expect((await analyzeStatic(testHtml, 'tests/banner.test.js')).findings).toHaveLength(0)
   })
+
+  test('runs deterministic SQL migration checks (missing RLS, DROP TABLE, SECURITY DEFINER)', async () => {
+    const sql = [
+      'CREATE TABLE public.qa_settlements (',
+      '  id uuid PRIMARY KEY',
+      ');',
+      'DROP TABLE public.legacy_ledger;'
+    ].join('\n')
+    const res = await analyzeStatic(sql, 'supabase/migrations/20261231_settlements.sql')
+    const rules = res.findings.map(f => f.rule)
+    expect(rules).toContain('sql-rls')
+    expect(rules).toContain('sql-migration-safety')
+    expect(res.findings.find(f => f.rule === 'sql-rls')?.severity).toBe('error')
+    expect(res.findings.find(f => f.rule === 'sql-rls')?.line).toBe(1)
+  })
 })

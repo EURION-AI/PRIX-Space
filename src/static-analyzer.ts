@@ -11,6 +11,7 @@ import {spawnSync} from 'child_process'
 import {mkdtempSync, writeFileSync, rmSync} from 'fs'
 import {tmpdir} from 'os'
 import * as path from 'path'
+import {reviewSqlMigrations} from './connected/database-review'
 
 export interface StaticAnalysisFinding {
   line?: number
@@ -407,6 +408,30 @@ export async function analyzeStatic(
   }
 
   findings.push(...runLightHeuristics(content, ext, filename))
+
+  if (ext === 'sql') {
+    const sqlRes = reviewSqlMigrations([{filePath: filename, sql: content}], {provider: 'supabase'})
+    const lines = content.split(/\r?\n/)
+    for (const f of sqlRes.findings) {
+      if (f.severity !== 'critical' && f.severity !== 'high' && f.severity !== 'medium') continue
+      let targetLine = f.line
+      if (f.category === 'rls' && f.title.includes('without enabling RLS')) {
+        const tblMatch = f.title.match(/`([^`]+)`/)
+        if (tblMatch) {
+          const tblRe = new RegExp(`CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(?:public\\.)?${tblMatch[1]}\\b`, 'i')
+          const idx = lines.findIndex(l => tblRe.test(l))
+          if (idx >= 0) targetLine = idx + 1
+        }
+      }
+      findings.push({
+        line: targetLine,
+        severity: f.severity === 'critical' || f.severity === 'high' ? 'error' : 'warning',
+        message: `${f.title} — ${f.recommendation}`,
+        rule: `sql-${f.category}`,
+        tool: 'heuristic'
+      })
+    }
+  }
 
   // Deduplicate identical (line, rule) findings
   const seen = new Set<string>()

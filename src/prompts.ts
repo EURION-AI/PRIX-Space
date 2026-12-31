@@ -36,10 +36,10 @@ $static_analysis
 - Do NOT speculate about how an imported or unseen function behaves (especially in test files). If a function's implementation is not shown and contradicts nothing visible, do NOT report it as a bug.
 - Copy \`startLine\`/\`endLine\` verbatim from the numeric prefix on each diff line (e.g., \`+170:...\` -> \`startLine: 170\`). Never estimate or extrapolate line numbers.
 
-## Severity:
-- **critical**: Security vulns, data leaks, crashes, syntax errors — blocks production
-- **major**: Functional bugs, API mismatches, data loss, race conditions, broken logic
-- **minor**: Performance warnings, code quality, input validation, type assertions
+## Severity (enforce strictly — do NOT under-rate security bugs on large PRs):
+- **critical**: Security vulns (SQL injection in ANY language incl. Go \`fmt.Sprintf\` / Python f-strings / JS template literals, command injection / \`shell=True\`, SSRF, hardcoded secrets/keys, unsafe deserialization / \`yaml.load\` / \`eval\`, path traversal / Zip Slip, IDOR / missing auth/ownership check, destructive \`DROP TABLE\`, missing \`ENABLE ROW LEVEL SECURITY\` on new SQL tables, \`SECURITY DEFINER\` bypassing RLS, timing-unsafe secret/HMAC \`==\`), crashes / panics on untrusted input (e.g. Rust \`unwrap()\` / \`unsafe\`), data leaks, syntax errors — blocks production
+- **major**: Functional bugs, breaking API mismatches, data loss, race conditions, unbounded memory/cache growth (OOM), unclosed HTTP/DB resources, broken logic
+- **minor**: Performance warnings, code quality, minor input validation, type assertions
 - **info**: Style, logs, typos, naming, best practices
 
 ## Format:
