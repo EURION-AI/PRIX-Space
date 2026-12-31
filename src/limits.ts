@@ -7,9 +7,10 @@ export class TokenLimits {
   constructor(model = process.env.OPENROUTER_MODEL || 'openrouter/free') {
     this.knowledgeCutOff = '2023-12-01'
 
-    // Default for modern large context models
+    // Default for modern large context models (8k ceiling gives reasoning calls headroom
+    // while normal non-reasoning completions remain capped at 4k in bot.ts).
     this.maxTokens = 128000
-    this.responseTokens = 4000 // Standardized at 4k for safety across all models
+    this.responseTokens = readIntEnv('OPENROUTER_MAX_RESPONSE_TOKENS', 8000, 1000)
 
     if (model.includes('kimi-k2')) {
       this.maxTokens = 256000

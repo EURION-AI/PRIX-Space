@@ -237,4 +237,20 @@ describe('PRIX OpenRouter Bot (buildFallbackChain & chatWithTools)', () => {
     expect(result).toBeNull()
     expect(mockCreate).toHaveBeenCalledTimes(1)
   })
+
+  it('adds output headroom when explicit reasoning max_tokens is set', async () => {
+    mockCreate.mockResolvedValueOnce({
+      model: 'deepseek/deepseek-v4.1-flash-1214',
+      choices: [{finish_reason: 'stop', message: {content: 'LGTM'}}]
+    })
+
+    const options = new Options(false, false, false, '10', false, false, [], '', 'deepseek/deepseek-v4.1-flash-1214', 'deepseek/deepseek-v4.1-flash-1214', '0', '0', '128000', '2', '2')
+    const bot = new Bot(options, new AIOptions('deepseek/deepseek-v4.1-flash-1214'))
+    await bot.chat('Review this large diff', {}, {reasoning: {enabled: true, max_tokens: 3000}})
+
+    expect(mockCreate).toHaveBeenCalledTimes(1)
+    const sentPayload = mockCreate.mock.calls[0][0]
+    expect(sentPayload.reasoning).toEqual({enabled: true, max_tokens: 3000})
+    expect(sentPayload.max_tokens).toBeGreaterThanOrEqual(5048)
+  })
 })

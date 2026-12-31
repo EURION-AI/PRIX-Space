@@ -324,7 +324,37 @@ export class Bot {
     }
   ): Promise<{text: string; response: any}> {
     const limits = new TokenLimits(this.currentModel)
-    const maxTokens = Math.min(opts?.maxTokens ?? 4000, limits.responseTokens)
+    let requestedMaxTokens = opts?.maxTokens ?? 4000
+    // Reserve output headroom on top of any explicit reasoning budget so thinking
+    // tokens cannot starve the JSON response (finish_reason=length with empty content).
+    let reasoningConfig: Record<string, any> | undefined
+    if (opts?.reasoning !== undefined) {
+      if (opts.reasoning === false) {
+        reasoningConfig = {enabled: false}
+      } else if (opts.reasoning === true) {
+        const cap = Number(process.env.OPENROUTER_REASONING_MAX_TOKENS || 0)
+        if (cap > 0) {
+          reasoningConfig = {enabled: true, max_tokens: cap}
+          requestedMaxTokens = Math.max(requestedMaxTokens, cap + 2048)
+        }
+      } else {
+        reasoningConfig = opts.reasoning
+        if (
+          opts.reasoning.enabled !== false &&
+          typeof opts.reasoning.max_tokens === 'number' &&
+          opts.reasoning.max_tokens > 0
+        ) {
+          requestedMaxTokens = Math.max(
+            requestedMaxTokens,
+            opts.reasoning.max_tokens + 2048
+          )
+        }
+      }
+    } else if (process.env.OPENROUTER_DISABLE_REASONING === 'true') {
+      reasoningConfig = {enabled: false}
+    }
+
+    const maxTokens = Math.min(requestedMaxTokens, limits.responseTokens)
     const allModels = [this.currentModel, ...this.fallbackModels]
     const provider = this.buildProviderConfig(Boolean(opts?.requireParameters))
 
@@ -349,19 +379,8 @@ export class Bot {
     // Request usage metadata (including exact USD cost when available)
     payload.usage = {include: true}
 
-    // Selective reasoning control: explicit per-call override wins; otherwise fall back
-    // to OPENROUTER_DISABLE_REASONING env flag.
-    if (opts?.reasoning !== undefined) {
-      if (opts.reasoning === false) {
-        payload.reasoning = {enabled: false}
-      } else if (opts.reasoning === true) {
-        const cap = Number(process.env.OPENROUTER_REASONING_MAX_TOKENS || 0)
-        if (cap > 0) payload.reasoning = {enabled: true, max_tokens: cap}
-      } else {
-        payload.reasoning = opts.reasoning
-      }
-    } else if (process.env.OPENROUTER_DISABLE_REASONING === 'true') {
-      payload.reasoning = {enabled: false}
+    if (reasoningConfig) {
+      payload.reasoning = reasoningConfig
     }
 
     const totalChars = messages.reduce((sum, m) => sum + m.content.length, 0)
