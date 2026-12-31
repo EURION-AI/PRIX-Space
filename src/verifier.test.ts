@@ -1,5 +1,6 @@
 import {
   verifyIssues,
+  partitionDeterministicFindings,
   isSpeculativeUnseenAssumption,
   detectAiAuthoredPR,
   selectJudgeModel,
@@ -177,6 +178,22 @@ describe('verifier (Pass-2 critic)', () => {
     expect(systemPrompt).toMatch(/cite the exact visible guard line/i)
     expect(res.kept).toHaveLength(3)
     expect(res.rejected).toHaveLength(0)
+  })
+
+  test('partitionDeterministicFindings auto-keeps confirmed static error hits and sends others to LLM verifier', () => {
+    const candidates = [
+      makeIssue({title: 'Missing RLS', startLine: 3, endLine: 3}),
+      makeIssue({title: 'Leaked token', startLine: 18, endLine: 18}),
+      makeIssue({title: 'Subtle logic bug', startLine: 45, endLine: 46})
+    ]
+    const staticFindings = [
+      {line: 1, severity: 'error', rule: 'sql-rls'},
+      {line: 18, severity: 'error', rule: 'secret-github-token'},
+      {line: 45, severity: 'warning', rule: 'heuristic-note'}
+    ]
+    const {autoKept, needsVerify} = partitionDeterministicFindings(candidates, staticFindings)
+    expect(autoKept.map(i => i.title)).toEqual(['Missing RLS', 'Leaked token'])
+    expect(needsVerify.map(i => i.title)).toEqual(['Subtle logic bug'])
   })
 })
 

@@ -102,6 +102,32 @@ const VERIFIER_JSON_SCHEMA = {
   }
 }
 
+const DETERMINISTIC_BYPASS_RULES = /^(secret-|sql-rls|sql-migration-safety|sql-injection|sql-security-definer|ts-syntax)/i
+
+/**
+ * Splits review candidates into issues already confirmed by deterministic static
+ * analysis (skip LLM verifier to save tokens and prevent false rejection) versus
+ * candidates that still need the Pass-2 LLM critic.
+ */
+export function partitionDeterministicFindings<T extends {startLine: number; endLine?: number}>(
+  candidates: T[],
+  staticFindings: Array<{line?: number; severity: string; rule?: string}>
+): {autoKept: T[]; needsVerify: T[]} {
+  const errorLines = staticFindings.filter(
+    f => f.severity === 'error' && f.line !== undefined && f.rule && DETERMINISTIC_BYPASS_RULES.test(f.rule)
+  )
+  if (errorLines.length === 0) return {autoKept: [], needsVerify: candidates}
+  const autoKept: T[] = []
+  const needsVerify: T[] = []
+  for (const c of candidates) {
+    const cEnd = c.endLine ?? c.startLine
+    const confirmed = errorLines.some(f => f.line! >= c.startLine - 2 && f.line! <= cEnd + 2)
+    if (confirmed) autoKept.push(c)
+    else needsVerify.push(c)
+  }
+  return {autoKept, needsVerify}
+}
+
 /**
  * Deterministic pre-filter + LLM Pass-2 verifier.
  * Gracefully keeps issues that pass deterministic checks if the verifier call fails.

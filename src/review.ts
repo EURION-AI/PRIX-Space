@@ -63,7 +63,7 @@ import {
   clampLine,
   capTailLines
 } from './boundary-utils'
-import {verifyIssues} from './verifier'
+import {partitionDeterministicFindings, verifyIssues} from './verifier'
 import {buildRelatedContext, createCrossFileIndex} from './cross-file-context'
 import { Inputs } from './inputs'
 import { analyzeStatic, formatStaticAnalysisFindings } from './static-analyzer'
@@ -982,6 +982,7 @@ ${preview}
 
       // Cap static analysis output at 1000 chars on a sentence/line boundary
       const rawFormatted = formatStaticAnalysisFindings(diffFilteredFindings)
+      const coveredReviewLines: Array<{start: number; end: number}> = []
       ins.staticAnalysis = smartTruncateText(
         rawFormatted,
         1000,
@@ -1265,8 +1266,8 @@ ${preview}
           }
           const { reviews: rawReviews } = parsed
 
-          // Pass-2 PRIX verifier: feed RAW unified diff (with real @@ headers)
-          // so line annotation and isLineInDiffHunks work accurately.
+          // Pass-2 PRIX verifier: skip LLM critic for findings already confirmed by
+          // deterministic static analysis (saves tokens & prevents false rejection).
           let reviews = rawReviews
           if (rawReviews.length > 0 && process.env.OPENROUTER_ENABLE_VERIFIER !== 'false') {
             const rawDiffForVerify = rawFileDiff || ''
@@ -1283,20 +1284,30 @@ ${preview}
               startLine: r.startLine || 1,
               endLine: r.endLine || r.startLine || 1
             }))
-            const verified = await verifyIssues(
+            const {autoKept, needsVerify} = partitionDeterministicFindings(
               verifyCandidates,
-              annotatedBatch,
-              rawDiffForVerify,
-              filename,
-              lightBot,
-              undefined,
-              relatedContext || undefined
+              diffFilteredFindings
             )
-            const keptKeys = new Set(verified.kept.map(k => `${k.startLine}:${k.title}`))
-            reviews = rawReviews.filter(r => keptKeys.has(`${r.startLine || 1}:${r.title || 'Issue'}`))
-            if (verified.rejected.length > 0) {
-              info(`[VERIFIER] Rejected ${verified.rejected.length} false positive(s) in ${filename}`)
+            const keptKeys = new Set(autoKept.map(k => `${k.startLine}:${k.title}`))
+            if (needsVerify.length > 0) {
+              const verified = await verifyIssues(
+                needsVerify,
+                annotatedBatch,
+                rawDiffForVerify,
+                filename,
+                lightBot,
+                undefined,
+                relatedContext || undefined
+              )
+              for (const k of verified.kept) keptKeys.add(`${k.startLine}:${k.title}`)
+              if (verified.rejected.length > 0) {
+                info(`[VERIFIER] Rejected ${verified.rejected.length} false positive(s) in ${filename}`)
+              }
             }
+            if (autoKept.length > 0) {
+              info(`[VERIFIER] Auto-kept ${autoKept.length} deterministic static-analysis finding(s) in ${filename}`)
+            }
+            reviews = rawReviews.filter(r => keptKeys.has(`${r.startLine || 1}:${r.title || 'Issue'}`))
           }
 
           // Dedup: filter out ts-syntax reviews that overlap with static analysis findings
@@ -1738,6 +1749,9 @@ ${preview}
             .filter(r => r.severity && r.title)
             .map(r => `- [${r.severity}] ${r.title}${r.type ? ` (${r.type})` : ''}`)
             .join('\n')
+          for (const r of filteredReviews) {
+            if (r.startLine) coveredReviewLines.push({start: r.startLine, end: r.endLine || r.startLine})
+          }
           if (newFindings) {
             previousFindings = capTailLines(
               previousFindings
@@ -1752,6 +1766,41 @@ ${preview}
             }`
           )
           reviewsFailed.push(`${filename} (${e as string})`)
+        }
+      }
+
+      // Deterministic safety net: guarantee high-signal static security/SQL errors survive LLM LGTM or timeouts
+      const guaranteedFindings = diffFilteredFindings.filter(
+        f =>
+          f.severity === 'error' &&
+          f.line !== undefined &&
+          f.rule &&
+          /^(secret-|sql-rls|sql-migration-safety|sql-injection|sql-security-definer)/i.test(f.rule) &&
+          !coveredReviewLines.some(r => f.line! >= r.start - 2 && f.line! <= r.end + 2)
+      )
+      for (const gf of guaranteedFindings.slice(0, 5)) {
+        try {
+          issueCount++
+          severityCounts.critical = (severityCounts.critical || 0) + 1
+          await commenter.bufferReviewComment(
+            filename,
+            gf.line!,
+            gf.line!,
+            `🔴 **${gf.rule}** *(deterministic check)*\n\n${gf.message}\n\n**Confidence:** High (100%)`,
+            undefined,
+            undefined,
+            'strong',
+            undefined,
+            'Deterministic static analysis finding — verify and remediate before merging.',
+            {
+              severity: 'critical',
+              type: 'security',
+              title: gf.rule || 'static-finding',
+              description: gf.message
+            }
+          )
+        } catch {
+          // ignore comment buffer failure
         }
       }
     }
