@@ -436,25 +436,37 @@ export async function handleBacklogCommand(context: any, parsed: ParsedCommand):
       await reply('Write, maintain, or admin permission is required for this PRIX command.')
       return
     }
-    let stored = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId, ctx.commitSha)
-    if (!stored.entries.length) {
-      const built = await indexRepository(ctx)
-      stored = {commitSha: built.commitSha, entries: built.entries, state: null}
-    }
+    const isPR = Boolean(issue.pull_request)
+    let effectiveCtx = ctx
     let changedFiles: string[] = []
-    if (issue.pull_request) {
+    if (isPR) {
       try {
-        const filesRes = await context.octokit.pulls.listFiles({...repo, pull_number: issueNumber, per_page: 50})
+        if (context.octokit?.pulls?.get) {
+          const {data: pr} = await context.octokit.pulls.get({...repo, pull_number: issueNumber})
+          if (typeof pr?.head?.sha === 'string' && pr.head.sha.length >= 7) {
+            effectiveCtx = {...ctx, commitSha: pr.head.sha}
+          }
+        }
+      } catch {
+        // fall back to default branch SHA
+      }
+      try {
+        const filesRes = await context.octokit.pulls.listFiles({...repo, pull_number: issueNumber, per_page: 100})
         changedFiles = (filesRes.data || []).map((f: any) => String(f.filename || '')).filter(Boolean)
       } catch {
         changedFiles = []
       }
     }
+    let stored = await getStoredIndexEntries(effectiveCtx.installationId, effectiveCtx.repositoryId, effectiveCtx.commitSha)
+    if (!stored.entries.length) {
+      const built = await indexRepository(effectiveCtx, {updateState: !isPR || effectiveCtx.commitSha === ctx.commitSha})
+      stored = {commitSha: built.commitSha, entries: built.entries, state: null}
+    }
     const report = buildBacklogReport(
       parsed.command || 'checklist',
       parsed.args,
-      ctx.repoFullName,
-      ctx.commitSha,
+      effectiveCtx.repoFullName,
+      effectiveCtx.commitSha,
       stored.entries,
       changedFiles
     )
