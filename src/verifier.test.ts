@@ -144,6 +144,40 @@ describe('verifier (Pass-2 critic)', () => {
     expect(chatStructured.mock.calls[0][1]).toContain("new RegExp(rawPattern, 'i')")
     expect(res.kept).toHaveLength(0)
   })
+
+  test('protects subtle logic defects (inverted expiry, missing guard, rounding) in verifier prompt and keeps them', async () => {
+    const logicPatch =
+      '@@ -10,5 +10,5 @@\n function refund(order, now) {\n-  if (now < order.expiresAt) return 0\n+  if (now > order.expiresAt) return 0\n+  return order.total * 0.15\n }'
+    const chatStructured = jest.fn().mockResolvedValue({
+      decisions: [
+        {index: 0, keep: true, adjustedConfidence: 0.9},
+        {index: 1, keep: true, adjustedConfidence: 0.8},
+        {index: 2, keep: true, adjustedConfidence: 0.75}
+      ]
+    })
+    const client: VerifierClient = {chatStructured, chat: jest.fn()}
+    const res = await verifyIssues(
+      [
+        makeIssue({type: 'logic', title: 'Inverted expiry check', startLine: 11, endLine: 11}),
+        makeIssue({type: 'logic', title: 'Missing null/negative guard', startLine: 12, endLine: 12}),
+        makeIssue({type: 'logic', title: 'Missing rounding on minor-unit refund math', startLine: 12, endLine: 12})
+      ],
+      logicPatch,
+      logicPatch,
+      'src/services/partial-refund.js',
+      client,
+      true
+    )
+
+    expect(chatStructured).toHaveBeenCalledTimes(1)
+    const systemPrompt = chatStructured.mock.calls[0][0]
+    expect(systemPrompt).toMatch(/inverted/i)
+    expect(systemPrompt).toMatch(/null\/undefined\/NaN\/negative/i)
+    expect(systemPrompt).toMatch(/rounding/i)
+    expect(systemPrompt).toMatch(/cite the exact visible guard line/i)
+    expect(res.kept).toHaveLength(3)
+    expect(res.rejected).toHaveLength(0)
+  })
 })
 
 describe('global judge & model inversion', () => {
