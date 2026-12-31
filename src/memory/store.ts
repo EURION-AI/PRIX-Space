@@ -4,7 +4,7 @@
  * @deprecated Superseded on staging by tenant-isolated `src/intelligence/memory.ts`
  * (backed by `public.repo_memories` in migration `20261227120000`).
  * This module targets `review_issues` / `repo_learned_rules` from optional `001_prix_memory.sql`,
- * which is NOT applied on staging (`ctgazscenupzczoyypsv`). Currently has zero active callers.
+ * which is NOT applied on staging. Currently has zero active callers.
  */
 
 import {db} from '../supabase'
