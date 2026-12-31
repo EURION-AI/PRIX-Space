@@ -5,7 +5,8 @@ import {
   getReviewDuration,
   Commenter
 } from './commenter'
-import {mapConfidence} from './commenter/formatting'
+import {mapConfidence, generateEliteAIPrompt} from './commenter/formatting'
+import {als} from './context'
 
 describe('commenter characterization helpers', () => {
   test('sanitizeText strips control characters and replaces replacement char', () => {
@@ -57,5 +58,68 @@ describe('commenter characterization helpers', () => {
     expect(mapConfidence('major', undefined, undefined, 0.65, false)).toBe('Medium')
     expect(mapConfidence('minor', true, 'strong')).toBe('High')
     expect(mapConfidence('minor', false, 'failed')).toBe('Low')
+  })
+
+  test('High (100%) critical findings post inline (never misfiled in Low/Medium dropdown) and keep Critical severity', async () => {
+    const inlineComments: any[] = []
+    let submittedBody = ''
+    const fakeOctokit = {
+      pulls: {
+        listReviews: async () => ({data: []}),
+        createReview: async (args: any) => {
+          inlineComments.push(...(args.comments || []))
+          return {data: {id: 1}}
+        },
+        submitReview: async (args: any) => {
+          submittedBody = args.body
+          return {data: {}}
+        }
+      }
+    }
+
+    const commenter = new Commenter()
+    const criticalCases = [
+      {path: 'db/001.sql', title: 'Missing RLS on table', description: 'CREATE TABLE without enabling RLS.'},
+      {path: 'db/002.sql', title: 'Destructive DROP TABLE', description: 'DROP TABLE legacy_audit removes data — should be guarded.'},
+      {path: 'py/load.py', title: 'Unsafe yaml.Loader', description: 'Uses yaml.load(raw, Loader=yaml.Loader).'},
+      {path: 'rs/frame.rs', title: 'Rust unwrap() panic', description: 'Calls unwrap() on untrusted input causing undefined behavior.'},
+      {path: 'ts/hook.ts', title: 'Timing-unsafe HMAC', description: 'Uses == on HMAC signature instead of timingSafeEqual.'}
+    ]
+
+    for (let i = 0; i < criticalCases.length; i++) {
+      const c = criticalCases[i]
+      await commenter.bufferReviewComment(
+        c.path,
+        i + 1,
+        i + 1,
+        c.description,
+        true,
+        undefined,
+        'strong',
+        'line',
+        undefined,
+        {severity: 'critical', type: 'security', title: c.title, description: c.description, confidence: 1, deterministic: true}
+      )
+    }
+
+    await als.run(
+      {octokit: fakeOctokit, repo: {owner: 'o', repo: 'r'}} as any,
+      async () => commenter.submitReview(42, 'sha123', 'Summary')
+    )
+
+    expect(inlineComments).toHaveLength(5)
+    expect(inlineComments.every(c => c.body.includes('🔴 Critical'))).toBe(true)
+    expect(submittedBody).not.toContain('Low/Medium Confidence Issues')
+  })
+
+  test('generateEliteAIPrompt does not extract prose word behavior from undefined behavior', () => {
+    const prompt = generateEliteAIPrompt(
+      'src/frame_decoder.rs',
+      'decode',
+      {},
+      'security',
+      'Unsafe pointer cast can cause undefined behavior in Rust.'
+    )
+    expect(prompt).not.toContain('undefined `behavior` reference')
   })
 })

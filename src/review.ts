@@ -1378,7 +1378,7 @@ ${preview}
             const sevBlob = `${review.type || ''} ${review.title || ''} ${review.description || ''} ${review.comment || ''}`
             if (
               issueSeverity !== 'critical' &&
-              /\b(sql\s*injection|sqli|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|yaml\.load|unsafe\s+deserialization|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|timing[- ]unsafe|hmac\.compare_digest|timingsafeequal|idor)\b/i.test(sevBlob)
+              /\b(sql\s*injection|sqli|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor|unwrap\s*\(|unsafe\s+(?:block|fn|impl)|undefined\s+behavior|panic!)\b/i.test(sevBlob)
             ) {
               issueSeverity = 'critical'
             }
@@ -1676,7 +1676,7 @@ ${preview}
               if (isActualIssue) {
                 issueCount++ // Only count actual issues
                 filesWithIssues.add(filename)
-                const sevKey = String(review.severity || 'minor').toLowerCase()
+                const sevKey = String(issueSeverity || review.severity || 'minor').toLowerCase()
                 severityCounts[sevKey] = (severityCounts[sevKey] || 0) + 1
               }
               // Summary-only delivery: counted in issues but no inline comment
@@ -1729,7 +1729,7 @@ ${preview}
                     review.title &&
                     review.description
                     ? {
-                      severity: review.severity,
+                      severity: issueSeverity,
                       type: review.type,
                       title: review.title,
                       description: review.description,
@@ -1757,7 +1757,7 @@ ${preview}
                     review.title &&
                     review.description
                     ? {
-                      severity: review.severity,
+                      severity: issueSeverity,
                       type: review.type,
                       title: review.title,
                       description: review.description,

@@ -74,11 +74,22 @@ export function extractSpecificIssue(description: string): {
     disconnectedLogic?: boolean
   } = {}
 
+  const PROSE_UNDEFINED_WORDS = new Set([
+    'behavior', 'behaviour', 'value', 'values', 'state', 'result', 'results',
+    'property', 'type', 'index', 'order', 'action', 'error', 'return', 'case',
+    'pointer', 'memory', 'access', 'ub', 'input', 'output', 'field', 'key'
+  ])
   const undefinedMatch = description.match(
-    /undefined\s+(?:function|variable|reference|identifier)?\s*['`]?(\w+)['`]?/i
-  )
+    /undefined\s+(?:function|variable|reference|identifier)\s+['`]?(\w+)['`]?/i
+  ) || description.match(/undefined\s+['`](\w+)['`]/i) || description.match(/undefined\s+(\w+)/i)
   if (undefinedMatch) {
-    result.undefinedReference = undefinedMatch[1]
+    const candidate = undefinedMatch[1]
+    const wasExplicitlyQuoted = /undefined\s+(?:function|variable|reference|identifier)?\s*['`]/i.test(
+      description
+    )
+    if (wasExplicitlyQuoted || !PROSE_UNDEFINED_WORDS.has(candidate.toLowerCase())) {
+      result.undefinedReference = candidate
+    }
   }
 
   if (

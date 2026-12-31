@@ -276,17 +276,35 @@ ${hiddenTag}`
 
     const descLower = description.toLowerCase()
     const titleLower = issueTitle.toLowerCase()
+    const isDeterministic = Boolean(parsedIssue.deterministic)
 
-    if (level === 'critical' || level === 'major') {
+    const isMajorSecurity =
+      /\b(?:bypass|vulnerability|sql\s*injection|sqli|xss|csrf|auth|unauthorized|logic\s+inversion|privilege|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor)\b/i.test(
+        descLower
+      ) ||
+      /\b(?:bypass|vulnerability|sql\s*injection|sqli|xss|csrf|auth|unauthorized|logic\s+inversion|privilege|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor)\b/i.test(
+        titleLower
+      )
+    const isRuntimeBlocker =
+      /\b(?:syntax\s+error|compilation\s+error|import\s+error|cannot\s+find|nameerror|typeerror|referenceerror|unwrap\s*\(|unsafe\s+(?:block|fn|impl)|undefined\s+behavior|panic!|segmentation\s+fault)\b/i.test(
+        descLower
+      ) ||
+      /\b(?:memory\s+leak|unclosed\s+websocket|process\s+crash|out\s+of\s+memory|oom)\b/i.test(
+        descLower
+      ) ||
+      /\b(?:unwrap\s*\(|unsafe\b|undefined\s+behavior|panic!)\b/i.test(titleLower)
+
+    // Only downgrade non-security, non-deterministic style/logging noise
+    if (!isDeterministic && !isMajorSecurity && !isRuntimeBlocker && (level === 'critical' || level === 'major')) {
       const isLoggingOrStyle =
-        /log|logging|console|style|formatting|naming|comment|assertion|as keyword/i.test(
+        /\b(?:log|logging|console|style|formatting|naming|comment|as keyword)\b/i.test(
           descLower
         ) ||
-        /log|logging|console|style|formatting|naming|comment|assertion|as keyword/i.test(
+        /\b(?:log|logging|console|style|formatting|naming|comment|as keyword)\b/i.test(
           titleLower
         )
       const isMinorBestPractice =
-        /best practice|should be|consider|good practice|readability|redundant/i.test(
+        /\b(?:best practice|consider|readability|redundant|good practice)\b/i.test(
           descLower
         )
       if (isLoggingOrStyle || isMinorBestPractice) {
@@ -294,22 +312,7 @@ ${hiddenTag}`
       }
     }
 
-    const isMajorSecurity =
-      /bypass|vulnerability|sql injection|xss|csrf|auth|unauthorized|logic inversion|privilege/i.test(
-        descLower
-      ) ||
-      /bypass|vulnerability|sql injection|xss|csrf|auth|unauthorized|logic inversion|privilege/i.test(
-        titleLower
-      )
-    const isRuntimeBlocker =
-      /\b(?:syntax error|compilation error|import error|cannot find|nameerror|typeerror|referenceerror)\b/i.test(
-        descLower
-      ) ||
-      /\b(?:memory leak|unclosed websocket|process crash|out of memory)\b/i.test(
-        descLower
-      )
-
-    if (level === 'critical' && !isMajorSecurity && !isRuntimeBlocker) {
+    if (level === 'critical' && !isDeterministic && !isMajorSecurity && !isRuntimeBlocker) {
       level = 'major'
     }
 
@@ -580,11 +583,11 @@ ${PRIX_FOOTER}`
 
     await this.deletePendingReview(pullNumber)
 
-    const highConfidenceComments = this.reviewCommentsBuffer.filter(
-      c => c.confidence === 'High'
+    const highConfidenceComments = this.reviewCommentsBuffer.filter(c =>
+      c.confidence.startsWith('High')
     )
     const lowMediumConfidenceComments = this.reviewCommentsBuffer.filter(
-      c => c.confidence !== 'High'
+      c => !c.confidence.startsWith('High')
     )
 
     highConfidenceComments.sort((a, b) => (a.priority || 3) - (b.priority || 3))
@@ -640,10 +643,17 @@ ${cleanMessage}
         })
         .join('\n\n')
 
+      const hasHighInsideDropdown = lowMediumConfidenceComments.some(c =>
+        c.confidence.startsWith('High')
+      )
+      const dropdownTitle = hasHighInsideDropdown
+        ? `📋 Additional Review Issues (${lowMediumConfidenceComments.length} detected)`
+        : `📋 Additional Low/Medium Confidence Issues (${lowMediumConfidenceComments.length} detected)`
+
       enrichedStatus += `
 
 <details>
-<summary>📋 Additional Low/Medium Confidence Issues (${lowMediumConfidenceComments.length} detected)</summary>
+<summary>${dropdownTitle}</summary>
 
 ${lowConfidenceItems}
 
