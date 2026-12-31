@@ -1,0 +1,365 @@
+import {describe, expect, jest, test} from '@jest/globals'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import {spawnSync} from 'child_process'
+
+jest.mock('../bot', () => ({
+  Bot: jest.fn(),
+  AllModelsFailedError: class extends Error {}
+}))
+import {
+  assertLedgerInvariant,
+  buildLedgerSummary,
+  classifyConfidenceLevel,
+  detectBreakingOrIntentionalChange,
+  detectPartialFollowupNote,
+  renderLedgerMarkdown,
+  runClassSpecificPostChecks,
+  runSyntaxGate
+} from './safety-gate'
+import {runChunkedAutofix} from '../webhooks/fix-command'
+import type {ApiCheckout} from '../api-checkout'
+
+function initTempGitRepo(files: Record<string, string>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prix-gate-test-'))
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(dir, rel)
+    fs.mkdirSync(path.dirname(abs), {recursive: true})
+    fs.writeFileSync(abs, content, 'utf8')
+  }
+  const run = (args: string[]) => {
+    const res = spawnSync('git', args, {cwd: dir, encoding: 'utf8'})
+    if (res.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`)
+    return res.stdout.trim()
+  }
+  run(['init'])
+  run(['config', 'user.name', 'test'])
+  run(['config', 'user.email', 'test@example.com'])
+  run(['add', '.'])
+  run(['commit', '-m', 'initial'])
+  return dir
+}
+
+describe('autofix safety-gate & ledger', () => {
+  test('decouples confidence from severity', () => {
+    expect(classifyConfidenceLevel(0.95, true)).toBe('high')
+    expect(classifyConfidenceLevel(0.3, true)).toBe('high')
+    expect(classifyConfidenceLevel(0.85, false)).toBe('high')
+    expect(classifyConfidenceLevel(0.65, false)).toBe('medium')
+    expect(classifyConfidenceLevel(0.4, false)).toBe('low')
+  })
+
+  test('detects breaking route renames and contract changes as needs_human', () => {
+    const route = detectBreakingOrIntentionalChange(
+      'Route rename breaks consumer',
+      'POST /refund -> POST /refunds breaks existing callers.'
+    )
+    expect(route.needsHuman).toBe(true)
+    expect(route.reason).toBe('ambiguous_contract')
+    expect(route.suggestion).toMatch(/deprecation alias/i)
+
+    const statusBreak = detectBreakingOrIntentionalChange(
+      'Breaking API response change',
+      'Status code 201 -> 200 on subscribe endpoint.'
+    )
+    expect(statusBreak.needsHuman).toBe(true)
+
+    const normal = detectBreakingOrIntentionalChange(
+      'Missing status.strip()',
+      'Whitespace around status causes mismatch.'
+    )
+    expect(normal.needsHuman).toBe(false)
+  })
+
+  test('detects partial follow-up notes for locks/IDOR/migrations', () => {
+    expect(
+      detectPartialFollowupNote('Race condition', 'Needs a distributed lock on PayoutStore.')
+    ).toMatch(/locking/i)
+    expect(
+      detectPartialFollowupNote('Missing null check', 'Guard against undefined input.')
+    ).toBeNull()
+  })
+
+  test('class-specific post-checks enforce SQLi, SECURITY DEFINER, and HMAC rules', () => {
+    // SQLi
+    const sqliBad = runClassSpecificPostChecks(
+      'SQL Injection',
+      'User input interpolated into SQL query',
+      'const q = `SELECT * FROM t WHERE id = ${id}`',
+      'const q = `SELECT * FROM t WHERE id = ${id.trim()}`',
+      'typescript'
+    )
+    expect(sqliBad.passed).toBe(false)
+
+    const sqliParam = runClassSpecificPostChecks(
+      'SQL Injection',
+      'User input interpolated into SQL query',
+      'const q = `SELECT * FROM t WHERE id = ${id}`',
+      'const q = await db.query("SELECT * FROM t WHERE id = $1", [id])',
+      'typescript'
+    )
+    expect(sqliParam.passed).toBe(true)
+
+    const sqliComment = runClassSpecificPostChecks(
+      'SQL Injection',
+      'User input interpolated into SQL query',
+      'return `SELECT * FROM t WHERE id = \'${id}\'`',
+      '// SECURITY: migrate callers to parameterized queries\nreturn `SELECT * FROM t WHERE id = \'${id.replace(/\'/g, "\'\'")}\'`',
+      'typescript'
+    )
+    expect(sqliComment.passed).toBe(true)
+
+    // SECURITY DEFINER
+    const definerBad = runClassSpecificPostChecks(
+      'SECURITY DEFINER EXECUTE exposure',
+      'Function exposes EXECUTE to PUBLIC, anon',
+      'CREATE FUNCTION fn() RETURNS void SECURITY DEFINER AS $$ BEGIN END; $$ LANGUAGE plpgsql;',
+      'CREATE FUNCTION fn() RETURNS void SECURITY DEFINER SET search_path = public AS $$ BEGIN END; $$ LANGUAGE plpgsql;',
+      'sql'
+    )
+    expect(definerBad.passed).toBe(false)
+
+    const definerGood = runClassSpecificPostChecks(
+      'SECURITY DEFINER EXECUTE exposure',
+      'Function exposes EXECUTE to PUBLIC, anon',
+      'CREATE FUNCTION fn() RETURNS void SECURITY DEFINER AS $$ BEGIN END; $$ LANGUAGE plpgsql;',
+      'CREATE FUNCTION fn() RETURNS void SECURITY DEFINER SET search_path = public AS $$ BEGIN END; $$ LANGUAGE plpgsql;\nREVOKE EXECUTE ON FUNCTION fn() FROM PUBLIC, anon;',
+      'sql'
+    )
+    expect(definerGood.passed).toBe(true)
+
+    // Timing-unsafe HMAC comparison
+    const hmacBad = runClassSpecificPostChecks(
+      'Timing-unsafe HMAC comparison',
+      'Uses == on HMAC digest instead of constant-time compare',
+      'return sig == expected',
+      'return str(sig) == str(expected)',
+      'python'
+    )
+    expect(hmacBad.passed).toBe(false)
+
+    const hmacGood = runClassSpecificPostChecks(
+      'Timing-unsafe HMAC comparison',
+      'Uses == on HMAC digest instead of constant-time compare',
+      'return sig == expected',
+      'return hmac.compare_digest(sig, expected)',
+      'python'
+    )
+    expect(hmacGood.passed).toBe(true)
+  })
+
+  test('syntax gate catches broken JS and SQL syntax', () => {
+    expect(runSyntaxGate(process.cwd(), 'a.js', 'function f( { return 1', 'javascript').passed).toBe(false)
+    expect(runSyntaxGate(process.cwd(), 'a.sql', "CREATE TABLE x (id int;", 'sql').passed).toBe(false)
+    expect(runSyntaxGate(process.cwd(), 'a.sql', "CREATE TABLE x (id int);", 'sql').passed).toBe(true)
+  })
+
+  test('ledger invariant throws on mismatch and markdown renders --all hint only in default mode', () => {
+    const summary = buildLedgerSummary([
+      {
+        id: '1',
+        filename: 'a.ts',
+        startLine: 10,
+        endLine: 10,
+        severity: 'minor',
+        confidence: 0.9,
+        confidenceLabel: 'high',
+        title: 'Strip status',
+        status: 'fixed',
+        commitSha: 'abc1234'
+      },
+      {
+        id: '2',
+        filename: 'b.ts',
+        startLine: 20,
+        endLine: 20,
+        severity: 'major',
+        confidence: 0.4,
+        confidenceLabel: 'low',
+        title: 'Possible leak',
+        status: 'skipped',
+        reason: 'low_confidence'
+      }
+    ])
+    expect(summary.invariantOk).toBe(true)
+    const defaultMd = renderLedgerMarkdown(summary, 'default')
+    expect(defaultMd).toContain('fixed (1) + partial (0) + needs_human (0) + skipped (1) = total (2)')
+    expect(defaultMd).toContain('!prix fix --all')
+    expect(renderLedgerMarkdown(summary, 'all')).not.toContain('!prix fix --all')
+
+    expect(() =>
+      assertLedgerInvariant({...summary, total: 5})
+    ).toThrow(/invariant violated/i)
+  })
+
+  test('runChunkedAutofix commits per finding, retries post-check failures, reverts broken patches, and enforces 100% ledger', async () => {
+    const repoDir = initTempGitRepo({
+      'src/status.js': 'function normalizeStatus(s) {\n  return s.toLowerCase()\n}\nmodule.exports = {normalizeStatus}\n',
+      'src/hmac.js': 'const crypto = require("crypto")\nfunction verifySig(a, b) {\n  return a === b\n}\nmodule.exports = {verifySig}\n',
+      'src/broken.js': 'function calc(x) {\n  return x + 1\n}\nmodule.exports = {calc}\n'
+    })
+
+    const hmacCalls: string[] = []
+    let brokenCalls = 0
+    const mockBot = {
+      chat: async (prompt: string) => {
+        if (prompt.includes('normalizeStatus')) {
+          return [
+            '<<<<<<< SEARCH\n  return s.toLowerCase()\n=======\n  return s.trim().toLowerCase()\n>>>>>>> REPLACE',
+            {}
+          ]
+        }
+        if (prompt.includes('verifySig')) {
+          hmacCalls.push(prompt)
+          if (hmacCalls.length === 1) {
+            // First attempt fails constant-time post-check
+            return [
+              '<<<<<<< SEARCH\n  return a === b\n=======\n  return String(a) === String(b)\n>>>>>>> REPLACE',
+              {}
+            ]
+          }
+          // Retry sees validation feedback and uses crypto.timingSafeEqual
+          return [
+            '<<<<<<< SEARCH\n  return a === b\n=======\n  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))\n>>>>>>> REPLACE',
+            {}
+          ]
+        }
+        if (prompt.includes('calc')) {
+          brokenCalls++
+          // Always returns broken syntax -> must be auto-reverted & skipped
+          return [
+            '<<<<<<< SEARCH\n  return x + 1\n=======\n  return ((x + 1\n>>>>>>> REPLACE',
+            {}
+          ]
+        }
+        return ['', {}]
+      }
+    }
+
+    try {
+      const {ledger, commitCount} = await runChunkedAutofix({
+        workingDir: repoDir,
+        summaryContext: 'Issues detected: 6',
+        summaryTotalFindings: 6,
+        mode: 'default',
+        llmClient: mockBot,
+        baseCheckout: {} as ApiCheckout,
+        suggestions: [
+          {
+            filename: 'src/status.js',
+            startLine: 2,
+            endLine: 2,
+            severity: 'minor',
+            confidence: 0.95,
+            deterministic: true,
+            description: 'Missing trim(): status should be trimmed before normalizing.'
+          },
+          {
+            filename: 'src/hmac.js',
+            startLine: 3,
+            endLine: 3,
+            severity: 'critical',
+            confidence: 0.95,
+            description: 'Timing-unsafe HMAC comparison: uses === instead of constant-time compare.'
+          },
+          {
+            filename: 'src/broken.js',
+            startLine: 2,
+            endLine: 2,
+            severity: 'major',
+            confidence: 0.9,
+            description: 'Broken math: return value is wrong.'
+          },
+          {
+            filename: 'src/api.js',
+            startLine: 10,
+            endLine: 10,
+            severity: 'major',
+            confidence: 0.9,
+            description: 'Route rename: POST /refund -> POST /refunds breaks consumers.'
+          },
+          {
+            filename: 'src/status.js',
+            startLine: 2,
+            endLine: 2,
+            severity: 'minor',
+            confidence: 0.4,
+            description: 'Low confidence style check: consider extra validation.'
+          }
+        ]
+      })
+
+      expect(ledger.total).toBe(6)
+      expect(ledger.fixed).toBe(2)
+      expect(ledger.needsHuman).toBe(1)
+      expect(ledger.skipped).toBe(3)
+      expect(ledger.invariantOk).toBe(true)
+      expect(commitCount).toBe(2)
+
+      // Retry received validation error feedback
+      expect(hmacCalls).toHaveLength(2)
+      expect(hmacCalls[1]).toContain('PREVIOUS ATTEMPT FAILED VALIDATION')
+      expect(hmacCalls[1]).toContain('timingSafeEqual')
+
+      // Broken patch retried once, reverted cleanly, and never committed
+      expect(brokenCalls).toBe(2)
+      expect(fs.readFileSync(path.join(repoDir, 'src/broken.js'), 'utf8')).toContain('return x + 1')
+
+      const byTitle = new Map(ledger.entries.map(e => [e.title, e]))
+      expect(byTitle.get('Missing trim()')?.status).toBe('fixed')
+      expect(byTitle.get('Missing trim()')?.commitSha).toBeTruthy()
+      expect(byTitle.get('Timing-unsafe HMAC comparison')?.status).toBe('fixed')
+      expect(byTitle.get('Broken math')?.status).toBe('skipped')
+      expect(byTitle.get('Broken math')?.reason).toMatch(/syntax_error|patch_failed/)
+      expect(byTitle.get('Route rename')?.status).toBe('needs_human')
+      expect(byTitle.get('Low confidence style check')?.reason).toBe('low_confidence')
+      expect(byTitle.get('Summary-only finding #1')?.reason).toBe('not_posted_inline')
+
+      // Git history has initial commit + 2 atomic finding commits
+      const logOut = spawnSync('git', ['log', '--oneline'], {
+        cwd: repoDir,
+        encoding: 'utf8'
+      }).stdout.trim()
+      expect(logOut.split('\n')).toHaveLength(3)
+
+      // --all mode attempts low-confidence findings too (still skipping route renames)
+      const allRun = await runChunkedAutofix({
+        workingDir: repoDir,
+        summaryContext: '',
+        mode: 'all',
+        llmClient: {
+          chat: async () => [
+            '<<<<<<< SEARCH\n  return s.trim().toLowerCase()\n=======\n  return String(s || "").trim().toLowerCase()\n>>>>>>> REPLACE',
+            {}
+          ]
+        },
+        baseCheckout: {} as ApiCheckout,
+        suggestions: [
+          {
+            filename: 'src/status.js',
+            startLine: 2,
+            endLine: 2,
+            severity: 'minor',
+            confidence: 0.4,
+            description: 'Low confidence guard: handle non-string input.'
+          },
+          {
+            filename: 'src/api.js',
+            startLine: 10,
+            endLine: 10,
+            severity: 'major',
+            confidence: 0.9,
+            description: 'Route rename: POST /refund -> POST /refunds breaks consumers.'
+          }
+        ]
+      })
+      expect(allRun.ledger.fixed).toBe(1)
+      expect(allRun.ledger.needsHuman).toBe(1)
+      expect(allRun.ledger.skipped).toBe(0)
+      expect(allRun.ledger.invariantOk).toBe(true)
+    } finally {
+      fs.rmSync(repoDir, {recursive: true, force: true})
+    }
+  })
+})

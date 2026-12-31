@@ -405,7 +405,8 @@ async function handleHelpCommand(
 - \`!prix config\` - Show effective base settings (write access required).
 - Reply to a PRIX finding with \`!prix triage fixed reason\` or \`!prix triage reopen reason\` to track follow-ups.
 - \`!prix ci\` - Diagnose GitHub Actions failures (write access required). Add \`--explain\` for details. No AI quota used.
-- \`!prix fix\` - Generate automated fixes for the PR (requires authorization)
+- \`!prix fix\` - Fix all high-confidence non-breaking findings (one atomic commit per finding, gated by syntax/test/post-checks)
+- \`!prix fix --all\` - Also attempt medium/low-confidence findings in a Draft PR (same rollback safety gates)
 - \`!prix merge\` - Resolve merge conflicts via a helper PR (\`--new-pr\` to open a fresh PR against base)
 - \`!prix review\` - Force review of oversized PRs (Pro only)
 - \`!prix impact [--cross-repo]\` - Cross-repo impact analysis from the PR diff (Pro or higher)
