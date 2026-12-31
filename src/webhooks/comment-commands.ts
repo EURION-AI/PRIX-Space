@@ -408,7 +408,13 @@ async function handleHelpCommand(
 - \`!prix fix\` - Generate automated fixes for the PR (requires authorization)
 - \`!prix merge\` - Resolve merge conflicts via a helper PR (\`--new-pr\` to open a fresh PR against base)
 - \`!prix review\` - Force review of oversized PRs (Pro only)
-- \`!prix plan\` - Generate an implementation plan (coming soon)
+- \`!prix impact [--cross-repo]\` - Cross-repo impact analysis from the PR diff (Pro or higher)
+- \`!prix contracts\` - Role-aware API contract check across linked repos (Pro or higher)
+- \`!prix audit [--full|--architecture|--database|--performance|--dependencies]\` - Repository health audit
+- \`!prix ask <question>\` - Citation-backed repository Q&A
+- \`!prix docs [--readme|--api|--architecture|--changelog]\` - Managed documentation preview
+- \`!prix remember <rule>\` - Propose persistent repository memory rule (Pro or higher)
+- \`!prix heal\` / \`!prix implement\` - Owner-approved autonomous remediation / implementation plans (Pro / Pro+)
 
 ### Authorization
 - \`!prix fix\` and \`!prix merge\` can only be triggered by: PR author, repo owner, or collaborators with write access
