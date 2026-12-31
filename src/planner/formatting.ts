@@ -161,10 +161,10 @@ export const formatPlanAsComment = (plan: ImplementationPlan): string => {
 
     let processedMarkdown = plan.rawMarkdown
 
-    if (
-      !processedMarkdown.includes('### Combined AI Prompt') &&
-      plan.phases.length > 0
-    ) {
+    const hasCombinedPrompt = /^#{1,6}\s*(?:\d+\.\s*)?combined\s+ai\s+prompt\b/im.test(
+      processedMarkdown
+    )
+    if (!hasCombinedPrompt && plan.phases.length > 0) {
       const combinedPrompt = generateCombinedPromptFromPhases(
         plan.phases,
         plan.understanding

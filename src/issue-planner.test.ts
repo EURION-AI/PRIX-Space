@@ -155,5 +155,11 @@ describe('issue-planner characterization helpers', () => {
     expect(formatted).toContain('### Combined AI Prompt')
     expect(formatted).toContain('Phase 1: Database Schema')
     expect(formatted).toContain('Phase 2: Retry Worker')
+
+    // Existing numbered "## 6. Combined AI Prompt" must NOT get a duplicate "### Combined AI Prompt"
+    const alreadyHas = parsePlanResponse(raw + '\n\n## 6. Combined AI Prompt\n```\nFull prompt\n```')
+    const formattedOnce = formatPlanAsComment(alreadyHas)
+    const matches = formattedOnce.match(/combined ai prompt/gi) || []
+    expect(matches).toHaveLength(1)
   })
 })
