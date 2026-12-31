@@ -283,31 +283,137 @@ export const formatPlanAsComment = (plan: ImplementationPlan): string => {
   return formatted
 }
 
+function extractSection(markdown: string, headingRegex: RegExp): string {
+  const lines = markdown.split('\n')
+  let start = -1
+  let startLevel = 2
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(#{1,6})\s+(.+)$/)
+    if (!m) continue
+    if (start === -1) {
+      if (headingRegex.test(m[2].trim())) {
+        start = i + 1
+        startLevel = m[1].length
+      }
+    } else if (m[1].length <= startLevel) {
+      return lines.slice(start, i).join('\n').trim()
+    }
+  }
+  return start === -1 ? '' : lines.slice(start).join('\n').trim()
+}
+
+function extractBullets(section: string): string[] {
+  return section
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => /^[-*]\s+/.test(l))
+    .map(l => l.replace(/^[-*]\s+(?:\[[ xX]\]\s+)?/, '').trim())
+    .filter(Boolean)
+}
+
+function extractPhases(markdown: string): PlanPhase[] {
+  const phases: PlanPhase[] = []
+  const lines = markdown.split('\n')
+  let i = 0
+  while (i < lines.length) {
+    const m = lines[i].match(/^(#{1,6})\s+(?:phase\s+\d+[\s:—-]*)(.+)$/i)
+    if (!m) {
+      i++
+      continue
+    }
+    const level = m[1].length
+    const title = m[2].trim()
+    i++
+    const bodyLines: string[] = []
+    let inFence = false
+    while (i < lines.length) {
+      const line = lines[i]
+      if (line.trim().startsWith('```')) {
+        inFence = !inFence
+        bodyLines.push(line)
+        i++
+        continue
+      }
+      if (!inFence) {
+        const nextHeading = line.match(/^(#{1,6})\s+(.+)$/)
+        if (nextHeading && nextHeading[1].length <= level) {
+          break
+        }
+      }
+      bodyLines.push(line)
+      i++
+    }
+    const body = bodyLines.join('\n')
+    const bullets = extractBullets(body.replace(/```[\s\S]*?```/g, ''))
+    const risks = bullets.filter(b => /\brisk\b/i.test(b)).map(b => b.replace(/^\*{0,2}risks?:?\*{0,2}\s*/i, '').trim())
+    const tasks = bullets.filter(b => !/\brisk\b/i.test(b))
+    const purposeMatch = body.match(/\*\*Purpose:\*\*\s*(.+)/i)
+    const purpose = purposeMatch ? purposeMatch[1].trim() : tasks[0] || `Implement ${title}`
+    phases.push({title, purpose, tasks, risks})
+  }
+  return phases
+}
+
+function extractCodeBlocks(markdown: string): string[] {
+  const prompts: string[] = []
+  const re = /```[^\n]*\n([\s\S]*?)```/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(markdown)) !== null) {
+    const block = match[1].trim()
+    if (block) prompts.push(block)
+  }
+  return prompts
+}
+
 export const parsePlanResponse = (response: string): ImplementationPlan => {
   const cleanedMarkdown = response
     .trim()
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
-    .replace(/^(#{1,6})\s+#{1,6}\s+/gm, '$1 ')
+    // Collapse double/triple headings (e.g. "### ### Phase 1:") with optional leading whitespace
+    .replace(/^\s*(#{1,6})(?:\s+#{1,6})+\s+/gm, '$1 ')
     .replace(/\n{3,}/g, '\n\n')
+
+  const understandingSection = extractSection(cleanedMarkdown, /^(?:\d+\.\s*)?understanding\b/i)
+  const affectedSection = extractSection(cleanedMarkdown, /^(?:\d+\.\s*)?(?:affected|relevant)\s+(?:files|areas)\b/i)
+  const testingSection = extractSection(cleanedMarkdown, /^(?:\d+\.\s*)?testing\s+checklist\b/i)
+  const phases = extractPhases(cleanedMarkdown)
+  const relevantAreas = extractBullets(affectedSection).map(item => {
+    const backtick = item.match(/`([^`]+)`/)
+    return backtick ? backtick[1] : item.split(/\s+[—-]\s+/)[0].trim()
+  })
+  const testingChecklist = extractBullets(testingSection)
+  const aiPrompts = extractCodeBlocks(cleanedMarkdown)
+
+  const filesAffected = relevantAreas.length || Math.max(1, phases.length)
+  const complexity: ImplementationPlan['complexity'] =
+    phases.length >= 4 || filesAffected >= 8
+      ? 'High'
+      : phases.length <= 1 && filesAffected <= 3
+        ? 'Low'
+        : 'Medium'
 
   console.log('RAW_MARKDOWN_PARSED', {
     length: cleanedMarkdown.length,
+    phases: phases.length,
+    relevantAreas: relevantAreas.length,
+    testingChecklist: testingChecklist.length,
+    aiPrompts: aiPrompts.length,
     preview: cleanedMarkdown.substring(0, 300)
   })
 
   return {
-    complexity: 'Medium',
+    complexity,
     estimatedScope: {
-      filesAffected: 5,
-      effort: 'Medium',
-      riskLevel: 'Medium'
+      filesAffected,
+      effort: complexity === 'High' ? 'Large' : complexity === 'Low' ? 'Small' : 'Medium',
+      riskLevel: complexity === 'High' ? 'High' : complexity === 'Low' ? 'Low' : 'Medium'
     },
-    understanding: cleanedMarkdown,
-    relevantAreas: [],
-    phases: [],
-    testingChecklist: [],
-    aiPrompts: [],
+    understanding: understandingSection || cleanedMarkdown.slice(0, 600),
+    relevantAreas,
+    phases,
+    testingChecklist,
+    aiPrompts,
     rawMarkdown: cleanedMarkdown
   }
 }

@@ -9,6 +9,7 @@ import {
   extractRelevantSnippet,
   generateCompactFallback
 } from './issue-planner'
+import {formatPlanAsComment, parsePlanResponse} from './planner/formatting'
 
 describe('issue-planner characterization helpers', () => {
   test('TIER_LIMITS defines all five plans with monotonic file limits', () => {
@@ -92,5 +93,67 @@ describe('issue-planner characterization helpers', () => {
   test('SENSITIVE_FILE_PATTERNS blocks env files', () => {
     expect(SENSITIVE_FILE_PATTERNS.some(re => re.test('.env'))).toBe(true)
     expect(SENSITIVE_FILE_PATTERNS.some(re => re.test('.env.local'))).toBe(true)
+  })
+
+  test('parsePlanResponse collapses repeated headings and extracts structured phases, files, checklist, and prompts', () => {
+    const raw = [
+      '# Senior Backend Engineer: Refund Retry Queue',
+      '',
+      '## 1. Understanding',
+      'Implement an idempotent retry queue for failed refund webhooks.',
+      '',
+      '## 2. Affected Files',
+      '- `src/services/billing.js` — Retry queue logic',
+      '- `src/routes/api.js` — Webhook endpoints',
+      '',
+      '## 3. Implementation Phases',
+      '',
+      '### ### Phase 1: Database Schema',
+      '- Add retry_queue migration',
+      '- Risk: Migration lock on large tables',
+      '',
+      '```',
+      'Create the retry_queue SQL migration.',
+      '```',
+      '',
+      '  ### ### ### Phase 2: Retry Worker',
+      '- Poll pending retries with exponential backoff',
+      '',
+      '```',
+      'Implement the retry worker with 5 max attempts.',
+      '```',
+      '',
+      '## 5. Testing Checklist',
+      '- [ ] Duplicate webhook returns 200',
+      '- [ ] 5th failure marks dead_letter'
+    ].join('\n')
+
+    const parsed = parsePlanResponse(raw)
+    expect(parsed.rawMarkdown).not.toMatch(/###\s+###/)
+    expect(parsed.rawMarkdown).toContain('### Phase 1: Database Schema')
+    expect(parsed.rawMarkdown).toContain('### Phase 2: Retry Worker')
+    expect(parsed.understanding).toContain('idempotent retry queue')
+    expect(parsed.relevantAreas).toEqual([
+      'src/services/billing.js',
+      'src/routes/api.js'
+    ])
+    expect(parsed.phases).toHaveLength(2)
+    expect(parsed.phases[0]).toMatchObject({
+      title: 'Database Schema',
+      tasks: ['Add retry_queue migration'],
+      risks: ['Migration lock on large tables']
+    })
+    expect(parsed.phases[1].title).toBe('Retry Worker')
+    expect(parsed.testingChecklist).toEqual([
+      'Duplicate webhook returns 200',
+      '5th failure marks dead_letter'
+    ])
+    expect(parsed.aiPrompts).toHaveLength(2)
+
+    // Missing Combined AI Prompt should now be auto-appended because phases.length > 0
+    const formatted = formatPlanAsComment(parsed)
+    expect(formatted).toContain('### Combined AI Prompt')
+    expect(formatted).toContain('Phase 1: Database Schema')
+    expect(formatted).toContain('Phase 2: Retry Worker')
   })
 })
