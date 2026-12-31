@@ -268,7 +268,7 @@ export const AFFILIATE_TIERS = {
 export const DEFAULT_ALLOWED_ORIGINS = [
   'https://www.prixai.xyz',
   'https://prixai.xyz',
-  'http://localhost:3000'
+  ...(process.env.NODE_ENV === 'production' ? [] : ['http://localhost:3000'])
 ]
 
 export function getAllowedOrigins(): string[] {
