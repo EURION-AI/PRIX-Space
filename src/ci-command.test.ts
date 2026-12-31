@@ -169,11 +169,20 @@ test('serializes retries and refreshes only own report', async () => {
   expect(f.issues.createComment).toHaveBeenCalledTimes(1)
   f.ctx.payload.comment.id++
   f.runs[0] = {...failure, conclusion: 'success'}
+  f.ctx.octokit.reactions = {
+    createForIssueComment: jest.fn().mockResolvedValue({})
+  }
   await f.run()
   expect(f.issues.updateComment).toHaveBeenCalledWith(
     expect.objectContaining({
       comment_id: 77,
-      body: expect.stringContaining('No failed runs')
+      body: expect.stringMatching(/No failed runs[\s\S]*_Updated in-place \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\._/)
+    })
+  )
+  expect(f.ctx.octokit.reactions.createForIssueComment).toHaveBeenCalledWith(
+    expect.objectContaining({
+      comment_id: f.ctx.payload.comment.id,
+      content: 'eyes'
     })
   )
 })

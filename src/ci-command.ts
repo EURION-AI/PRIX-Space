@@ -192,11 +192,13 @@ async function run(ctx: Event, args: string[], options?: () => Options) {
     summary =
       'Actions data unavailable. Check GitHub App Actions read permission and API limits, then retry.'
   }
+  const updatedStamp = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
   const body = [
     marker,
     '## PRIX CI · [' + sha.slice(0, 8) + '](' + root + '/commit/' + sha + ')',
     summary,
-    'React with 👍 or 👎 to rate this diagnosis. After a repair, run `!prix verify` (Pro or higher, one operation).',
+    (existing ? '_Updated in-place ' + updatedStamp + '._ · ' : '') +
+      'React with 👍 or 👎 to rate this diagnosis. After a repair, run `!prix verify` (Pro or higher, one operation).',
     delivery
   ].join('\n\n')
   if (existing?.body === body || !(await allowed())) return
@@ -207,9 +209,19 @@ async function run(ctx: Event, args: string[], options?: () => Options) {
     latest.base.sha !== pr.base.sha
   )
     return
-  if (existing)
+  if (existing) {
     await api.issues.updateComment({...repo, comment_id: existing.id, body})
-  else await reply(body)
+    // Acknowledge the latest trigger comment so users notice the sticky report refreshed.
+    await api.reactions
+      ?.createForIssueComment?.({
+        ...repo,
+        comment_id: comment.id,
+        content: 'eyes'
+      })
+      .catch(() => {})
+  } else {
+    await reply(body)
+  }
 }
 
 async function report(
