@@ -444,7 +444,7 @@ export async function groupIssuesByFunction(
 /**
  * Build a prompt for multiple issues in the same function
  */
-function buildMultiIssuePrompt(
+export function buildMultiIssuePrompt(
   functionCode: string,
   functionName: string,
   filename: string,
@@ -496,17 +496,34 @@ function buildMultiIssuePrompt(
 
   // List all issues
   parts.push(`ISSUES TO FIX (${issues.length}):`)
+  const siblingHints = Array.from(
+    new Set(issues.flatMap(i => i.relatedHints || []).filter(Boolean))
+  ).slice(0, 6)
+  const summaryDigest =
+    issues.find(i => i.summaryContext?.trim())?.summaryContext?.trim().slice(0, 800) || ''
   issues.forEach((issue, idx) => {
     parts.push(``)
     parts.push(`${idx + 1}. [${issue.category.toUpperCase()}] ${issue.title}`)
     parts.push(`   Severity: ${issue.severity}`)
     parts.push(`   Location: lines ${issue.lineStart}-${issue.lineEnd}`)
     parts.push(`   Description: ${issue.description}`)
+    if (issue.remedyHint && issue.remedyHint.trim()) {
+      parts.push(`   Suggested fix hint: ${issue.remedyHint.trim().slice(0, 300)}`)
+    }
   })
+
+  if (siblingHints.length > 0 || summaryDigest) {
+    parts.push(``)
+    parts.push(
+      `ADDITIONAL REVIEW CONTEXT (hints only — fix root causes and identical repeated patterns in scope, not just single lines):`
+    )
+    for (const h of siblingHints) parts.push(`- ${h.trim().slice(0, 200)}`)
+    if (summaryDigest) parts.push(`PR Summary note: ${summaryDigest}`)
+  }
 
   parts.push(``)
   parts.push(`REQUIREMENTS:`)
-  parts.push(`- Fix ALL ${issues.length} issues listed above`)
+  parts.push(`- Fix ALL ${issues.length} issues listed above (treat line numbers and hints as starting points; fix root causes and identical repeated occurrences in the provided function)`)
   parts.push(`- Replace code IN-PLACE — NEVER append a duplicate function/method definition`)
   parts.push(`- If your fix introduces a new package/module/helper not listed in CURRENT IMPORTS, include a separate SEARCH/REPLACE block updating the import block`)
   parts.push(`- Ensure fixes don't conflict with each other`)
@@ -542,11 +559,16 @@ export async function processGroupedIssues(
   >()
   issues.forEach((item, idx) => indexByItem.set(item, idx))
 
-  // In-memory overlay so sequential groups touching the same file build on prior patches in dryRun mode
+  // In-memory overlay + base cache so sequential groups avoid redundant GitHub blob reads
   const fileOverlay = new Map<string, string>()
+  const baseFileCache = new Map<string, any>()
   const overlaidCheckout: ApiCheckout = Object.create(options.apiCheckout)
   overlaidCheckout.getFile = async (filename: string) => {
-    const base = await options.apiCheckout.getFile(filename)
+    let base = baseFileCache.get(filename)
+    if (!base) {
+      base = await options.apiCheckout.getFile(filename)
+      baseFileCache.set(filename, base)
+    }
     if (fileOverlay.has(filename)) {
       return {...base, content: fileOverlay.get(filename)!}
     }

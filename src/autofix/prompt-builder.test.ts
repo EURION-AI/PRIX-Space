@@ -1,5 +1,6 @@
 import {describe, expect, test} from '@jest/globals'
 import {buildAutofixPrompt} from './prompt-builder'
+import {buildMultiIssuePrompt} from './index'
 import type {ExtractedContext} from './context-extractor'
 
 const baseContext: ExtractedContext = {
@@ -93,5 +94,41 @@ describe('autofix prompt-builder', () => {
     expect(prompt.userPrompt).not.toContain('y'.repeat(801))
     expect(prompt.userPrompt).toContain('hint 5')
     expect(prompt.userPrompt).not.toContain('hint 6')
+  })
+
+  test('buildMultiIssuePrompt preserves remedyHint, sibling hints, and summaryContext for grouped functions', () => {
+    const multi = buildMultiIssuePrompt(
+      'def format_report(v):\n  return int(v)',
+      'format_report',
+      'src/report.py',
+      'python',
+      [
+        {
+          title: 'Unchecked int() in section 01',
+          description: 'Raw int() throws on invalid input.',
+          severity: 'major',
+          category: 'reliability',
+          lineStart: 10,
+          lineEnd: 12,
+          remedyHint: '- return int(v)\n+ return _safe_int(v)',
+          relatedHints: ['[major L40] Same pattern in section 02'],
+          summaryContext: 'Issues detected: 4 across report formatting.'
+        },
+        {
+          title: 'Missing negative guard',
+          description: 'Negative amounts accepted.',
+          severity: 'major',
+          category: 'logic',
+          lineStart: 14,
+          lineEnd: 16
+        }
+      ]
+    )
+
+    expect(multi).toContain('Suggested fix hint:')
+    expect(multi).toContain('_safe_int(v)')
+    expect(multi).toContain('ADDITIONAL REVIEW CONTEXT')
+    expect(multi).toContain('Same pattern in section 02')
+    expect(multi).toContain('PR Summary note: Issues detected: 4')
   })
 })
