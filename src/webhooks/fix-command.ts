@@ -7,7 +7,7 @@ import {setOctokit} from '../octokit'
 import {Sentry} from '../monitoring/sentry'
 import {trackEvent, trackError} from '../analytics/events'
 import {verifyEligibility, admit} from '../eligibility'
-import {parseExistingReviewComments} from '../review/comment-parser'
+import {parseExistingReviewContext} from '../review/comment-parser'
 import {createRemedyPR} from '../review'
 import {ApiCheckout} from '../api-checkout'
 import {Bot, AllModelsFailedError} from '../bot'
@@ -159,12 +159,13 @@ export async function handleFixCommand(
             : undefined
           const aiOptions = new AIOptions(fixModel, null)
 
-          const existingSuggestions = await parseExistingReviewComments(
-            context.octokit,
-            repo.owner,
-            repo.repo,
-            prContext.prNumber!
-          )
+          const {suggestions: existingSuggestions, summaryContext} =
+            await parseExistingReviewContext(
+              context.octokit,
+              repo.owner,
+              repo.repo,
+              prContext.prNumber!
+            )
 
           const {data: prData} = await context.octokit.pulls.get({
             owner: repo.owner,
@@ -300,6 +301,13 @@ export async function handleFixCommand(
             const issuesToProcess = []
             const suggestionsWithRemedies = []
 
+            const suggestionsByFile = new Map<string, typeof existingSuggestions>()
+            for (const s of existingSuggestions) {
+              const list = suggestionsByFile.get(s.filename) || []
+              list.push(s)
+              suggestionsByFile.set(s.filename, list)
+            }
+
             for (const suggestion of existingSuggestions) {
               if (suggestion.remedy && suggestion.remedy.length > 10) {
                 suggestionsWithRemedies.push(suggestion)
@@ -314,6 +322,19 @@ export async function handleFixCommand(
                 suggestion.startLine,
                 suggestion.endLine
               )
+
+              const siblingHints = (suggestionsByFile.get(suggestion.filename) || [])
+                .filter(s => s !== suggestion)
+                .slice(0, 6)
+                .map(s => {
+                  const summaryLine = (s.description || '').split('\n')[0].trim().slice(0, 140)
+                  return `[${s.severity || 'minor'} L${s.startLine}] ${summaryLine}`
+                })
+              if (siblingHints.length > 0) issue.relatedHints = siblingHints
+              if (suggestion.remedy && suggestion.remedy.trim()) {
+                issue.remedyHint = suggestion.remedy.trim()
+              }
+              if (summaryContext) issue.summaryContext = summaryContext
 
               const autofixableCategories = [
                 'performance',
