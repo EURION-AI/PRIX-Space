@@ -166,6 +166,18 @@ function buildUserPrompt(
   parts.push(`- Fix the ${issue.category} issue described above`)
   parts.push(`- Preserve all existing behavior and signatures`)
   parts.push(`- Do not remove any unrelated functionality`)
+  if (issue.category === 'security') {
+    parts.push(
+      `- SECURITY BEST PRACTICE: For SQL injection, strongly prefer parameterized queries / prepared statements ($1, $2, or ? placeholders with bound params) over manual string escaping like .replace(/'/g, "''"). Only fall back to escaping if a strict string-only return signature makes parameterization impossible — and in that case include a brief "// SECURITY:" comment advising callers to migrate to parameterized queries.`
+    )
+    parts.push(
+      `- Prefer safe standard APIs (e.g., execFile/spawn with argument arrays instead of shell strings, crypto.timingSafeEqual for secrets/HMAC comparisons, explicit output encoding for XSS).`
+    )
+  } else if (issue.category === 'logic' || issue.category === 'reliability') {
+    parts.push(
+      `- LOGIC & SAFETY: Check boundary conditions, comparison/expiry polarity (< vs >), null/undefined/NaN/negative input guards, and explicit rounding for currency or minor-unit calculations.`
+    )
+  }
   parts.push(
     `- Return ONLY minimal <<<<<<< SEARCH / ======= / >>>>>>> REPLACE block(s) with verbatim SEARCH lines that uniquely match the code above`
   )
