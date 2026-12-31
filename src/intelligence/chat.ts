@@ -210,7 +210,14 @@ export function synthesizeAnswer(
     })
     const parts: string[] = []
     if (entry.exports.length) parts.push(`exports \`${entry.exports.slice(0, 5).join(', ')}\``)
-    if (entry.routes.length) parts.push(`routes ${entry.routes.slice(0, 3).map(r => `\`${r.method} ${r.path}\``).join(', ')}`)
+    if (entry.routes.length) {
+      const rankedRoutes = [...entry.routes].sort((a, b) => {
+        const aHit = queryTerms.some(t => a.path.toLowerCase().includes(t)) ? 1 : 0
+        const bHit = queryTerms.some(t => b.path.toLowerCase().includes(t)) ? 1 : 0
+        return bHit - aHit
+      })
+      parts.push(`routes ${rankedRoutes.slice(0, 3).map(r => `\`${r.method} ${r.path}\``).join(', ')}`)
+    }
     if (entry.dbRefs.length) {
       const tables = Array.from(new Set(entry.dbRefs.map(d => d.table))).slice(0, 4)
       parts.push(`DB tables \`${tables.join(', ')}\``)

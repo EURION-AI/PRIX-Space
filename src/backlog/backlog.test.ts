@@ -57,4 +57,27 @@ describe('Roadmap §5 Backlog Commands', () => {
     const clean = buildBacklogReport('clean', [], 'owner/repo', '1234567890', withUntested)
     expect(clean.items.some(i => i.includes('discounts.ts'))).toBe(true)
   })
+
+  test('split includes changed Go, Rust, Python, and TS files beyond route/service names', () => {
+    const multiLang = [
+      ...entries,
+      extractFileMetadata('go_r3/doc_reader.go', '6', 'package doc\nfunc Read() {}'),
+      extractFileMetadata('rs_r3/frame_decoder.rs', '7', 'pub fn decode() {}'),
+      extractFileMetadata('py_r3/loader.py', '8', 'def load(): pass'),
+      extractFileMetadata('src/disbursementQueue.ts', '9', 'export function dispatch() {}')
+    ]
+    const split = buildBacklogReport(
+      'split',
+      [],
+      'owner/repo',
+      '1234567890',
+      multiLang,
+      ['go_r3/doc_reader.go', 'rs_r3/frame_decoder.rs', 'py_r3/loader.py', 'src/disbursementQueue.ts']
+    )
+    const joined = split.items.join('\n')
+    expect(joined).toContain('go_r3/doc_reader.go')
+    expect(joined).toContain('rs_r3/frame_decoder.rs')
+    expect(joined).toContain('py_r3/loader.py')
+    expect(joined).toContain('src/disbursementQueue.ts')
+  })
 })

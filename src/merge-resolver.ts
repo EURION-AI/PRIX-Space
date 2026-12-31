@@ -615,6 +615,8 @@ export async function runMergeResolution(params: {
       let mergedContent: string
       try {
         mergedContent = applyHunkResolutions(content, parsed.hunks, hunkResolutions, parsed.eol)
+        // Strip leading UTF-8 BOM so 'use strict'; and shebangs stay at byte 0
+        mergedContent = mergedContent.replace(/^\uFEFF/, '')
         if (/\.(?:c?js)$/i.test(file)) {
           mergedContent = dedupeCommonJsModuleExports(mergedContent)
         }

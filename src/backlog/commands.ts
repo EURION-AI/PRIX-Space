@@ -134,11 +134,21 @@ export function buildBacklogReport(
     }
 
     case 'split': {
-      const pool = changedEntries.length ? changedEntries : [...codeProd].sort((a, b) => b.lineCount - a.lineCount).slice(0, 8)
-      const schemaFiles = migrations.slice(0, 3).map(f => `\`${f.filePath}\``)
-      const backendFiles = pool.filter(f => f.routes.length || /route|api|service|db|auth|server/i.test(f.filePath)).slice(0, 4).map(f => `\`${f.filePath}\``)
-      const uiFiles = pool.filter(f => f.language === 'tsx' || f.language === 'jsx' || /component|page|ui/i.test(f.filePath)).slice(0, 4).map(f => `\`${f.filePath}\``)
-      const testFiles = tests.slice(0, 4).map(f => `\`${f.filePath}\``)
+      const pool = changedEntries.length ? changedEntries : [...codeProd].sort((a, b) => b.lineCount - a.lineCount).slice(0, 12)
+      const changedMigrations = migrations.filter(f => changedSet.has(f.filePath.toLowerCase()))
+      const schemaFiles = (changedMigrations.length ? changedMigrations : migrations)
+        .slice(0, 4)
+        .map(f => `\`${f.filePath}\``)
+      const uiCandidates = pool.filter(f => f.language === 'tsx' || f.language === 'jsx' || /component|page|ui/i.test(f.filePath))
+      const uiSet = new Set(uiCandidates.map(f => f.filePath))
+      const uiFiles = uiCandidates.slice(0, 4).map(f => `\`${f.filePath}\``)
+      const backendFiles = pool
+        .filter(f => !uiSet.has(f.filePath))
+        .sort((a, b) => Number(b.routes.length > 0) - Number(a.routes.length) || b.lineCount - a.lineCount)
+        .slice(0, 8)
+        .map(f => `\`${f.filePath}\``)
+      const changedTests = tests.filter(f => changedSet.has(f.filePath.toLowerCase()))
+      const testFiles = (changedTests.length ? changedTests : tests).slice(0, 4).map(f => `\`${f.filePath}\``)
       const items = [
         schemaFiles.length ? `1. **Schema & migrations:** ${schemaFiles.join(', ')}` : '1. **Schema & types:** Keep additive migrations/types in PR #1.',
         backendFiles.length ? `2. **Backend logic & API:** ${backendFiles.join(', ')}` : '2. **Backend handlers:** Separate route/service logic from UI changes.',
@@ -148,7 +158,7 @@ export function buildBacklogReport(
       return {
         command,
         title: `PR Split Plan · \`${shortSha}\``,
-        summary: `Suggested layered PR breakdown across ${entries.length} indexed file(s) while leaving your original branch untouched.`,
+        summary: `Suggested layered PR breakdown across ${changedEntries.length || entries.length} ${changedEntries.length ? 'changed ' : 'indexed '}file(s) while leaving your original branch untouched.`,
         guardrails: ['Never delete or overwrite the original branch.', 'Order PRs: schema → backend → frontend → tests/cleanup.'],
         items,
         status: 'guidance_ready'
