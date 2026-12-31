@@ -6,7 +6,7 @@
  */
 
 import type {ParsedCommand} from '../command-parser'
-import {authorizeUserRepo, IntelligenceAuthError, verifyCollaboratorWriteAccess} from '../intelligence/auth'
+import {authorizeUserRepo, IntelligenceAuthError, verifyCollaboratorAdminAccess, verifyCollaboratorWriteAccess} from '../intelligence/auth'
 import {getStoredIndexEntries, indexRepository} from '../intelligence/indexer'
 import {createAutonomousRun, traceFeatureCompleteness} from './workflows'
 
@@ -31,16 +31,40 @@ export async function handleAutonomousCommand(context: any, parsed: ParsedComman
       Number(repository.id),
       feature
     )
-    const hasWrite = await verifyCollaboratorWriteAccess(
-      ctx.api,
-      ctx.owner,
-      ctx.repo,
-      comment.user?.login || '',
-      Number(comment.user?.id || 0)
-    )
-    if (!hasWrite) {
-      await reply('Write, maintain, or admin permission is required for autonomous workflow commands.')
-      return
+    const commenterLogin = String(comment.user?.login || '')
+    const commenterId = Number(comment.user?.id || 0)
+    const ownerLogin = String(repository.owner?.login || '')
+    const ownerType = String(repository.owner?.type || 'User')
+    const ownerId = Number(repository.owner?.id || 0)
+
+    if (parsed.command === 'implement' || parsed.command === 'heal') {
+      // Align mutating autonomous quota-consuming commands with !prix plan's owner-only policy
+      const isOwner = ownerType === 'User' && commenterId > 0 && ownerId > 0
+        ? commenterId === ownerId
+        : Boolean(commenterLogin && ownerLogin && commenterLogin === ownerLogin)
+      const isOrgAdmin =
+        ownerType === 'Organization' &&
+        (await verifyCollaboratorAdminAccess(ctx.api, ctx.owner, ctx.repo, commenterLogin, commenterId))
+      if (!isOwner && !isOrgAdmin) {
+        await reply(
+          ownerType === 'Organization'
+            ? 'Organization admin or maintainer permission is required for autonomous workflow commands.'
+            : 'Only the repository owner can queue autonomous `!prix implement` or `!prix heal` runs.'
+        )
+        return
+      }
+    } else {
+      const hasWrite = await verifyCollaboratorWriteAccess(
+        ctx.api,
+        ctx.owner,
+        ctx.repo,
+        commenterLogin,
+        commenterId
+      )
+      if (!hasWrite) {
+        await reply('Write, maintain, or admin permission is required for autonomous workflow commands.')
+        return
+      }
     }
 
     let stored = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId, ctx.commitSha)

@@ -14,6 +14,7 @@ jest.mock('../auth/session', () => ({
 jest.mock('../intelligence/auth', () => ({
   authorizeUserRepo: jest.fn(),
   verifyCollaboratorWriteAccess: jest.fn(),
+  verifyCollaboratorAdminAccess: jest.fn(),
   IntelligenceAuthError: class IntelligenceAuthError extends Error {
     status: number
     constructor(message: string, status = 403) {
@@ -234,7 +235,7 @@ describe('autonomous/routes and autonomous/commands', () => {
     })
 
     mockWrite.mockResolvedValueOnce(false)
-    await handleAutonomousCommand(makeCtx(), {isPrixCommand: true, command: 'heal', args: [], rawCommand: '!prix heal'})
+    await handleAutonomousCommand(makeCtx(), {isPrixCommand: true, command: 'completeness', args: ['billing'], rawCommand: '!prix completeness billing'})
     expect(createComment).toHaveBeenCalledWith(expect.objectContaining({body: expect.stringMatching(/Write, maintain, or admin/)}))
 
     await handleAutonomousCommand(makeCtx(), {isPrixCommand: true, command: 'completeness', args: ['billing'], rawCommand: '!prix completeness billing'})
@@ -248,5 +249,21 @@ describe('autonomous/routes and autonomous/commands', () => {
     })
     await handleAutonomousCommand(makeCtx(), {isPrixCommand: true, command: 'implement', args: [], rawCommand: '!prix implement'})
     expect(createComment).toHaveBeenLastCalledWith(expect.objectContaining({body: expect.stringMatching(/PRIX Implementation Plan/)}))
+
+    // Collaborator (non-owner) must be blocked on !prix implement and !prix heal
+    const collabCtx = {
+      payload: {
+        repository: {id: 101, full_name: 'alice/app', owner: {id: 7, login: 'alice', type: 'User'}},
+        issue: {number: 9, title: 'Unauthorized autonomous attempt'},
+        comment: {id: 78, user: {login: 'collab-user', id: 222}}
+      },
+      repo: () => ({owner: 'alice', repo: 'app'}),
+      octokit: {issues: {createComment}}
+    }
+    await handleAutonomousCommand(collabCtx, {isPrixCommand: true, command: 'implement', args: [], rawCommand: '!prix implement'})
+    expect(createComment).toHaveBeenLastCalledWith(expect.objectContaining({body: expect.stringMatching(/Only the repository owner/)}))
+
+    await handleAutonomousCommand(collabCtx, {isPrixCommand: true, command: 'heal', args: [], rawCommand: '!prix heal'})
+    expect(createComment).toHaveBeenLastCalledWith(expect.objectContaining({body: expect.stringMatching(/Only the repository owner/)}))
   })
 })
