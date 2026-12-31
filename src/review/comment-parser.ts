@@ -102,26 +102,62 @@ export function parseReviewCommentBody(
   }
 }
 
+export interface ParsedReviewContext {
+  suggestions: VerifiedSuggestion[]
+  summaryContext: string
+}
+
+function buildCompactSummaryDigest(bodies: string[], maxChars = 800): string {
+  const chunks: string[] = []
+  for (const raw of bodies) {
+    const cleaned = raw
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<details>[\s\S]*?<\/details>/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/```[\s\S]*?```/g, '[code]')
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      .replace(/^>\s*/gm, '')
+      .replace(/[*_`#]+/g, '')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{2,}/g, '\n')
+      .trim()
+    if (cleaned) chunks.push(cleaned)
+  }
+  const combined = chunks.join('\n').trim()
+  if (combined.length <= maxChars) return combined
+  return combined.slice(0, maxChars - 1).trimEnd() + '…'
+}
+
 /**
- * Fetch and parse existing PRIX review comments on a pull request.
+ * Fetch and parse existing PRIX review comments and compact PR summary context.
+ * Summary comments are returned as lightweight read-only context hints — NOT
+ * expanded into extra standalone autofix LLM calls.
  */
-export async function parseExistingReviewComments(
+export async function parseExistingReviewContext(
   octokit: any,
   owner: string,
   repo: string,
   prNumber: number
-): Promise<VerifiedSuggestion[]> {
+): Promise<ParsedReviewContext> {
   console.log(
     `[FIX PIPELINE] Fetching existing review comments for PR #${prNumber}...`
   )
 
   try {
-    const {data: reviewComments} = await octokit.pulls.listReviewComments({
-      owner,
-      repo,
-      pull_number: prNumber,
-      per_page: 100
-    })
+    const reviewComments: any[] = []
+    for (let page = 1; page <= 3; page++) {
+      const {data} = await octokit.pulls.listReviewComments({
+        owner,
+        repo,
+        pull_number: prNumber,
+        per_page: 100,
+        ...(page > 1 ? {page} : {})
+      })
+      if (!Array.isArray(data) || data.length === 0) break
+      reviewComments.push(...data)
+      if (data.length < 100) break
+    }
 
     const {data: issueComments} = await octokit.issues.listComments({
       owner,
@@ -138,7 +174,7 @@ export async function parseExistingReviewComments(
       const parsed = parseReviewCommentBody(
         comment.body,
         comment.path,
-        comment.line || 1
+        comment.line || comment.original_line || 1
       )
       if (parsed) {
         suggestions.push({
@@ -153,24 +189,48 @@ export async function parseExistingReviewComments(
       }
     }
 
-    for (const comment of issueComments) {
+    const summaryBodies: string[] = []
+    for (const comment of issueComments || []) {
       if (!comment.body?.includes(COMMENT_TAG)) continue
+      if (
+        /(?:summary|walkthrough|issues detected|review summary|findings)/i.test(
+          comment.body
+        )
+      ) {
+        summaryBodies.push(comment.body)
+      }
       const fixBlockMatch = comment.body.match(
         /<summary>🛠 Suggested Fix<\/summary>[\s\S]*?```diff\n([\s\S]*?)\n```/
       )
       if (fixBlockMatch) {
         debug('[FIX PIPELINE] Found embedded fix in issue comment')
+        summaryBodies.push(`Suggested fix hint: ${fixBlockMatch[1].trim().slice(0, 300)}`)
       }
     }
+
+    const summaryContext = buildCompactSummaryDigest(summaryBodies, 800)
 
     console.log(
       `[FIX PIPELINE] Successfully parsed ${suggestions.length} fixable suggestions from review comments`
     )
-    return suggestions
+    return {suggestions, summaryContext}
   } catch (err: any) {
     console.error(
       `[FIX PIPELINE] Failed to parse review comments: ${err.message}`
     )
-    return []
+    return {suggestions: [], summaryContext: ''}
   }
+}
+
+/**
+ * Fetch and parse existing PRIX review comments on a pull request.
+ */
+export async function parseExistingReviewComments(
+  octokit: any,
+  owner: string,
+  repo: string,
+  prNumber: number
+): Promise<VerifiedSuggestion[]> {
+  const ctx = await parseExistingReviewContext(octokit, owner, repo, prNumber)
+  return ctx.suggestions
 }
