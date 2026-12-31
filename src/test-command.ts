@@ -680,10 +680,15 @@ export async function handleTestCommand(
       )
     }
     if (!(await fresh())) return
-    if (!result || !validProposal(result.code, data.framework))
+    if (!result || !validProposal(result.code, data.framework)) {
+      await db.query(
+        'DELETE FROM audit_logs WHERE test_comment_id=$1 AND github_id=$2',
+        [comment.id, repository.owner.id]
+      ).catch(() => {})
       return reply(
-        'No usable test proposal passed the static checks. No files were written. One fix allowance was used.'
+        'No usable test proposal passed the static checks. No files were written. No fix allowance was used.'
       )
+    }
     const fence = codeFenceFor(data.framework, data.filename)
     await reply(
       [
