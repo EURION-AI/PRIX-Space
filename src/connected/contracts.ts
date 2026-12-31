@@ -195,13 +195,14 @@ export function extractConsumerCallsFromPatches(
 }
 
 /**
- * Extracts meaningful impact tokens (route segments, symbols, file stems, DB tables)
- * from changed PR files so `!prix impact --cross-repo` inspects the actual PR diff
- * instead of falling back to hardcoded targets.
+ * Extracts meaningful impact tokens from changed PR files, priority-ranked so
+ * modified HTTP routes, SQL tables, and API/service stems are NEVER crowded out
+ * by boilerplate imports (`__future__`, `typing`, `fmt`) or numbered decoy
+ * functions (`formatSection01..09`).
  */
 export function extractImpactTargetsFromPrFiles(
   files: Array<{filename: string; patch?: string}>,
-  maxTargets = 12
+  maxTargets = 20
 ): string[] {
   const stop = new Set([
     'src', 'app', 'lib', 'dist', 'test', 'tests', 'index', 'main', 'server',
@@ -209,35 +210,81 @@ export function extractImpactTargetsFromPrFiles(
     'routes', 'service', 'services', 'const', 'function', 'return', 'export',
     'import', 'default', 'async', 'await', 'string', 'number', 'boolean', 'null',
     'true', 'false', 'undefined', 'class', 'interface', 'data', 'item', 'items',
-    'value', 'result', 'error', 'response', 'request', 'handler', 'module', 'exports'
+    'value', 'result', 'error', 'response', 'request', 'handler', 'module', 'exports',
+    // Boilerplate stdlib / language tokens
+    'future', 'typing', 'annotations', 'fmt', 'http', 'path', 'json', 'sys', 'os',
+    'time', 'math', 'sync', 'context', 'errors', 'strings', 'bytes', 'io', 'net',
+    'std', 'core', 'collections', 'itertools', 'functools', 'dataclasses', 'enum',
+    'logging', 'logger', 'log', 're', 'abc', 'copy', 'datetime', 'decimal', 'uuid'
   ])
-  const out = new Set<string>()
-  const add = (raw: string) => {
-    const clean = raw.toLowerCase().replace(/[^a-z0-9_/-]/g, '').trim()
-    if (clean.length >= 3 && !stop.has(clean)) out.add(clean)
+  const isNoisy = (raw: string): boolean => {
+    if (!raw || raw.startsWith('__') || raw.length < 3) return true
+    if (stop.has(raw)) return true
+    // Filter numbered decoy helpers like formatsection01, section_02, helper03
+    if (/(?:section|part|step|item|chunk|batch|helper|handler|mock|decoy|stub|fixture)[_-]?\d+$/i.test(raw)) {
+      return true
+    }
+    return false
   }
+  const normalize = (raw: string): string =>
+    raw.toLowerCase().replace(/[^a-z0-9_/-]/g, '').replace(/^_+|_+$/g, '').trim()
+
+  const tier1Routes = new Set<string>()
+  const tier2Tables = new Set<string>()
+  const tier3ApiStems = new Set<string>()
+  const tier4Symbols = new Set<string>()
+
+  const add = (bucket: Set<string>, raw: string) => {
+    const clean = normalize(raw)
+    if (!isNoisy(clean)) bucket.add(clean)
+  }
+
   for (const f of files) {
-    const stem = (f.filename.split('/').pop() || '')
-      .replace(/\.[^.]+$/, '')
-      .replace(/[._-]+/g, ' ')
-    for (const part of stem.split(/\s+/)) add(part)
+    const lowerPath = f.filename.toLowerCase()
+    const base = (f.filename.split('/').pop() || '').replace(/\.[^.]+$/, '')
+    const isApiLikeFile =
+      /(?:^|\/)(?:api|routes?|controllers?|endpoints?|clients?|contracts?|billing|orders?|refunds?|payments?|catalog|products?)/i.test(
+        lowerPath
+      )
+    if (isApiLikeFile) {
+      if (/api/i.test(base)) tier3ApiStems.add('api')
+      for (const part of base.split(/[._-]+/)) add(tier3ApiStems, part)
+    }
+
     if (!f.patch) continue
     for (const raw of f.patch.split(/\r?\n/)) {
       if (!raw.startsWith('+') && !raw.startsWith('-')) continue
       if (raw.startsWith('+++') || raw.startsWith('---')) continue
       const line = raw.slice(1)
-      const route = line.match(/['"`](\/[a-zA-Z0-9_/:{}-]{2,})['"`]/)
-      if (route) {
-        for (const seg of route[1].split('/')) {
-          if (seg && !seg.startsWith(':') && !seg.startsWith('{') && seg !== 'api') add(seg)
+      // Tier 1: Route path segments (inspect all string literals on route-like lines)
+      const routeMatches = line.matchAll(/['"`](\/[a-zA-Z0-9_/:{}-]{2,})['"`]/g)
+      for (const rm of routeMatches) {
+        const routePath = rm[1]
+        if (/^\/(?:tmp|var|usr|etc|bin|dev|proc)\//i.test(routePath)) continue
+        for (const seg of routePath.split('/')) {
+          if (seg && !seg.startsWith(':') && !seg.startsWith('{') && seg !== 'api') {
+            add(tier1Routes, seg)
+          }
         }
       }
+      // Tier 2: SQL tables
+      const tbl = line.match(
+        /\b(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|FROM|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]{2,})/i
+      )
+      if (tbl) add(tier2Tables, tbl[1])
+      // Tier 4: Declared functions / classes (never Python dunder / imports)
       const fn = line.match(/\b(?:function|def|func|class|fn)\s+([A-Za-z_][A-Za-z0-9_]{2,})/)
-      if (fn) add(fn[1])
-      const tbl = line.match(/\b(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|FROM|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]{2,})/i)
-      if (tbl) add(tbl[1])
+      if (fn && !fn[1].startsWith('__')) add(tier4Symbols, fn[1])
     }
-    if (out.size >= maxTargets) break
   }
-  return Array.from(out).slice(0, maxTargets)
+
+  // Merge strictly by priority so routes & tables ALWAYS survive the cap
+  const merged = new Set<string>()
+  for (const bucket of [tier1Routes, tier2Tables, tier3ApiStems, tier4Symbols]) {
+    for (const tok of bucket) {
+      merged.add(tok)
+      if (merged.size >= maxTargets) return Array.from(merged)
+    }
+  }
+  return Array.from(merged)
 }

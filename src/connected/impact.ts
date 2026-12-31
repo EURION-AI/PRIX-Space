@@ -46,49 +46,43 @@ export function analyzeImpact(input: {
   const matchEntries = (repoFullName: string, isPrivate: boolean, entries: IndexedFileEntry[]): ImpactNode[] => {
     const hits: ImpactNode[] = []
     for (const e of entries) {
+      const matchedReasons: string[] = []
+      let bestConfidence: ImpactNode['confidence'] = 'medium'
       for (const tok of tokens) {
-        const hitRoute = e.routes.find(r => r.path.toLowerCase().includes(tok))
-        if (hitRoute) {
-          hits.push({
-            repoFullName,
-            isPrivate,
-            filePath: e.filePath,
-            reason: `Route ${hitRoute.method} ${hitRoute.path} matches "${tok}"`,
-            confidence: 'high'
-          })
-          break
+        const hitRoutes = e.routes.filter(r => r.path.toLowerCase().includes(tok))
+        if (hitRoutes.length > 0) {
+          bestConfidence = 'high'
+          for (const hr of hitRoutes) {
+            const label = `Route ${hr.method} ${hr.path} matches "${tok}"`
+            if (!matchedReasons.includes(label)) matchedReasons.push(label)
+          }
+          continue
         }
         const hitDb = e.dbRefs.find(d => d.table.toLowerCase().includes(tok))
         if (hitDb) {
-          hits.push({
-            repoFullName,
-            isPrivate,
-            filePath: e.filePath,
-            reason: `DB reference to table "${hitDb.table}"`,
-            confidence: 'high'
-          })
-          break
+          bestConfidence = 'high'
+          const label = `DB reference to table "${hitDb.table}"`
+          if (!matchedReasons.includes(label)) matchedReasons.push(label)
+          continue
         }
         if (e.imports.some(i => i.toLowerCase().includes(tok))) {
-          hits.push({
-            repoFullName,
-            isPrivate,
-            filePath: e.filePath,
-            reason: `Imports module matching "${tok}"`,
-            confidence: 'medium'
-          })
-          break
+          const label = `Imports module matching "${tok}"`
+          if (!matchedReasons.includes(label)) matchedReasons.push(label)
+          continue
         }
         if (e.calls.some(c => c.toLowerCase() === tok)) {
-          hits.push({
-            repoFullName,
-            isPrivate,
-            filePath: e.filePath,
-            reason: `Calls symbol "${tok}"`,
-            confidence: 'medium'
-          })
-          break
+          const label = `Calls symbol "${tok}"`
+          if (!matchedReasons.includes(label)) matchedReasons.push(label)
         }
+      }
+      if (matchedReasons.length > 0) {
+        hits.push({
+          repoFullName,
+          isPrivate,
+          filePath: e.filePath,
+          reason: matchedReasons.slice(0, 6).join('; '),
+          confidence: bestConfidence
+        })
       }
     }
     return hits.slice(0, 30)

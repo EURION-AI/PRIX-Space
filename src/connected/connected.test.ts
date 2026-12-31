@@ -5,7 +5,7 @@ jest.mock('../mount', () => ({
 
 import {extractFileMetadata} from '../intelligence/indexer'
 import {analyzeImpact, formatImpactForPrComment} from './impact'
-import {compareContracts} from './contracts'
+import {compareContracts, extractImpactTargetsFromPrFiles} from './contracts'
 import {reviewSqlMigrations} from './database-review'
 import {assessReleaseReadiness, formatReleaseReadinessMarkdown} from './release-readiness'
 
@@ -95,5 +95,52 @@ describe('Phase 4 — Connected Applications', () => {
     const md = formatReleaseReadinessMarkdown('owner/api', '1234567890', report)
     expect(md).toContain('Release Blockers')
     expect(md).toContain('Manual Checks')
+  })
+
+  test('extractImpactTargetsFromPrFiles prioritizes routes/tables over imports and decoy helpers', () => {
+    const targets = extractImpactTargetsFromPrFiles([
+      {
+        filename: 'go_r3/receipt_format.go',
+        patch: '+package receipt\n+import "fmt"\n+func formatSection01() {}\n+func formatSection02() {}\n+func formatSection03() {}\n+func formatSection04() {}\n+func formatSection05() {}\n+func formatSection06() {}\n+func formatSection07() {}\n+func formatSection08() {}\n+func formatSection09() {}'
+      },
+      {
+        filename: 'services/r3_signature_gate.py',
+        patch: '+from __future__ import annotations\n+import typing\n+def compute_payload_digest(): pass'
+      },
+      {
+        filename: 'src/routes/api.js',
+        patch: "-app.get('/products', listProducts)\n+app.get('/catalog/products', listProducts)"
+      },
+      {
+        filename: 'supabase/migrations/002.sql',
+        patch: '+CREATE TABLE r3_settlement_batches (id uuid);'
+      }
+    ])
+    expect(targets.slice(0, 3)).toEqual(expect.arrayContaining(['products', 'catalog', 'r3_settlement_batches']))
+    expect(targets).not.toContain('__future__')
+    expect(targets).not.toContain('future')
+    expect(targets).not.toContain('typing')
+    expect(targets).not.toContain('fmt')
+    expect(targets).not.toContain('formatsection01')
+  })
+
+  test('analyzeImpact reports all matching routes in a consumer file rather than stopping at /health', () => {
+    const consumer = extractFileMetadata('src/client.js', '2', '// consumer routes')
+    consumer.routes = [
+      {method: 'GET', path: '/api/health', line: 1},
+      {method: 'GET', path: '/api/products', line: 2},
+      {method: 'POST', path: '/api/orders/:id/cancel', line: 3}
+    ]
+    const report = analyzeImpact({
+      sourceRepo: 'org/api',
+      sourceIsPrivate: false,
+      changedTargets: ['health', 'products', 'orders'],
+      localEntries: [],
+      linkedRepos: [{repoFullName: 'org/web', isPrivate: false, approved: true, entries: [consumer]}]
+    })
+    expect(report.affectedCrossRepo).toHaveLength(1)
+    expect(report.affectedCrossRepo[0].reason).toContain('/health')
+    expect(report.affectedCrossRepo[0].reason).toContain('/products')
+    expect(report.affectedCrossRepo[0].reason).toContain('/orders')
   })
 })

@@ -165,20 +165,25 @@ export function registerConnectedRoutes(router: any): void {
           getStoredIndexEntries(ctx.installationId, ctx.repositoryId),
           loadWorkspaceLinkContext(ctx.installationId, ctx.repositoryId, workspaceId)
         ])
-        const derivedTargets = new Set<string>()
+        const derivedRoutes = new Set<string>()
+        const derivedTables = new Set<string>()
         if (!explicitTargets.length) {
           for (const e of local.entries) {
             for (const r of e.routes) {
-              const seg = r.path.split('/').find((s: string) => s && !s.startsWith(':') && s !== 'api')
-              if (seg && seg.length >= 2) derivedTargets.add(seg.toLowerCase())
+              for (const seg of r.path.split('/')) {
+                if (seg && !seg.startsWith(':') && !seg.startsWith('{') && seg !== 'api' && seg.length >= 2) {
+                  derivedRoutes.add(seg.toLowerCase())
+                }
+              }
             }
             for (const d of e.dbRefs) {
-              if (d.table && d.table.length >= 2) derivedTargets.add(d.table.toLowerCase())
+              if (d.table && d.table.length >= 2) derivedTables.add(d.table.toLowerCase())
             }
-            if (derivedTargets.size >= 12) break
           }
         }
-        const targets = explicitTargets.length ? explicitTargets : Array.from(derivedTargets).slice(0, 12)
+        const targets = explicitTargets.length
+          ? explicitTargets
+          : Array.from(new Set([...derivedRoutes, ...derivedTables])).slice(0, 25)
         const {linked} = linkCtx
         const linkedIndexes = await Promise.all(
           linked.map(lr => getStoredIndexEntries(lr.installationId, lr.repositoryId))
