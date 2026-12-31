@@ -185,6 +185,46 @@ describe('intelligence/indexer', () => {
     expect(empty.entries).toEqual([])
     expect(empty.commitSha).toBeNull()
   })
+
+  test('indexRepository chunks bulk DB inserts in batches of 50 and fetches uncached blobs concurrently', async () => {
+    const tree = Array.from({length: 65}, (_, i) => ({
+      path: `src/mod_${i}.ts`,
+      mode: '100644',
+      type: 'blob',
+      sha: `sha-${i}`,
+      size: 40
+    }))
+    let activeFetches = 0
+    let maxConcurrent = 0
+    const ctx: any = {
+      githubId: 7, installationId: 55, repositoryId: 102, repoFullName: 'alice/big',
+      owner: 'alice', repo: 'big', commitSha: SHA_B,
+      config: {ignore: []},
+      api: {
+        git: {
+          getTree: jest.fn().mockResolvedValue({data: {truncated: false, tree}}),
+          getBlob: jest.fn().mockImplementation(async () => {
+            activeFetches++
+            maxConcurrent = Math.max(maxConcurrent, activeFetches)
+            await new Promise(r => setTimeout(r, 2))
+            activeFetches--
+            return {data: {content: Buffer.from('export const x = 1\n', 'utf8').toString('base64'), encoding: 'base64'}}
+          })
+        }
+      }
+    }
+    mockDb.mockClear()
+    mockDb.mockResolvedValue({rows: []})
+    const res = await indexRepository(ctx)
+    expect(res.indexedCount).toBe(65)
+    expect(maxConcurrent).toBeGreaterThan(1)
+    expect(maxConcurrent).toBeLessThanOrEqual(8)
+    const entryInserts = mockDb.mock.calls.filter(
+      c => typeof c[0] === 'string' && c[0].includes('INSERT INTO public.repo_index_entries')
+    )
+    // 65 entries -> 2 bulk INSERT statements (50 + 15), NOT 65 individual round trips!
+    expect(entryInserts).toHaveLength(2)
+  })
 })
 
 describe('intelligence/audit', () => {
