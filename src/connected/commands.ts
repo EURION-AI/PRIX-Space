@@ -89,7 +89,7 @@ export async function runRoleAwareContractCheck(input: {
   const isConsumerOnly = currentRoles.has('consumer') && !currentRoles.has('producer')
   const isSharedOnly = currentRoles.has('shared') && !currentRoles.has('producer') && !currentRoles.has('consumer')
 
-  // Role: consumer (e.g. R2) -> compare consumer calls against linked producers
+  // Role: consumer -> compare consumer calls against linked producers
   if (isConsumerOnly) {
     const producers = linked.filter(l => l.role === 'producer')
     const producerRoutes: Array<{method: string; path: string; line: number; filePath: string}> = []
@@ -318,10 +318,19 @@ export async function handleConnectedCommand(context: any, parsed: ParsedCommand
         }
       }
 
+      if (!targets.length) {
+        await reply(
+          isPR
+            ? `> **Commit:** \`${effectiveCtx.commitSha.slice(0, 8)}\`\n\nNo route, symbol, or database table targets could be extracted from this PR diff. Specify targets explicitly with \`!prix impact${crossRepo ? ' --cross-repo' : ''} <target>\`.`
+            : `Specify one or more targets to analyze — for example: \`!prix impact${crossRepo ? ' --cross-repo' : ''} <route-or-symbol>\`.`
+        )
+        return
+      }
+
       const report = analyzeImpact({
         sourceRepo: effectiveCtx.repoFullName,
         sourceIsPrivate: effectiveCtx.isPrivate,
-        changedTargets: targets.length ? targets : (isPR ? [] : ['api', 'auth', 'billing']),
+        changedTargets: targets,
         localEntries: stored.entries,
         linkedRepos
       })

@@ -154,12 +154,28 @@ export function registerConnectedRoutes(router: any): void {
       )
 
       if (action === 'impact') {
-        const targets = Array.isArray(req.body.targets) ? req.body.targets.map(String) : []
+        const explicitTargets = Array.isArray(req.body.targets)
+          ? req.body.targets.map(String).map((s: string) => s.trim()).filter(Boolean)
+          : []
         const workspaceId =
           typeof req.body.workspaceId === 'string' && z.uuid().safeParse(req.body.workspaceId).success
             ? req.body.workspaceId
             : undefined
         const local = await getStoredIndexEntries(ctx.installationId, ctx.repositoryId)
+        const derivedTargets = new Set<string>()
+        if (!explicitTargets.length) {
+          for (const e of local.entries) {
+            for (const r of e.routes) {
+              const seg = r.path.split('/').find((s: string) => s && !s.startsWith(':') && s !== 'api')
+              if (seg && seg.length >= 2) derivedTargets.add(seg.toLowerCase())
+            }
+            for (const d of e.dbRefs) {
+              if (d.table && d.table.length >= 2) derivedTargets.add(d.table.toLowerCase())
+            }
+            if (derivedTargets.size >= 12) break
+          }
+        }
+        const targets = explicitTargets.length ? explicitTargets : Array.from(derivedTargets).slice(0, 12)
         const {linked} = await loadWorkspaceLinkContext(ctx.installationId, ctx.repositoryId, workspaceId)
         const linkedRepos = []
         for (const lr of linked) {
