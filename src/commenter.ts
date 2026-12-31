@@ -254,6 +254,8 @@ ${hiddenTag}`
       type: string
       title: string
       description: string
+      confidence?: number
+      deterministic?: boolean
     }
   ) {
     if (validationConfidence === 'failed' && !remedy) {
@@ -327,7 +329,23 @@ ${hiddenTag}`
     shortDesc = shortDesc.charAt(0).toUpperCase() + shortDesc.slice(1)
     if (!shortDesc.endsWith('.')) shortDesc += '.'
 
-    const confidence = mapConfidence(level, astValid, validationConfidence)
+    const confidenceLabel = mapConfidence(
+      level,
+      astValid,
+      validationConfidence,
+      parsedIssue.confidence,
+      parsedIssue.deterministic
+    )
+    const confidencePct = parsedIssue.deterministic
+      ? 100
+      : typeof parsedIssue.confidence === 'number' &&
+          Number.isFinite(parsedIssue.confidence)
+        ? Math.round(Math.max(0, Math.min(1, parsedIssue.confidence)) * 100)
+        : undefined
+    const confidence =
+      confidencePct !== undefined
+        ? `${confidenceLabel} (${confidencePct}%)`
+        : confidenceLabel
     const validationSection = formatValidationCompact(
       astValid,
       remedy,

@@ -198,16 +198,28 @@ ${prompt}
 </details>`
 }
 
+/**
+ * Map proof certainty (NOT severity!) to a confidence label.
+ * Deterministic AST/static-analysis hits are always 'High', even when
+ * severity is 'minor'.
+ */
 export function mapConfidence(
-  level: string,
+  _level: string,
   astValid?: boolean,
-  validationConfidence?: 'strong' | 'partial' | 'failed'
-): string {
-  if (level === 'critical') return 'High'
-  if (level === 'major') return astValid ? 'High' : 'Medium'
-  if (level === 'minor')
-    return validationConfidence === 'strong' ? 'Medium' : 'Low'
-  return 'Low'
+  validationConfidence?: 'strong' | 'partial' | 'failed',
+  numericConfidence?: number,
+  isDeterministic?: boolean
+): 'High' | 'Medium' | 'Low' {
+  if (isDeterministic) return 'High'
+  if (typeof numericConfidence === 'number' && Number.isFinite(numericConfidence)) {
+    if (numericConfidence >= 0.8) return 'High'
+    if (numericConfidence >= 0.55) return 'Medium'
+    return 'Low'
+  }
+  if (validationConfidence === 'strong' || astValid === true) return 'High'
+  if (validationConfidence === 'partial') return 'Medium'
+  if (validationConfidence === 'failed' || astValid === false) return 'Low'
+  return 'Medium'
 }
 
 export function formatValidationCompact(

@@ -42,6 +42,11 @@ $static_analysis
 - **minor**: Performance warnings, code quality, minor input validation, type assertions
 - **info**: Style, logs, typos, naming, best practices
 
+## Confidence (DECOUPLE from severity — measure proof certainty only):
+- **0.90–1.00 (High)**: Deterministic bug directly visible in the diff (even if severity is \`minor\`, e.g., missing \`.strip()\`, unescaped CRLF header, inverted condition, SQLi, HMAC \`==\`)
+- **0.55–0.89 (Medium)**: Strong heuristic/behavioral defect with minor uncertainty about callers
+- **0.00–0.54 (Low)**: Missing surrounding context or speculative edge case
+
 ## Format:
 Output ONE JSON object per line:
 {"startLine":1,"endLine":3,"severity":"critical|major|minor|info","type":"syntax|security|logic|performance","title":"","description":"","impact":"","confidence":0.95}

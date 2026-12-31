@@ -390,11 +390,14 @@ describe('robustness regressions', () => {
         'async'
       )
       expect(prompt).toContain('fix async/await handling')
-      expect(mapConfidence('critical')).toBe('High')
+      // Decoupled confidence: proof certainty drives label, not severity
+      expect(mapConfidence('critical')).toBe('Medium')
+      expect(mapConfidence('minor', undefined, undefined, 0.92)).toBe('High')
+      expect(mapConfidence('minor', undefined, undefined, undefined, true)).toBe('High')
       expect(mapConfidence('major', true)).toBe('High')
-      expect(mapConfidence('major', false)).toBe('Medium')
-      expect(mapConfidence('minor', false, 'strong')).toBe('Medium')
-      expect(mapConfidence('info')).toBe('Low')
+      expect(mapConfidence('major', false)).toBe('Low')
+      expect(mapConfidence('minor', false, 'strong')).toBe('High')
+      expect(mapConfidence('info', undefined, undefined, 0.3)).toBe('Low')
       expect(formatValidationCompact(true, 'fix', 'strong')).toContain('verified')
       expect(formatValidationCompact(false, 'fix', 'partial')).toContain('review suggested')
       expect(formatValidationCompact(undefined, undefined)).toContain('Not available')

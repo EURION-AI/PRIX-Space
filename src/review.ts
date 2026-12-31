@@ -1288,7 +1288,9 @@ ${preview}
               verifyCandidates,
               diffFilteredFindings
             )
-            const keptKeys = new Set(autoKept.map(k => `${k.startLine}:${k.title}`))
+            const autoKeptKeys = new Set(autoKept.map(k => `${k.startLine}:${k.title}`))
+            const keptKeys = new Set(autoKeptKeys)
+            const adjustedConfidenceByKey = new Map<string, number>()
             if (needsVerify.length > 0) {
               const verified = await verifyIssues(
                 needsVerify,
@@ -1299,7 +1301,13 @@ ${preview}
                 undefined,
                 relatedContext || undefined
               )
-              for (const k of verified.kept) keptKeys.add(`${k.startLine}:${k.title}`)
+              for (const k of verified.kept) {
+                const key = `${k.startLine}:${k.title}`
+                keptKeys.add(key)
+                if (typeof k.confidence === 'number') {
+                  adjustedConfidenceByKey.set(key, k.confidence)
+                }
+              }
               if (verified.rejected.length > 0) {
                 info(`[VERIFIER] Rejected ${verified.rejected.length} false positive(s) in ${filename}`)
               }
@@ -1307,7 +1315,19 @@ ${preview}
             if (autoKept.length > 0) {
               info(`[VERIFIER] Auto-kept ${autoKept.length} deterministic static-analysis finding(s) in ${filename}`)
             }
-            reviews = rawReviews.filter(r => keptKeys.has(`${r.startLine || 1}:${r.title || 'Issue'}`))
+            reviews = rawReviews
+              .filter(r => keptKeys.has(`${r.startLine || 1}:${r.title || 'Issue'}`))
+              .map(r => {
+                const key = `${r.startLine || 1}:${r.title || 'Issue'}`
+                const adjConf = adjustedConfidenceByKey.get(key)
+                if (autoKeptKeys.has(key)) {
+                  return {...r, confidence: 1, deterministic: true} as any
+                }
+                if (adjConf !== undefined) {
+                  return {...r, confidence: adjConf} as any
+                }
+                return r
+              })
           }
 
           // Dedup: filter out ts-syntax reviews that overlap with static analysis findings
@@ -1712,7 +1732,12 @@ ${preview}
                       severity: review.severity,
                       type: review.type,
                       title: review.title,
-                      description: review.description
+                      description: review.description,
+                      confidence:
+                        typeof (review as any).confidence === 'number'
+                          ? (review as any).confidence
+                          : undefined,
+                      deterministic: Boolean((review as any).deterministic)
                     }
                     : undefined
                 )
@@ -1735,7 +1760,12 @@ ${preview}
                       severity: review.severity,
                       type: review.type,
                       title: review.title,
-                      description: review.description
+                      description: review.description,
+                      confidence:
+                        typeof (review as any).confidence === 'number'
+                          ? (review as any).confidence
+                          : undefined,
+                      deterministic: Boolean((review as any).deterministic)
                     }
                     : undefined
                 )
@@ -1796,7 +1826,9 @@ ${preview}
               severity: 'critical',
               type: 'security',
               title: gf.rule || 'static-finding',
-              description: gf.message
+              description: gf.message,
+              confidence: 1,
+              deterministic: true
             }
           )
         } catch {

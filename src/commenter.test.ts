@@ -5,6 +5,7 @@ import {
   getReviewDuration,
   Commenter
 } from './commenter'
+import {mapConfidence} from './commenter/formatting'
 
 describe('commenter characterization helpers', () => {
   test('sanitizeText strips control characters and replaces replacement char', () => {
@@ -47,5 +48,14 @@ describe('commenter characterization helpers', () => {
     ;(commenter as any).reviewedCommits.add('cached1')
     expect(await commenter.hasReviewedCommit(7, 'cached1')).toBe(true)
     expect(priorSpy).toHaveBeenCalledTimes(2)
+  })
+
+  test('mapConfidence decouples proof certainty from severity level', () => {
+    expect(mapConfidence('minor', undefined, undefined, undefined, true)).toBe('High')
+    expect(mapConfidence('minor', undefined, undefined, 0.92, false)).toBe('High')
+    expect(mapConfidence('critical', undefined, undefined, 0.4, false)).toBe('Low')
+    expect(mapConfidence('major', undefined, undefined, 0.65, false)).toBe('Medium')
+    expect(mapConfidence('minor', true, 'strong')).toBe('High')
+    expect(mapConfidence('minor', false, 'failed')).toBe('Low')
   })
 })
