@@ -105,6 +105,51 @@ describe('review/comment-parser', () => {
     expect(ctx.summaryTotalFindings).toBe(4)
   })
 
+  test('parses DB-aware High (100%) findings from PR review body dropdowns without duplicates', async () => {
+    const octokit = {
+      pulls: {
+        listReviewComments: jest.fn<any>().mockResolvedValueOnce({data: []}),
+        listReviews: jest.fn<any>().mockResolvedValueOnce({
+          data: [
+            {
+              body: [
+                '### ⚠️ Issues detected: 2',
+                '<details>',
+                '<summary>📋 Additional Review Issues (2 detected)</summary>',
+                '<details>',
+                '<summary>🔴 [Critical] <b>Missing RLS on r3_settlement_batches</b> — <code>supabase/migrations/20261231_r3.sql:1</code></summary>',
+                '',
+                'Table created without enabling RLS.',
+                '',
+                '**Confidence:** High (100%)',
+                '</details>',
+                '<details>',
+                '<summary>🔴 [Critical] <b>SECURITY DEFINER exposure</b> — <code>supabase/migrations/20261231_r3.sql:12</code></summary>',
+                '',
+                'Function exposes EXECUTE to PUBLIC, anon.',
+                '',
+                '**Confidence:** High (100%)',
+                '</details>',
+                '</details>',
+                COMMENT_TAG
+              ].join('\n')
+            }
+          ]
+        })
+      },
+      issues: {
+        listComments: jest.fn<any>().mockResolvedValueOnce({data: []})
+      }
+    }
+
+    const ctx = await parseExistingReviewContext(octokit, 'acme', 'app', 32)
+    expect(ctx.summaryTotalFindings).toBe(2)
+    expect(ctx.suggestions).toHaveLength(2)
+    expect(ctx.suggestions[0].severity).toBe('critical')
+    expect(ctx.suggestions[0].confidence).toBeCloseTo(1, 2)
+    expect(ctx.suggestions[1].filename).toBe('supabase/migrations/20261231_r3.sql')
+  })
+
   test('returns empty context safely on API error', async () => {
     const octokit = {
       pulls: {listReviewComments: jest.fn<any>().mockRejectedValue(new Error('rate limited'))},

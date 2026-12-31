@@ -164,8 +164,8 @@ export async function parseExistingReviewContext(
   )
 
   try {
-    // Fetch page 1 of review comments and issue comments in parallel
-    const [firstPage, issueCommentsRes] = await Promise.all([
+    // Fetch page 1 of review comments, issue comments, and review bodies in parallel
+    const [firstPage, issueCommentsRes, reviewsRes] = await Promise.all([
       octokit.pulls.listReviewComments({
         owner,
         repo,
@@ -177,7 +177,17 @@ export async function parseExistingReviewContext(
         repo,
         issue_number: prNumber,
         per_page: 100
-      })
+      }),
+      typeof octokit.pulls.listReviews === 'function'
+        ? octokit.pulls
+            .listReviews({
+              owner,
+              repo,
+              pull_number: prNumber,
+              per_page: 100
+            })
+            .catch(() => ({data: []}))
+        : Promise.resolve({data: []})
     ])
 
     const reviewComments: any[] = Array.isArray(firstPage?.data) ? [...firstPage.data] : []
@@ -197,8 +207,10 @@ export async function parseExistingReviewContext(
     }
 
     const issueComments = issueCommentsRes?.data || []
+    const reviews = Array.isArray(reviewsRes?.data) ? reviewsRes.data : []
 
     const suggestions: VerifiedSuggestion[] = []
+    const seenKeys = new Set<string>()
 
     for (const comment of reviewComments) {
       if (!comment.body?.includes(COMMENT_TAG)) continue
@@ -209,6 +221,8 @@ export async function parseExistingReviewContext(
         comment.line || comment.original_line || 1
       )
       if (parsed) {
+        const key = `${parsed.filename}:${parsed.startLine}:${parsed.title.toLowerCase().slice(0, 40)}`
+        seenKeys.add(key)
         suggestions.push({
           filename: parsed.filename,
           startLine: parsed.startLine,
@@ -222,8 +236,83 @@ export async function parseExistingReviewContext(
       }
     }
 
+    // Also inspect PR review summary bodies for any findings placed inside dropdown <details>
+    // blocks (so High-confidence / DB-aware findings are never omitted from !prix fix ledger).
     const summaryBodies: string[] = []
     let summaryTotalFindings: number | undefined
+    const dropdownRe =
+      /<details>\s*<summary>(?:🔴|🟠|🟡|🔵|⚪)\s*\[([^\]]+)\]\s*<b>([^<]+)<\/b>\s*[—-]\s*<code>([^:<]+):(\d+)<\/code>\s*<\/summary>([\s\S]*?)<\/details>/g
+    for (const rev of reviews) {
+      const revBody = String(rev?.body || '')
+      if (!revBody) continue
+      const isPrixReview =
+        revBody.includes(COMMENT_TAG) ||
+        revBody.includes('Issues detected:') ||
+        revBody.includes('PRIX')
+      if (!isPrixReview) continue
+
+      const issuesMatch = revBody.match(/Issues detected:\s*(\d+)/i)
+      if (issuesMatch) {
+        const parsedCount = parseInt(issuesMatch[1], 10)
+        if (Number.isFinite(parsedCount) && parsedCount >= 0) {
+          summaryTotalFindings = parsedCount
+        }
+      }
+      if (/(?:summary|walkthrough|issues detected|review summary|findings)/i.test(revBody)) {
+        summaryBodies.push(revBody)
+      }
+
+      dropdownRe.lastIndex = 0
+      let dm: RegExpExecArray | null
+      while ((dm = dropdownRe.exec(revBody)) !== null) {
+        const sevRaw = dm[1].trim().toLowerCase()
+        const severity: VerifiedSuggestion['severity'] =
+          sevRaw === 'critical' || sevRaw === 'major' || sevRaw === 'minor' || sevRaw === 'info'
+            ? sevRaw
+            : 'minor'
+        const title = dm[2].trim()
+        const filename = dm[3].trim()
+        const line = Math.max(1, parseInt(dm[4], 10) || 1)
+        const innerBody = dm[5]
+        const key = `${filename}:${line}:${title.toLowerCase().slice(0, 40)}`
+        if (seenKeys.has(key)) continue
+        const parsed = parseReviewCommentBody(innerBody, filename, line)
+        const pctMatch = innerBody.match(/\((\d+)%\)/)
+        const lblMatch = innerBody.match(
+          /\*\*Confidence:\*\*\s*(?:[✅⚠️❌]\s*)?\*{0,2}(High|Medium|Low)\b/i
+        )
+        const fallbackConf = pctMatch
+          ? Math.max(0, Math.min(1, parseInt(pctMatch[1], 10) / 100))
+          : lblMatch
+            ? lblMatch[1].toLowerCase() === 'high'
+              ? 0.9
+              : lblMatch[1].toLowerCase() === 'medium'
+                ? 0.7
+                : 0.4
+            : 0.7
+        const isDet =
+          Boolean(parsed?.deterministic) ||
+          /\*\(deterministic check\)\*/i.test(innerBody) ||
+          /deterministic static analysis/i.test(innerBody)
+        const plainDesc = innerBody
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\*\*Confidence:[\s\S]*$/i, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+        seenKeys.add(key)
+        suggestions.push({
+          filename,
+          startLine: line,
+          endLine: line,
+          description: `${title}: ${parsed?.description || plainDesc || title}`,
+          remedy: parsed?.remedy || '',
+          confidence: parsed?.confidence ?? fallbackConf,
+          severity,
+          ...(isDet ? {deterministic: true} : {})
+        })
+      }
+    }
+
     for (const comment of issueComments || []) {
       if (!comment.body?.includes(COMMENT_TAG)) continue
       const issuesMatch = comment.body.match(/Issues detected:\s*(\d+)/i)
