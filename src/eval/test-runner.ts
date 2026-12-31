@@ -164,14 +164,14 @@ export class TestRunner {
           false, // reviewCommentLGTM
           null, // pathFilters
           '', // systemMessage
-          'openai/gpt-oss-120b:free', // lightModel
-          'openai/gpt-oss-120b:free', // heavyModel
+          process.env.OPENROUTER_LIGHT_MODEL || process.env.OPENROUTER_MODEL || '', // lightModel
+          process.env.OPENROUTER_MODEL || process.env.OPENROUTER_PAID_MODEL || '', // heavyModel
           '0.0', // modelTemperature
           '3', // retries
           '120000', // timeoutMS
           '6', // concurrencyLimit
           '6', // githubConcurrencyLimit
-          'https://openrouter.ai/api/v1', // apiBaseUrl
+          process.env.API_BASE_URL || 'https://openrouter.ai/api/v1', // apiBaseUrl
           'en-US', // language
           false, // createRemedyPR
           !this.options.skipAutoPR, // enableAutoPR
