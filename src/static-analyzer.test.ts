@@ -38,10 +38,17 @@ describe('static-analyzer', () => {
   })
 
   test('detects unsafe Python deserialization', async () => {
-    const code = 'obj = pickle.loads(data)\ncfg = yaml.load(raw)'
+    const code = 'obj = pickle.loads(data)\ncfg = yaml.load(raw)\ncfg2 = yaml.load(raw, Loader=yaml.Loader)'
     const res = await analyzeStatic(code, 'app.py')
     const rules = res.findings.map(f => f.rule)
-    expect(rules.filter(r => r === 'unsafe-deserialization').length).toBeGreaterThanOrEqual(1)
+    expect(rules.filter(r => r === 'unsafe-deserialization').length).toBe(3)
+  })
+
+  test('detects unrounded floating-point currency/fee multiplication in JS/TS', async () => {
+    const bad = 'export function calcFee(amountMajor, feeRate) { return amountMajor * feeRate }'
+    const good = 'export function calcFee(amountMajor, feeRate) { return Math.round(amountMajor * feeRate) }'
+    expect((await analyzeStatic(bad, 'src/disbursementQueue.ts')).findings.map(f => f.rule)).toContain('unrounded-currency-math')
+    expect((await analyzeStatic(good, 'src/disbursementQueue.ts')).findings.map(f => f.rule)).not.toContain('unrounded-currency-math')
   })
 
   test('formats findings cleanly for prompt injection', () => {

@@ -367,12 +367,36 @@ function runLightHeuristics(content: string, ext: string, filename = ''): Static
     }
 
     if (ext === 'py') {
-      if (/\b(?:pickle\.loads|yaml\.load\s*\((?!.*Loader=))/.test(line)) {
+      if (
+        /\b(?:pickle\.loads|yaml\.load\s*\((?!.*Loader=\s*yaml\.SafeLoader))/.test(
+          line
+        )
+      ) {
         findings.push({
           line: lineNum,
           severity: 'error',
-          message: 'Unsafe deserialization detected',
+          message: 'Unsafe deserialization detected — use yaml.safe_load() or avoid pickle.loads()',
           rule: 'unsafe-deserialization',
+          tool: 'heuristic'
+        })
+      }
+    }
+
+    // Floating-point currency/fee calculation without explicit rounding (JS/TS)
+    if (
+      isJsTs &&
+      !isTestOrSpec &&
+      /\b(?:fee|tax|discount|amount|price|total|subtotal|commission|payout|refund|charge)\w*\s*\*\s*(?:\w*(?:rate|pct|percent|fee|tax|ratio|multiplier)\b|0?\.\d+)/i.test(
+        line
+      )
+    ) {
+      const nearby = lines.slice(Math.max(0, idx - 1), Math.min(lines.length, idx + 3)).join('\n')
+      if (!/\b(?:Math\.(?:round|floor|ceil|trunc)|toFixed|Decimal|round\w*)\s*\(/i.test(nearby)) {
+        findings.push({
+          line: lineNum,
+          severity: 'warning',
+          message: 'Floating-point currency/fee math without explicit rounding — may produce fractional precision drift',
+          rule: 'unrounded-currency-math',
           tool: 'heuristic'
         })
       }
