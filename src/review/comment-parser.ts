@@ -19,6 +19,7 @@ export interface ParsedReviewComment {
   description: string
   severity: 'critical' | 'major' | 'minor' | 'info'
   confidence: number
+  deterministic?: boolean
   remedy?: string
 }
 
@@ -61,10 +62,26 @@ export function parseReviewCommentBody(
       }
     }
 
-    const confidenceMatch = body.match(/\((\d+)%\)/)
-    const confidence = confidenceMatch
-      ? parseInt(confidenceMatch[1], 10) / 100
-      : 0.5
+    const deterministic =
+      /\*\(deterministic check\)\*/i.test(body) ||
+      /deterministic static analysis/i.test(body)
+
+    const confidencePctMatch = body.match(/\((\d+)%\)/)
+    const confidenceLabelMatch = body.match(
+      /\*\*Confidence:\*\*\s*(?:[✅⚠️❌]\s*)?\*{0,2}(High|Medium|Low)\b/i
+    )
+    let confidence = 0.5
+    if (confidencePctMatch) {
+      confidence = Math.max(
+        0,
+        Math.min(1, parseInt(confidencePctMatch[1], 10) / 100)
+      )
+    } else if (confidenceLabelMatch) {
+      const lbl = confidenceLabelMatch[1].toLowerCase()
+      confidence = lbl === 'high' ? 0.9 : lbl === 'medium' ? 0.7 : 0.4
+    } else if (deterministic) {
+      confidence = 0.95
+    }
 
     let remedy: string | undefined
     const fixBlockMatch = body.match(
@@ -91,6 +108,7 @@ export function parseReviewCommentBody(
       description,
       severity,
       confidence,
+      ...(deterministic ? {deterministic: true} : {}),
       remedy
     }
   } catch (err) {
@@ -105,6 +123,7 @@ export function parseReviewCommentBody(
 export interface ParsedReviewContext {
   suggestions: VerifiedSuggestion[]
   summaryContext: string
+  summaryTotalFindings?: number
 }
 
 function buildCompactSummaryDigest(bodies: string[], maxChars = 800): string {
@@ -197,14 +216,23 @@ export async function parseExistingReviewContext(
           description: `${parsed.title}: ${parsed.description}`,
           remedy: parsed.remedy || '',
           confidence: parsed.confidence,
-          severity: parsed.severity
+          severity: parsed.severity,
+          ...(parsed.deterministic ? {deterministic: true} : {})
         })
       }
     }
 
     const summaryBodies: string[] = []
+    let summaryTotalFindings: number | undefined
     for (const comment of issueComments || []) {
       if (!comment.body?.includes(COMMENT_TAG)) continue
+      const issuesMatch = comment.body.match(/Issues detected:\s*(\d+)/i)
+      if (issuesMatch) {
+        const parsedCount = parseInt(issuesMatch[1], 10)
+        if (Number.isFinite(parsedCount) && parsedCount >= 0) {
+          summaryTotalFindings = parsedCount
+        }
+      }
       if (
         /(?:summary|walkthrough|issues detected|review summary|findings)/i.test(
           comment.body
@@ -226,7 +254,7 @@ export async function parseExistingReviewContext(
     console.log(
       `[FIX PIPELINE] Successfully parsed ${suggestions.length} fixable suggestions from review comments`
     )
-    return {suggestions, summaryContext}
+    return {suggestions, summaryContext, summaryTotalFindings}
   } catch (err: any) {
     console.error(
       `[FIX PIPELINE] Failed to parse review comments: ${err.message}`

@@ -71,6 +71,40 @@ describe('review/comment-parser', () => {
     expect(compat[0].filename).toBe('src/report.py')
   })
 
+  test('parses label-only confidence, deterministic marker, and summaryTotalFindings', async () => {
+    const octokit = {
+      pulls: {
+        listReviewComments: jest.fn<any>().mockResolvedValueOnce({
+          data: [
+            {
+              path: 'src/status.py',
+              line: 12,
+              body: `🟡 code | Minor\n\n*Missing strip()*\n\nStatus may include trailing whitespace.\n\n**Confidence:** High\n\n${COMMENT_TAG}`
+            },
+            {
+              path: 'supabase/migrations/001.sql',
+              line: 4,
+              body: `🔴 **sql-rls** *(deterministic check)*\n\nMissing ENABLE ROW LEVEL SECURITY.\n\n**Confidence:** High (100%)\n\n${COMMENT_TAG}`
+            }
+          ]
+        })
+      },
+      issues: {
+        listComments: jest.fn<any>().mockResolvedValueOnce({
+          data: [
+            {body: `## Summary\n\n### ⚠️ Issues detected: 4\n\n${COMMENT_TAG}`}
+          ]
+        })
+      }
+    }
+
+    const ctx = await parseExistingReviewContext(octokit, 'acme', 'app', 30)
+    expect(ctx.suggestions).toHaveLength(2)
+    expect(ctx.suggestions[0].confidence).toBeCloseTo(0.9, 2)
+    expect(ctx.suggestions[1].deterministic).toBe(true)
+    expect(ctx.summaryTotalFindings).toBe(4)
+  })
+
   test('returns empty context safely on API error', async () => {
     const octokit = {
       pulls: {listReviewComments: jest.fn<any>().mockRejectedValue(new Error('rate limited'))},
