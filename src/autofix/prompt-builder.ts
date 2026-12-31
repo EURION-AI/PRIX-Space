@@ -21,6 +21,12 @@ export interface IssueDetails {
     | 'api'
   lineStart: number
   lineEnd: number
+  /** Optional sibling findings in the same file (hint only, not restrictive). */
+  relatedHints?: string[]
+  /** Optional suggested diff snippet from review comment (reference only). */
+  remedyHint?: string
+  /** Optional compact PR summary / walkthrough digest for broader context. */
+  summaryContext?: string
 }
 
 export interface AutofixPrompt {
@@ -123,6 +129,29 @@ function buildUserPrompt(
   parts.push(stripMarkdownNoise(issue.description))
   parts.push('')
 
+  if (issue.remedyHint && issue.remedyHint.trim()) {
+    parts.push(`SUGGESTED FIX HINT (reference only — verify against actual code):`)
+    parts.push('```diff')
+    parts.push(issue.remedyHint.trim().slice(0, 400))
+    parts.push('```')
+    parts.push('')
+  }
+
+  const hints = (issue.relatedHints || []).filter(Boolean).slice(0, 6)
+  const summaryDigest = issue.summaryContext?.trim().slice(0, 800) || ''
+  if (hints.length > 0 || summaryDigest) {
+    parts.push(
+      `ADDITIONAL REVIEW CONTEXT (hints only — fix the root cause and any identical repeated pattern in scope, without restricting yourself to a single line):`
+    )
+    for (const h of hints) {
+      parts.push(`- ${h.trim().slice(0, 200)}`)
+    }
+    if (summaryDigest) {
+      parts.push(`PR Summary note: ${summaryDigest}`)
+    }
+    parts.push('')
+  }
+
   if (context.imports && context.imports.length > 0) {
     parts.push(`CURRENT IMPORTS:`)
     parts.push('```' + context.language)
@@ -163,7 +192,7 @@ function buildUserPrompt(
 
   // Requirements
   parts.push(`REQUIREMENTS:`)
-  parts.push(`- Fix the ${issue.category} issue described above`)
+  parts.push(`- Fix the ${issue.category} issue described above (treat line numbers and review hints as starting points; fix the root cause and any identical repeated occurrences in the provided code)`)
   parts.push(`- Preserve all existing behavior and signatures`)
   parts.push(`- Do not remove any unrelated functionality`)
   if (issue.category === 'security') {
