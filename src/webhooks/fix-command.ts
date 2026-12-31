@@ -22,15 +22,18 @@ import {
 import {
   assertLedgerInvariant,
   buildLedgerSummary,
+  captureBaselineTestState,
   classifyConfidenceLevel,
   classifyFailureReason,
   detectBreakingOrIntentionalChange,
   detectPartialFollowupNote,
   detectTestRunner,
+  isLanguageRelevantForRunner,
   renderLedgerMarkdown,
   runClassSpecificPostChecks,
   runSyntaxGate,
   runTestGate,
+  type BaselineTestState,
   type LedgerEntry,
   type LedgerSummary
 } from '../autofix/safety-gate'
@@ -106,6 +109,15 @@ export async function runChunkedAutofix(params: {
 
   const diskCheckout = makeDiskCheckout(workingDir, baseCheckout)
   const testRunner = detectTestRunner(workingDir)
+  let baselineTests: BaselineTestState | undefined
+  if (
+    testRunner &&
+    suggestions.some(s =>
+      isLanguageRelevantForRunner(detectLanguageFromFilename(s.filename), testRunner)
+    )
+  ) {
+    baselineTests = captureBaselineTestState(workingDir, testRunner)
+  }
   const entries: LedgerEntry[] = []
   const committedSuggestions: VerifiedSuggestion[] = []
   let commitCount = 0
@@ -334,8 +346,11 @@ export async function runChunkedAutofix(params: {
         continue
       }
 
-      // Gate 3: Existing test suite (if available)
-      const testGate = runTestGate(workingDir, testRunner)
+      // Gate 3: Existing test suite (baseline-relative; skips unrelated languages)
+      const testGate = runTestGate(workingDir, testRunner, {
+        baseline: baselineTests,
+        language
+      })
       if (!testGate.passed) {
         restoreWorkingFile(absFile, originalFileContent)
         lastErrorDetail = `[${testGate.tool}] ${testGate.error || 'Tests failed'}`

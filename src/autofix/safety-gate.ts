@@ -470,41 +470,180 @@ export function detectTestRunner(workingDir: string): DetectedTestRunner | null 
   return null
 }
 
+export interface BaselineTestState {
+  runner: DetectedTestRunner | null
+  ran: boolean
+  passed: boolean
+  failingTests: Set<string>
+}
+
+export function isLanguageRelevantForRunner(
+  language: string,
+  runner: DetectedTestRunner
+): boolean {
+  const lang = (language || '').toLowerCase()
+  if (runner.runner === 'pytest') return lang === 'python'
+  if (runner.runner === 'node --test' || runner.runner === 'npm test') {
+    return ['javascript', 'typescript', 'tsx', 'jsx', 'mjs', 'cjs', 'json'].includes(lang)
+  }
+  return true
+}
+
 /**
- * Run detected test suite with a strict timeout.
+ * Extract normalized failing test identifiers from TAP / Node 20 / pytest output.
+ */
+export function parseFailingTests(output: string, runnerName: string): string[] {
+  const found = new Set<string>()
+  const lines = String(output || '').split(/\r?\n/)
+
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) continue
+    if (runnerName === 'node --test' || runnerName === 'npm test') {
+      const tap = line.match(/^not ok\s+\d+\s*(?:-\s*)?(.+)$/i)
+      if (tap) {
+        found.add(tap[1].replace(/\s+#.*$/, '').trim().toLowerCase())
+        continue
+      }
+      const spec = line.match(/^(?:✖|×)\s+(.+?)(?:\s+\(\d+(?:\.\d+)?m?s\))?$/)
+      if (spec && !/^failing tests:?$/i.test(spec[1].trim())) {
+        found.add(spec[1].trim().toLowerCase())
+        continue
+      }
+    } else if (runnerName === 'pytest') {
+      const py = line.match(/^(?:FAILED|ERROR)\s+(\S+)/)
+      if (py) {
+        found.add(py[1].trim().toLowerCase())
+        continue
+      }
+    }
+  }
+
+  if (found.size === 0) {
+    const fallback = lines
+      .map(l => l.trim())
+      .find(l => l && !/^(?:npm|>\s)/.test(l))
+    if (fallback) found.add(`exit-fail:${fallback.slice(0, 120).toLowerCase()}`)
+  }
+
+  return Array.from(found)
+}
+
+function executeTestRunner(
+  workingDir: string,
+  runner: DetectedTestRunner
+): {timedOut: boolean; status: number | null; output: string; timeoutMs: number} {
+  const timeoutMs = Number(process.env.PRIX_AUTOFIX_TEST_TIMEOUT_MS) || 30_000
+  const useCmd = process.platform === 'win32' && runner.command === 'npm'
+  const res = useCmd
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', `${runner.command} ${runner.args.join(' ')}`], {
+        cwd: workingDir,
+        encoding: 'utf8',
+        timeout: timeoutMs
+      })
+    : spawnSync(runner.command, runner.args, {
+        cwd: workingDir,
+        encoding: 'utf8',
+        timeout: timeoutMs
+      })
+  const output = ((res.stderr || '') + '\n' + (res.stdout || '')).trim()
+  return {
+    timedOut: Boolean(res.error && (res.error as any).code === 'ETIMEDOUT'),
+    status: res.status,
+    output,
+    timeoutMs
+  }
+}
+
+/**
+ * Capture PR-head baseline test status BEFORE patching so pre-existing
+ * unrelated failures never cause valid fixes to be rolled back.
+ */
+export function captureBaselineTestState(
+  workingDir: string,
+  runner: DetectedTestRunner | null
+): BaselineTestState {
+  if (!runner) {
+    return {runner: null, ran: false, passed: true, failingTests: new Set()}
+  }
+  const res = executeTestRunner(workingDir, runner)
+  if (res.timedOut) {
+    return {
+      runner,
+      ran: true,
+      passed: false,
+      failingTests: new Set(['baseline-timeout'])
+    }
+  }
+  if (res.status === 0) {
+    return {runner, ran: true, passed: true, failingTests: new Set()}
+  }
+  return {
+    runner,
+    ran: true,
+    passed: false,
+    failingTests: new Set(parseFailingTests(res.output, runner.runner))
+  }
+}
+
+/**
+ * Run detected test suite with a strict timeout, comparing against the PR-head
+ * baseline so only NEWLY introduced test failures trigger rollback.
  */
 export function runTestGate(
   workingDir: string,
-  runner: DetectedTestRunner | null
+  runner: DetectedTestRunner | null,
+  opts?: {baseline?: BaselineTestState; language?: string}
 ): GateCheckResult {
   if (!runner) {
     return {passed: true, ran: false, tool: 'none'}
   }
-  const timeoutMs = Number(process.env.PRIX_AUTOFIX_TEST_TIMEOUT_MS) || 30_000
-  const res = spawnSync(runner.command, runner.args, {
-    cwd: workingDir,
-    encoding: 'utf8',
-    timeout: timeoutMs,
-    shell: process.platform === 'win32' && runner.command === 'npm'
-  })
-  if (res.error && (res.error as any).code === 'ETIMEDOUT') {
+  if (opts?.language && !isLanguageRelevantForRunner(opts.language, runner)) {
+    return {
+      passed: true,
+      ran: false,
+      tool: `${runner.runner} (skipped:${opts.language})`
+    }
+  }
+
+  const res = executeTestRunner(workingDir, runner)
+  if (res.timedOut) {
     return {
       passed: false,
       ran: true,
       tool: runner.runner,
-      error: `${runner.runner} timed out after ${timeoutMs}ms`
+      error: `${runner.runner} timed out after ${res.timeoutMs}ms`
     }
   }
-  if (res.status !== 0) {
-    const out = ((res.stderr || '') + '\n' + (res.stdout || '')).trim()
+  if (res.status === 0) {
+    return {passed: true, ran: true, tool: runner.runner}
+  }
+
+  const baseline = opts?.baseline
+  if (baseline && baseline.ran && !baseline.passed) {
+    const candidateFailures = parseFailingTests(res.output, runner.runner)
+    const newFailures = candidateFailures.filter(f => !baseline.failingTests.has(f))
+    if (newFailures.length === 0) {
+      return {
+        passed: true,
+        ran: true,
+        tool: `${runner.runner} (0 new failures vs baseline)`
+      }
+    }
     return {
       passed: false,
       ran: true,
       tool: runner.runner,
-      error: out.slice(0, 800) || `${runner.runner} exited with status ${res.status}`
+      error: `New test failure(s) introduced: ${newFailures.slice(0, 5).join('; ')}`
     }
   }
-  return {passed: true, ran: true, tool: runner.runner}
+
+  return {
+    passed: false,
+    ran: true,
+    tool: runner.runner,
+    error: res.output.slice(0, 800) || `${runner.runner} exited with status ${res.status}`
+  }
 }
 
 /**

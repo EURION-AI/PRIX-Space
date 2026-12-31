@@ -11,12 +11,16 @@ jest.mock('../bot', () => ({
 import {
   assertLedgerInvariant,
   buildLedgerSummary,
+  captureBaselineTestState,
   classifyConfidenceLevel,
   detectBreakingOrIntentionalChange,
   detectPartialFollowupNote,
+  detectTestRunner,
+  parseFailingTests,
   renderLedgerMarkdown,
   runClassSpecificPostChecks,
-  runSyntaxGate
+  runSyntaxGate,
+  runTestGate
 } from './safety-gate'
 import {runChunkedAutofix} from '../webhooks/fix-command'
 import type {ApiCheckout} from '../api-checkout'
@@ -147,6 +151,68 @@ describe('autofix safety-gate & ledger', () => {
       'python'
     )
     expect(hmacGood.passed).toBe(true)
+  })
+
+  test('parseFailingTests extracts TAP, Node 20 spec, and pytest failures accurately', () => {
+    const tap = 'ok 1 - auth\nnot ok 2 - health, login, product listing\n  ---\n'
+    expect(parseFailingTests(tap, 'node --test')).toEqual(['health, login, product listing'])
+
+    const spec = '✖ product listing (12.3ms)\n✔ auth (2.1ms)\n✖ failing tests:'
+    expect(parseFailingTests(spec, 'node --test')).toEqual(['product listing'])
+
+    const py = 'FAILED tests/test_pay.py::test_hmac - AssertionError\nERROR tests/test_db.py::test_rls'
+    expect(parseFailingTests(py, 'pytest')).toEqual(['tests/test_pay.py::test_hmac', 'tests/test_db.py::test_rls'])
+  })
+
+  test('baseline-relative test gate allows pre-existing failures, catches new failures, and skips unrelated languages', () => {
+    const repoDir = initTempGitRepo({
+      'package.json': JSON.stringify({
+        name: 'baseline-qa',
+        scripts: {test: 'node --test'}
+      }),
+      'app.test.js': [
+        "const test = require('node:test')",
+        "const assert = require('node:assert')",
+        "test('preexisting broken route', () => assert.strictEqual(1, 2))",
+        "test('passing math', () => assert.strictEqual(2 + 2, 4))"
+      ].join('\n'),
+      'worker.py': 'def verify(a, b):\n    return a == b\n'
+    })
+    try {
+      const runner = detectTestRunner(repoDir)
+      expect(runner?.runner).toBe('node --test')
+
+      const baseline = captureBaselineTestState(repoDir, runner)
+      expect(baseline.ran).toBe(true)
+      expect(baseline.passed).toBe(false)
+      expect(baseline.failingTests.size).toBeGreaterThanOrEqual(1)
+
+      // Unrelated Python file skips node --test completely
+      const pyGate = runTestGate(repoDir, runner, {baseline, language: 'python'})
+      expect(pyGate.passed).toBe(true)
+      expect(pyGate.ran).toBe(false)
+
+      // JS fix with same pre-existing failure passes (0 new failures vs baseline)
+      const sameFailGate = runTestGate(repoDir, runner, {baseline, language: 'javascript'})
+      expect(sameFailGate.passed).toBe(true)
+
+      // Introducing a NEW failing JS test MUST fail the gate
+      fs.writeFileSync(
+        path.join(repoDir, 'app.test.js'),
+        [
+          "const test = require('node:test')",
+          "const assert = require('node:assert')",
+          "test('preexisting broken route', () => assert.strictEqual(1, 2))",
+          "test('passing math', () => assert.strictEqual(2 + 2, 5))"
+        ].join('\n'),
+        'utf8'
+      )
+      const newFailGate = runTestGate(repoDir, runner, {baseline, language: 'javascript'})
+      expect(newFailGate.passed).toBe(false)
+      expect(newFailGate.error).toMatch(/new test failure/i)
+    } finally {
+      fs.rmSync(repoDir, {recursive: true, force: true})
+    }
   })
 
   test('syntax gate catches broken JS and SQL syntax', () => {
