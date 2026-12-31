@@ -92,6 +92,7 @@ export function retrieveRelevantEntries(
       }
       if (entry.calls.some(c => c.toLowerCase().includes(term))) {
         score += 2
+        matchedOn.push(`call:${term}`)
       }
     }
 
@@ -196,7 +197,10 @@ export function synthesizeAnswer(
       const tables = Array.from(new Set(entry.dbRefs.map(d => d.table))).slice(0, 4)
       parts.push(`DB tables \`${tables.join(', ')}\``)
     }
-    evidence.push(`\`${entry.filePath}:${startLine}-${endLine}\` — ${parts.join('; ') || `matched on ${matchedOn.join(', ')}`}`)
+    const matchReason = matchedOn.length
+      ? `matched on ${matchedOn.slice(0, 4).join(', ')}`
+      : 'structural match'
+    evidence.push(`\`${entry.filePath}:${startLine}-${endLine}\` — ${parts.join('; ') || matchReason}`)
   }
 
   const allImporters = hits.filter(h => h.matchedOn.includes('importer')).map(h => h.entry.filePath)

@@ -397,6 +397,19 @@ describe('intelligence/chat', () => {
     const noMatch = synthesizeAnswer('alice/app', SHA_A, 'quantum teleportation', entries, false, [])
     expect(noMatch.citations).toEqual([])
     expect(noMatch.mermaid).toBeNull()
+
+    // Regression test: call-only match must record call:<term> instead of trailing "matched on "
+    const callOnlyEntries: IndexedFileEntry[] = [
+      {
+        filePath: 'tests/orders.test.js', blobSha: '3', language: 'javascript', byteSize: 200,
+        imports: [], exports: [], symbols: [{name: 'orderTest', kind: 'function', line: 10, exported: false}],
+        calls: ['calculatePartialRefund'], routes: [], dbRefs: [], testRefs: [], dependencies: [], complexity: 1, lineCount: 50
+      }
+    ]
+    const callAns = synthesizeAnswer('alice/app', SHA_A, 'where is partial refund tested?', callOnlyEntries, false, [])
+    expect(callAns.evidence).toHaveLength(1)
+    expect(callAns.evidence[0]).toContain('matched on call:partial')
+    expect(callAns.evidence[0]).not.toMatch(/matched on\s*$/)
   })
 
   test('askRepository rejects short questions, creates conversation, and blocks cross-repo conversation reuse', async () => {
