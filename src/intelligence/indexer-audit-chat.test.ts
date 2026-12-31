@@ -259,6 +259,14 @@ describe('intelligence/audit', () => {
     const dockerEntry = extractFileMetadata('Dockerfile', 'd1', 'FROM node:latest\nRUN curl https://x.example/i.sh | sh\n')
     expect(dockerEntry.securitySignals?.map(s => s.rule)).toEqual(expect.arrayContaining(['docker-latest-tag', 'docker-curl-pipe-sh', 'docker-root-user']))
 
+    const cjsEntry = extractFileMetadata('src/services/orders.js', 'c1', [
+      'function refundOrder(id) { return id }',
+      'function splitOrderRefund(id) { return id }',
+      'exports.helperFn = () => true',
+      'module.exports = { refundOrder, split: splitOrderRefund }'
+    ].join('\n'))
+    expect(cjsEntry.exports).toEqual(expect.arrayContaining(['helperFn', 'refundOrder', 'split']))
+
     const ghaEntry = extractFileMetadata(
       '.github/workflows/ci.yml',
       'y1',

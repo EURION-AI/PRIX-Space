@@ -270,6 +270,11 @@ export function extractFileMetadata(
         const routePath = filePath.replace(/^.*\/app/, '').replace(/\/route\.(ts|js)$/, '') || '/'
         routes.push({method: nextHandler[1], path: routePath, line: lineNo})
       }
+      // CommonJS exports.foo = ... / module.exports.foo = ...
+      const cjsNamed = line.match(/^\s*(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=/)
+      if (cjsNamed && cjsNamed[1] !== 'default') {
+        exports.push(cjsNamed[1])
+      }
       // Express routes
       const expr = line.match(/\b(?:router|app)\.(get|post|put|patch|delete)\s*\(\s*['"]([^'"]+)['"]/i)
       if (expr) routes.push({method: expr[1].toUpperCase(), path: expr[2], line: lineNo})
@@ -295,6 +300,22 @@ export function extractFileMetadata(
         }
       }
     })
+    // CommonJS module.exports = { foo, bar: baz } (single-line or multi-line)
+    for (const m of content.matchAll(/module\.exports\s*=\s*\{([\s\S]{0,1200}?)\}/g)) {
+      const body = m[1].replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
+      for (const part of body.split(',')) {
+        const cleaned = part.trim()
+        if (!cleaned) continue
+        const key = cleaned.split(':')[0]?.trim()
+        if (key && /^[A-Za-z_$][\w$]*$/.test(key)) {
+          exports.push(key)
+        }
+      }
+    }
+    const cjsSingle = content.match(/^\s*module\.exports\s*=\s*([A-Za-z_$][\w$]*)\s*;?\s*$/m)
+    if (cjsSingle && cjsSingle[1] !== 'module' && cjsSingle[1] !== 'exports') {
+      exports.push(cjsSingle[1])
+    }
   } else if (language === 'python') {
     let inPyImport = false
     let pyImportModule = ''
@@ -731,7 +752,7 @@ export function computeInvalidatedDependents(
  */
 export async function indexRepository(
   ctx: AuthorizedRepoContext,
-  options?: {forceFull?: boolean; maxFiles?: number}
+  options?: {forceFull?: boolean; maxFiles?: number; updateState?: boolean}
 ): Promise<RepositoryIndexResult> {
   const maxFiles = Math.min(options?.maxFiles ?? MAX_INDEX_FILES, MAX_INDEX_FILES)
   const {data: treeResp} = await ctx.api.git.getTree({
@@ -865,35 +886,37 @@ export async function indexRepository(
   }
 
   const symbolCount = entries.reduce((sum, e) => sum + e.symbols.length, 0)
-  await db.query(
-    `INSERT INTO public.repo_index_state(
-       installation_id, repository_id, github_id, repo_full_name, default_branch,
-       commit_sha, file_count, symbol_count, truncated, index_version, updated_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
-     ON CONFLICT (installation_id, repository_id)
-     DO UPDATE SET
-       github_id = EXCLUDED.github_id,
-       repo_full_name = EXCLUDED.repo_full_name,
-       default_branch = EXCLUDED.default_branch,
-       commit_sha = EXCLUDED.commit_sha,
-       file_count = EXCLUDED.file_count,
-       symbol_count = EXCLUDED.symbol_count,
-       truncated = EXCLUDED.truncated,
-       index_version = EXCLUDED.index_version,
-       updated_at = now()`,
-    [
-      ctx.installationId,
-      ctx.repositoryId,
-      ctx.githubId,
-      ctx.repoFullName,
-      ctx.defaultBranch,
-      ctx.commitSha,
-      entries.length,
-      symbolCount,
-      truncated,
-      INDEX_VERSION
-    ]
-  )
+  if (options?.updateState !== false) {
+    await db.query(
+      `INSERT INTO public.repo_index_state(
+         installation_id, repository_id, github_id, repo_full_name, default_branch,
+         commit_sha, file_count, symbol_count, truncated, index_version, updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+       ON CONFLICT (installation_id, repository_id)
+       DO UPDATE SET
+         github_id = EXCLUDED.github_id,
+         repo_full_name = EXCLUDED.repo_full_name,
+         default_branch = EXCLUDED.default_branch,
+         commit_sha = EXCLUDED.commit_sha,
+         file_count = EXCLUDED.file_count,
+         symbol_count = EXCLUDED.symbol_count,
+         truncated = EXCLUDED.truncated,
+         index_version = EXCLUDED.index_version,
+         updated_at = now()`,
+      [
+        ctx.installationId,
+        ctx.repositoryId,
+        ctx.githubId,
+        ctx.repoFullName,
+        ctx.defaultBranch,
+        ctx.commitSha,
+        entries.length,
+        symbolCount,
+        truncated,
+        INDEX_VERSION
+      ]
+    )
+  }
 
   return {
     installationId: ctx.installationId,
