@@ -180,10 +180,28 @@ export function synthesizeAnswer(
     }
   }
 
+  const queryTerms = tokenizeQuery(question)
   for (const {entry, matchedOn} of hits) {
-    const firstSym = entry.symbols[0]
-    const startLine = firstSym?.line ?? 1
-    const endLine = Math.min(Math.max(startLine, entry.lineCount || 1), startLine + 40)
+    const matchedSym = entry.symbols.find(s =>
+      queryTerms.some(t => s.name.toLowerCase().includes(t))
+    )
+    const matchedRoute = entry.routes.find(r =>
+      queryTerms.some(t => r.path.toLowerCase().includes(t))
+    )
+    const matchedDb = entry.dbRefs.find(d =>
+      queryTerms.some(t => d.table.toLowerCase().includes(t))
+    )
+    const anchorLine =
+      matchedRoute?.line ?? matchedSym?.line ?? matchedDb?.line ?? entry.symbols[0]?.line ?? 1
+    const maxLines = entry.lineCount || anchorLine
+    const startLine = Math.min(Math.max(1, anchorLine), maxLines)
+    const nextSymLine = entry.symbols
+      .map(s => s.line)
+      .filter(l => l > startLine)
+      .sort((a, b) => a - b)[0]
+    const endLine = nextSymLine
+      ? Math.min(maxLines, Math.max(startLine, nextSymLine - 1), startLine + 40)
+      : Math.min(maxLines, startLine + 25)
     citations.push({
       filePath: entry.filePath,
       startLine,
