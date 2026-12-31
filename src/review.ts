@@ -915,6 +915,12 @@ ${preview}
     let lgtmCount = 0
     let reviewCount = 0
     let issueCount = 0 // CRITICAL: Track actual issues separately from total reviews
+    const severityCounts: Record<string, number> = {
+      critical: 0,
+      major: 0,
+      minor: 0,
+      info: 0
+    }
     let parserFailureCount = 0
     let emptyResponseCount = 0
     let autofixCount = 0
@@ -1631,6 +1637,8 @@ ${preview}
               if (isActualIssue) {
                 issueCount++ // Only count actual issues
                 filesWithIssues.add(filename)
+                const sevKey = String(review.severity || 'minor').toLowerCase()
+                severityCounts[sevKey] = (severityCounts[sevKey] || 0) + 1
               }
               // Summary-only delivery: counted in issues but no inline comment
               if (
@@ -1785,6 +1793,11 @@ ${preview}
         ? Array.from(filesWithIssues)
         : filesAndChanges.map(([filename]) => filename)
 
+    const severitySummary = (['critical', 'major', 'minor', 'info'] as const)
+      .filter(level => (severityCounts[level] || 0) > 0)
+      .map(level => `${severityCounts[level]} ${level}`)
+      .join(' · ')
+    const reviewedCount = Math.max(0, filesAndChangesReview.length - skippedFiles.length)
     statusMsg += `
 ${reviewsFailed.length > 0
         ? `<details>
@@ -1820,8 +1833,9 @@ ${reviewsSkipped.length > 0
       }
 ### ⚠️ Issues detected: ${issueCount > 0 ? issueCount : 'None'}
 
+- Reviewed **${reviewedCount}** file${reviewedCount === 1 ? '' : 's'}${skippedFiles.length > 0 ? ` (${skippedFiles.length} skipped by limits)` : ''}${reviewsFailed.length > 0 ? ` · ${reviewsFailed.length} failed` : ''}
 ${issueCount > 0
-        ? '- Count includes findings before follow-up and suppression filters.'
+        ? `- Severity breakdown: ${severitySummary || 'unclassified'} (counts include findings before follow-up and suppression filters).`
         : '- No issues found'
       }
 ${lgtmCount > 0
