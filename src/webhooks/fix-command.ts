@@ -417,7 +417,12 @@ export async function runChunkedAutofix(params: {
       })
       commitCount++
 
-      const partialNote = detectPartialFollowupNote(title, rawDesc)
+      const partialNote = detectPartialFollowupNote(
+        title,
+        rawDesc,
+        originalFileContent,
+        result.patchResult.patchedCode
+      )
       const gatesLabel = [
         syntaxGate.tool,
         ...(postCheck.appliedRules.length > 0 ? postCheck.appliedRules : []),

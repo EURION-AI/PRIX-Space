@@ -123,12 +123,29 @@ export function detectBreakingOrIntentionalChange(
  */
 export function detectPartialFollowupNote(
   title: string,
-  description: string
+  description: string,
+  originalCode?: string,
+  patchedCode?: string
 ): string | null {
   const text = `${title}\n${description}`
 
-  if (/\b(?:distributed\s+lock|advisory\s+lock|row[- ]level\s+lock|for\s+update|mutex\s+on\s+\w+store|lock\s+on\s+\w+)\b/i.test(text)) {
-    return 'Verify concurrency/locking on the backing store across workers or replicas.'
+  const isConcurrencyOrToctou =
+    /\b(?:distributed\s+lock|advisory\s+lock|row[- ]level\s+lock|for\s+update|mutex\s+on\s+\w+store|lock\s+on\s+\w+|toctou|non[- ]atomic|check[- ]then[- ](?:act|payout|refund|write|insert|update|set|transfer)|duplicate\s+(?:refund|payout|transfer|charge|payment)|idempotenc(?:y|e)(?:\s+key)?)\b/i.test(
+      text
+    )
+
+  if (isConcurrencyOrToctou) {
+    // Only allow 'fixed' when the diff actually introduces an atomic lock,
+    // claim, transaction, conditional update, or idempotency guard.
+    if (originalCode !== undefined && patchedCode !== undefined) {
+      const addedText = extractAddedDiffLines(originalCode, patchedCode).join('\n')
+      const hasAtomicMechanism =
+        /\b(?:for\s+update|pg_advisory(?:_xact)?_lock|on\s+conflict|compareAndSwap|acquireLock|withLock|withTransaction|BEGIN\b[\s\S]{0,400}COMMIT\b|idempotency[_-]?key|unique\s+constraint|claimJob|claim\w*\(|mutex|semaphore|lock\s*\(|atomic\w*|SERIALIZABLE)\b/i.test(
+          addedText
+        )
+      if (hasAtomicMechanism) return null
+    }
+    return 'Partial fix only — still lacks an atomic lock, claim, transaction, or idempotency key to prevent concurrent duplicates.'
   }
   if (/\b(?:idor|object[- ]level\s+auth|tenant\s+isolation|ownership\s+check)\b/i.test(text)) {
     return 'Verify authenticated caller ownership check end-to-end against session/auth middleware.'
@@ -216,25 +233,28 @@ export function runClassSpecificPostChecks(
     }
   }
 
-  // Rule 2: SECURITY DEFINER EXECUTE exposure -> REVOKE EXECUTE FROM PUBLIC / anon
+  // Rule 2: SECURITY DEFINER EXECUTE exposure -> REVOKE EXECUTE / ALL FROM PUBLIC / anon
+  // Check both addedText and full patchedCode so an earlier atomic commit in the
+  // same SQL file that already added REVOKE ALL ... FROM PUBLIC, anon is accepted.
   if (
     /security\s+definer/i.test(issueText) &&
     /\b(?:execute|public|anon|grant|expos)/i.test(issueText)
   ) {
     appliedRules.push('sql-security-definer-revoke')
+    const checkSource = `${addedText}\n${patchedCode}`
     const hasRevokePublic =
       /revoke\s+(?:all|execute)\b[\s\S]{0,180}\bfrom\s+[^;]*\bpublic\b/i.test(
-        addedText
+        checkSource
       )
     const mentionsAnon = /\banon\b/i.test(issueText)
     const hasRevokeAnon =
       !mentionsAnon ||
       /revoke\s+(?:all|execute)\b[\s\S]{0,180}\bfrom\s+[^;]*\banon\b/i.test(
-        addedText
+        checkSource
       )
     if (!hasRevokePublic || !hasRevokeAnon) {
       failures.push(
-        'SECURITY DEFINER post-check failed: diff must include REVOKE EXECUTE ... FROM PUBLIC' +
+        'SECURITY DEFINER post-check failed: diff must include REVOKE EXECUTE (or REVOKE ALL) ... FROM PUBLIC' +
           (mentionsAnon ? ', anon' : '') +
           '.'
       )

@@ -79,7 +79,7 @@ describe('autofix safety-gate & ledger', () => {
   test('detects partial follow-up notes for locks/IDOR/migrations', () => {
     expect(
       detectPartialFollowupNote('Race condition', 'Needs a distributed lock on PayoutStore.')
-    ).toMatch(/locking/i)
+    ).toMatch(/lock/i)
     expect(
       detectPartialFollowupNote('Missing null check', 'Guard against undefined input.')
     ).toBeNull()
@@ -427,5 +427,29 @@ describe('autofix safety-gate & ledger', () => {
     } finally {
       fs.rmSync(repoDir, {recursive: true, force: true})
     }
+  })
+
+  test('detectPartialFollowupNote marks TOCTOU without atomic lock as partial and clears when locked', () => {
+    const title = 'Non-atomic check-then-payout allows duplicate refunds'
+    const desc = 'Checks isAlreadyRefunded(jobId) then calls sendPayout(jobId, amountCents).'
+    const orig = 'if (await isAlreadyRefunded(jobId)) return\nawait sendPayout(jobId, amountCents)'
+    const weakPatch = 'if (await isAlreadyRefunded(jobId)) return\ntry { await sendPayout(jobId, amountCents) } catch {}'
+    const strongPatch = 'await withTransaction(async c => { await c.query("SELECT id FROM jobs WHERE id=$1 FOR UPDATE", [jobId]); await sendPayout(jobId, amountCents) })'
+
+    expect(detectPartialFollowupNote(title, desc, orig, weakPatch)).toContain('atomic lock')
+    expect(detectPartialFollowupNote(title, desc, orig, strongPatch)).toBeNull()
+  })
+
+  test('runClassSpecificPostChecks accepts REVOKE ALL already present in patchedCode for SECURITY DEFINER', () => {
+    const orig = 'CREATE FUNCTION public.requeue() RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN END; $$;\nREVOKE ALL ON FUNCTION public.requeue() FROM PUBLIC, anon;'
+    const patched = 'CREATE FUNCTION public.requeue() RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN IF auth.uid() IS NULL THEN RAISE EXCEPTION \'auth\'; END IF; END; $$;\nREVOKE ALL ON FUNCTION public.requeue() FROM PUBLIC, anon;'
+    const res = runClassSpecificPostChecks(
+      'SECURITY DEFINER function allows unauthorized EXECUTE from PUBLIC and anon',
+      'Missing auth check and revoke.',
+      orig,
+      patched,
+      'sql'
+    )
+    expect(res.passed).toBe(true)
   })
 })
