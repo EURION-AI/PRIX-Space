@@ -128,7 +128,11 @@ function buildMermaidGraph(entries: IndexedFileEntry[]): string | null {
   nodes.forEach((n, i) => idMap.set(n.filePath, `N${i}`))
   const lines = ['flowchart LR']
   for (const n of nodes) {
-    const label = n.filePath.split('/').slice(-2).join('/').replace(/["[\]]/g, '')
+    const label = n.filePath
+      .split('/')
+      .slice(-2)
+      .join('/')
+      .replace(/[`"[\]<>\r\n]/g, '')
     lines.push(`  ${idMap.get(n.filePath)}["${label}"]`)
   }
   let edges = 0

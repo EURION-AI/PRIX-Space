@@ -58,12 +58,15 @@ export const detectIssueMode = (
 }
 
 export const ISSUE_MODE_PROMPTS: Record<IssueMode, string> = {
-  ui: 'Senior frontend engineer. Focus on components, layouts, interactions.',
-  backend: 'Senior backend engineer. Focus on APIs, auth, database.',
+  ui: 'Senior frontend engineer. Focus on reusable components, responsive layout, accessibility, and loading/error/empty states.',
+  backend:
+    'Senior backend engineer. Focus on API contracts, authz, input validation, idempotency, database transactions/migrations, and backwards compatibility.',
   performance:
-    'Performance specialist. Focus on bundle size, caching, queries.',
-  security: 'Security engineer. Focus on injection, auth, sanitization.',
-  general: 'Senior full-stack engineer. Provide implementation plan.'
+    'Performance engineer. Focus on measurable bottlenecks, N+1/indexed queries, bounded caching/invalidation, and bundle or render cost.',
+  security:
+    'Application security engineer. Focus on threat modeling, least privilege, authz checks, parameterized queries, output escaping, and safe defaults.',
+  general:
+    'Senior full-stack engineer. Propose the smallest incremental plan reusing existing repo helpers and tests.'
 }
 
 interface FileScore {
@@ -240,27 +243,27 @@ export const SENSITIVE_FILE_PATTERNS = [
 ]
 
 export const IGNORED_PATTERNS = [
-  /node_modules/,
-  /dist/,
-  /build/,
-  /\.next/,
-  /coverage/,
+  /(?:^|\/)node_modules(?:\/|$)/,
+  /(?:^|\/)dist(?:\/|$)/,
+  /(?:^|\/)build(?:\/|$)/,
+  /(?:^|\/)\.next(?:\/|$)/,
+  /(?:^|\/)coverage(?:\/|$)/,
   /\.min\.js$/,
   /\.bundle\.js$/,
   /\.generated\./,
-  /vendor/,
+  /(?:^|\/)vendor(?:\/|$)/,
   /\.map$/,
   /\.snap$/,
-  /__pycache__/,
+  /(?:^|\/)__pycache__(?:\/|$)/,
   /\.pyc$/,
-  /\.egg-info/,
-  /target/,
-  /out/,
-  /\.cache/,
-  /\.vscode/,
-  /\.idea/,
-  /\.DS_Store$/,
-  /Thumbs\.db$/
+  /\.egg-info(?:\/|$)/,
+  /(?:^|\/)target(?:\/|$)/,
+  /(?:^|\/)out(?:\/|$)/,
+  /(?:^|\/)\.cache(?:\/|$)/,
+  /(?:^|\/)\.vscode(?:\/|$)/,
+  /(?:^|\/)\.idea(?:\/|$)/,
+  /(?:^|\/)\.DS_Store$/,
+  /(?:^|\/)Thumbs\.db$/
 ]
 
 export const shouldIgnorePath = (path: string): boolean => {
