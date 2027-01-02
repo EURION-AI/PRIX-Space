@@ -22,6 +22,7 @@ export interface RouteDef {
   method: string
   path: string
   line: number
+  bodyKeys?: string[]
 }
 
 export interface SymbolDef {
@@ -78,7 +79,7 @@ export interface RepositoryIndexResult {
 
 const MAX_INDEX_FILES = 200
 const MAX_FILE_BYTES = 100_000
-const INDEX_VERSION = 3
+const INDEX_VERSION = 4
 
 const CODE_COMPLEXITY_LANGS = new Set([
   'typescript', 'tsx', 'javascript', 'jsx', 'python', 'go', 'rust',
@@ -573,8 +574,9 @@ export function extractFileMetadata(
       }
 
       if (['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)) {
+        const sqlLine = line.replace(/\$\$\{[^}]+\}/g, '$N')
         if (
-          /`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i.test(line) ||
+          /`[^`]*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^`]*\$\{/i.test(sqlLine) ||
           /\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*["']\s*\+\s*\w+/i.test(line) ||
           /f["'][^"']*\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^"']*\{/i.test(line)
         ) {
@@ -689,6 +691,36 @@ export function extractFileMetadata(
         }
       }
     })
+  }
+
+  // Annotate POST/PUT/PATCH routes with inferred req.body keys so cross-repo
+  // contract checks catch request payload mismatches (e.g. planTier vs plan).
+  if (routes.length > 0 && ['typescript', 'tsx', 'javascript', 'jsx', 'python'].includes(language)) {
+    const sorted = [...routes].sort((a, b) => a.line - b.line)
+    for (let i = 0; i < sorted.length; i++) {
+      const r = sorted[i]
+      if (!['POST', 'PUT', 'PATCH'].includes(r.method.toUpperCase())) continue
+      const startIdx = Math.max(0, r.line - 1)
+      const nextLine = sorted[i + 1]?.line ?? lines.length + 1
+      const endIdx = Math.min(lines.length, Math.min(nextLine - 1, startIdx + 35))
+      const bodyText = lines.slice(startIdx, endIdx).join('\n')
+      const keys = new Set<string>()
+      // Destructuring: const { plan, email = 'x' } = req.body || {}
+      for (const m of bodyText.matchAll(/(?:const|let|var)\s*\{([^}]+)\}\s*=\s*(?:req|request|ctx|c)\.body\b|(?:const|let|var)\s*\{([^}]+)\}\s*=\s*await\s+(?:req|request)\.json\s*\(\s*\)/g)) {
+        const inner = m[1] || m[2] || ''
+        for (const part of inner.split(',')) {
+          const id = part.trim().split(/[:=]/)[0]?.trim()
+          if (id && /^[A-Za-z_$][\w$]*$/.test(id) && id.length >= 2) keys.add(id)
+        }
+      }
+      // Direct access: req.body.plan / request.body?.email
+      for (const m of bodyText.matchAll(/\b(?:req|request)\.body\??\.([A-Za-z_$][\w$]*)\b/g)) {
+        if (m[1] && m[1].length >= 2) keys.add(m[1])
+      }
+      if (keys.size > 0) {
+        r.bodyKeys = Array.from(keys).slice(0, 20)
+      }
+    }
   }
 
   return {

@@ -233,4 +233,21 @@ describe('Phase 4 — Connected Applications', () => {
     ])
     expect(targets).not.toContain('func')
   })
+
+  test('extractFileMetadata persists route bodyKeys and ignores double-dollar SQL placeholders', () => {
+    const producerCode = [
+      "router.post('/billing/subscribe', async (req, res) => {",
+      '  const { plan, coupon } = req.body',
+      '  const email = req.body.email',
+      '  const q = `SELECT * FROM plans WHERE code = $1 LIMIT $${params.length}`',
+      '  return res.status(201).json({ subscription: plan, email })',
+      '})',
+      "router.get('/health', (req, res) => res.json({ ok: true }))"
+    ].join('\n')
+    const meta = extractFileMetadata('src/routes/billing.ts', 'abc', producerCode)
+    const subRoute = meta.routes.find(r => r.path === '/billing/subscribe')
+    expect(subRoute?.bodyKeys).toEqual(expect.arrayContaining(['plan', 'coupon', 'email']))
+    expect(meta.routes.find(r => r.path === '/health')?.bodyKeys).toBeUndefined()
+    expect(meta.securitySignals?.some(s => s.rule === 'sql-string-interpolation')).toBeFalsy()
+  })
 })

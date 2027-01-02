@@ -93,7 +93,8 @@ export async function runRoleAwareContractCheck(input: {
   // Role: consumer -> compare consumer calls against linked producers
   if (isConsumerOnly) {
     const producers = linked.filter(l => l.role === 'producer')
-    const producerRoutes: Array<{method: string; path: string; line: number; filePath: string}> = []
+    const producerRoutes: Array<{method: string; path: string; line: number; filePath: string; bodyKeys?: string[]}> = []
+    const producerBodyKeys = new Map<string, string[]>()
     const visiblePeers: string[] = []
     let redactedPrivateCount = 0
     let unindexedCount = 0
@@ -113,6 +114,16 @@ export async function runRoleAwareContractCheck(input: {
       const pLabel = input.redactPrivate && !input.isPrivate && p.isPrivate ? '[private-repo]' : p.repoFullName
       for (const r of extractRoutesFromIndex(other.entries)) {
         producerRoutes.push({...r, filePath: `${pLabel}:${r.filePath}`})
+        if (r.bodyKeys?.length) {
+          const normPath = r.path
+            .replace(/^\/api(?=\/|$)/, '')
+            .replace(/:\w+/g, ':param')
+            .replace(/\[[^\]]+\]/g, ':param')
+            .replace(/\/+$/, '') || '/'
+          const key = `${r.method.toUpperCase()} ${normPath}`
+          const merged = new Set([...(producerBodyKeys.get(key) || []), ...r.bodyKeys])
+          producerBodyKeys.set(key, Array.from(merged))
+        }
       }
     }
 
@@ -128,7 +139,7 @@ export async function runRoleAwareContractCheck(input: {
           line: r.line
         }))
 
-    const report = compareContracts(producerRoutes, consumerExpectations)
+    const report = compareContracts(producerRoutes, consumerExpectations, producerBodyKeys)
     return {
       mode: 'consumer' as const,
       report,
