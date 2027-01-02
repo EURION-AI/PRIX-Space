@@ -122,4 +122,67 @@ describe('commenter characterization helpers', () => {
     )
     expect(prompt).not.toContain('undefined `behavior` reference')
   })
+
+  test('keeps eval prose, secret leaks, and unwrap critical and syncs summary breakdown with final inline levels', async () => {
+    let submittedBody = ''
+    const inlineComments: any[] = []
+    const fakeOctokit = {
+      pulls: {
+        listReviews: jest.fn().mockResolvedValue({data: []}),
+        createReview: jest.fn().mockImplementation(async (args: any) => {
+          submittedBody = args.body
+          inlineComments.push(...(args.comments || []))
+          return {data: {id: 100}}
+        }),
+        submitReview: jest.fn().mockImplementation(async (args: any) => {
+          submittedBody = args.body
+          return {data: {id: 100}}
+        })
+      }
+    }
+    const commenter = new Commenter()
+    const items = [
+      {path: 'py_r4/rule_engine.py', title: 'Arbitrary code execution via eval on policy expression', description: 'User-controlled policy string passed to eval.'},
+      {path: 'rust_r4/src/packet_hdr.rs', title: 'Panics on untrusted header input via unwrap', description: 'Calling unwrap on malformed header bytes crashes the process.'},
+      {path: 'src/audit_r4/webhookFetcher.ts', title: 'Hardcoded live secret fallback', description: 'Falls back to a hardcoded live API secret when env is missing.'},
+      {path: 'src/audit_r4/webhookFetcher.ts', title: 'Full secret sent in outbound header', description: 'Attaches the raw secret sent in the outbound header.'}
+    ]
+    for (let i = 0; i < items.length; i++) {
+      await commenter.bufferReviewComment(
+        items[i].path,
+        i + 1,
+        i + 1,
+        items[i].description,
+        true,
+        undefined,
+        'strong',
+        'line',
+        undefined,
+        {severity: 'critical', type: 'security', title: items[i].title, description: items[i].description, confidence: 0.95}
+      )
+    }
+    await commenter.bufferReviewComment(
+      'src/misc.ts',
+      1,
+      1,
+      'Consider a clearer variable name for readability.',
+      true,
+      undefined,
+      'strong',
+      'line',
+      undefined,
+      {severity: 'major', type: 'logic', title: 'Missing rounding on fee calculation', description: 'Unrounded floating-point fee may drift by fractions of a cent — consider rounding.', confidence: 0.9}
+    )
+
+    // Deliberately pass a stale summary header to verify single-source-of-truth rewrite.
+    const staleSummary = '### ⚠️ Issues detected: 5\n\n- Severity breakdown: 5 critical (stale)'
+    await als.run(
+      {octokit: fakeOctokit, repo: {owner: 'o', repo: 'r'}} as any,
+      async () => commenter.submitReview(44, 'sha456', staleSummary)
+    )
+
+    expect(inlineComments.filter(c => c.body.includes('🔴 Critical'))).toHaveLength(4)
+    expect(inlineComments.filter(c => c.body.includes('🟡 Minor'))).toHaveLength(1)
+    expect(submittedBody).toContain('- Severity breakdown: 4 critical · 1 minor')
+  })
 })

@@ -279,20 +279,20 @@ ${hiddenTag}`
     const isDeterministic = Boolean(parsedIssue.deterministic)
 
     const isMajorSecurity =
-      /\b(?:bypass|vulnerability|sql\s*injection|sqli|xss|csrf|auth|unauthorized|logic\s+inversion|privilege|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor)\b/i.test(
+      /\b(?:bypass|vulnerability|sql\s*injection|sqli|xss|csrf|auth|unauthorized|logic\s+inversion|privilege|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:[\w-]+\s+){0,2}(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|secret\s+(?:sent|exposed|leaked|passed)\s+in|key\s+prefix\s+leaks|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|arbitrary\s+code\s+execution|\beval\b|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor)\b/i.test(
         descLower
       ) ||
-      /\b(?:bypass|vulnerability|sql\s*injection|sqli|xss|csrf|auth|unauthorized|logic\s+inversion|privilege|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|\beval\s*\(|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor)\b/i.test(
+      /\b(?:bypass|vulnerability|sql\s*injection|sqli|xss|csrf|auth|unauthorized|logic\s+inversion|privilege|command\s*injection|shell\s*=\s*true|path\s*traversal|zip\s*slip|ssrf|hardcoded\s*(?:[\w-]+\s+){0,2}(?:secret|password|key|token|credential)|sk_live_|plaintext\s+secret|private\s+key|secret\s+(?:sent|exposed|leaked|passed)\s+in|key\s+prefix\s+leaks|yaml\.load|yaml\.loader|unsafe\s+deserializ|pickle\.load|arbitrary\s+code\s+execution|\beval\b|drop\s+table|without\s+(?:enabling\s+)?rls|row\s+level\s+security|security\s+definer|hmac|timing[- ]unsafe|constant[- ]time|compare_digest|timingsafeequal|idor)\b/i.test(
         titleLower
       )
     const isRuntimeBlocker =
-      /\b(?:syntax\s+error|compilation\s+error|import\s+error|cannot\s+find|nameerror|typeerror|referenceerror|unwrap\s*\(|unsafe\s+(?:block|fn|impl)|undefined\s+behavior|panic!|segmentation\s+fault)\b/i.test(
+      /\b(?:syntax\s+error|compilation\s+error|import\s+error|cannot\s+find|nameerror|typeerror|referenceerror|unwrap\b|unsafe\s+(?:block|fn|impl|pointer)|undefined\s+behavior|panic!|segmentation\s+fault)\b/i.test(
         descLower
       ) ||
       /\b(?:memory\s+leak|unclosed\s+websocket|process\s+crash|out\s+of\s+memory|oom)\b/i.test(
         descLower
       ) ||
-      /\b(?:unwrap\s*\(|unsafe\b|undefined\s+behavior|panic!)\b/i.test(titleLower)
+      /\b(?:unwrap\b|unsafe\b|undefined\s+behavior|panic!)\b/i.test(titleLower)
 
     // Only downgrade non-security, non-deterministic style/logging noise
     if (!isDeterministic && !isMajorSecurity && !isRuntimeBlocker && (level === 'critical' || level === 'major')) {
@@ -608,7 +608,34 @@ ${PRIX_FOOTER}`
       )
     }
 
+    // Single source of truth: align the summary header issue count and severity
+    // breakdown with the final post-mapping, post-dedup comments buffer.
     let enrichedStatus = statusMsg
+    if (this.reviewCommentsBuffer.length > 0) {
+      const finalCounts: Record<string, number> = {
+        critical: 0,
+        major: 0,
+        minor: 0,
+        info: 0
+      }
+      for (const item of this.reviewCommentsBuffer) {
+        const key = (item.severity || 'minor').toLowerCase()
+        if (key in finalCounts) finalCounts[key]++
+        else finalCounts.minor++
+      }
+      const finalBreakdown = (['critical', 'major', 'minor', 'info'] as const)
+        .filter(level => finalCounts[level] > 0)
+        .map(level => `${finalCounts[level]} ${level}`)
+        .join(' · ')
+      enrichedStatus = enrichedStatus.replace(
+        /### ⚠️ Issues detected: \d+/,
+        `### ⚠️ Issues detected: ${this.reviewCommentsBuffer.length}`
+      )
+      enrichedStatus = enrichedStatus.replace(
+        /- Severity breakdown: [^\n]+/,
+        `- Severity breakdown: ${finalBreakdown || 'unclassified'}`
+      )
+    }
     if (lowMediumConfidenceComments.length > 0) {
       const lowConfidenceItems = lowMediumConfidenceComments
         .map(c => {

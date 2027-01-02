@@ -146,4 +146,37 @@ describe('static-analyzer', () => {
     expect(res.findings.find(f => f.rule === 'sql-rls')?.severity).toBe('error')
     expect(res.findings.find(f => f.rule === 'sql-rls')?.line).toBe(1)
   })
+
+  test('catches grossDollars * commissionRate unrounded float currency math', async () => {
+    const tsCode = [
+      'export function calcCommission(grossDollars: number, commissionRate: number): number {',
+      '  return grossDollars * commissionRate;',
+      '}'
+    ].join('\n')
+    const res = await analyzeStatic(tsCode, 'src/refundBatcher.ts')
+    expect(res.findings.map(f => f.rule)).toContain('unrounded-currency-math')
+  })
+
+  test('catches Python Optional[str] .strip() without isinstance(x, str) guard', async () => {
+    const unsafePy = [
+      'def parse_channel_filter(channel: Optional[str]) -> Optional[str]:',
+      '    if channel is None:',
+      '        return None',
+      '    return channel.strip().lower()'
+    ].join('\n')
+    const safePy = [
+      'def parse_channel_filter(channel: Optional[str]) -> Optional[str]:',
+      '    if channel is None:',
+      '        return None',
+      '    if not isinstance(channel, str):',
+      '        raise TypeError("channel must be str")',
+      '    return channel.strip().lower()'
+    ].join('\n')
+    expect((await analyzeStatic(unsafePy, 'services/r4_hmac_verifier.py')).findings.map(f => f.rule)).toContain(
+      'py-optional-str-missing-isinstance'
+    )
+    expect((await analyzeStatic(safePy, 'services/r4_hmac_verifier.py')).findings.map(f => f.rule)).not.toContain(
+      'py-optional-str-missing-isinstance'
+    )
+  })
 })

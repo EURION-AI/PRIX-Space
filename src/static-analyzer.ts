@@ -380,15 +380,52 @@ function runLightHeuristics(content: string, ext: string, filename = ''): Static
           tool: 'heuristic'
         })
       }
+
+      // Flag Python Optional[str] / str | None parameters calling .strip()/.lower()/.upper()
+      // after only an `is None` check without an `isinstance(x, str)` guard.
+      const defMatch = line.match(/^\s*def\s+\w+\s*\(([^)]*)\)/)
+      if (defMatch) {
+        const params = defMatch[1].matchAll(/(\w+)\s*:\s*(?:Optional\[\s*str\s*\]|str\s*\|\s*None|None\s*\|\s*str)/g)
+        const defIndent = (line.match(/^\s*/) || [''])[0].length
+        for (const pm of params) {
+          const param = pm[1]
+          let hasIsInstance = false
+          for (let j = idx + 1; j < Math.min(lines.length, idx + 35); j++) {
+            const bodyLine = lines[j]
+            if (!bodyLine.trim()) continue
+            const bodyIndent = (bodyLine.match(/^\s*/) || [''])[0].length
+            if (bodyIndent <= defIndent && !bodyLine.trim().startsWith('#')) break
+            if (new RegExp(`\\bisinstance\\s*\\(\\s*${param}\\s*,\\s*str\\b`).test(bodyLine)) {
+              hasIsInstance = true
+              break
+            }
+            if (
+              !hasIsInstance &&
+              new RegExp(`\\b${param}\\.(?:strip|lstrip|rstrip|lower|upper)\\s*\\(`).test(bodyLine)
+            ) {
+              findings.push({
+                line: j + 1,
+                severity: 'warning',
+                message: `\`${param}\` is typed Optional[str] and calls a string method without \`isinstance(${param}, str)\` — non-string inputs raise AttributeError`,
+                rule: 'py-optional-str-missing-isinstance',
+                tool: 'heuristic'
+              })
+              break
+            }
+          }
+        }
+      }
     }
 
     // Floating-point currency/fee calculation without explicit rounding (JS/TS)
+    const moneyVar =
+      '(?:fee|tax|discount|amount|price|total|subtotal|commission|payout|refund|charge|gross|net|usd|dollars|cents|eur|gbp|inr|salary|revenue|balance|cost)'
+    const rateVar = '(?:rate|pct|percent|fee|tax|ratio|multiplier|commission)'
     if (
       isJsTs &&
       !isTestOrSpec &&
-      /\b(?:fee|tax|discount|amount|price|total|subtotal|commission|payout|refund|charge)\w*\s*\*\s*(?:\w*(?:rate|pct|percent|fee|tax|ratio|multiplier)\b|0?\.\d+)/i.test(
-        line
-      )
+      (new RegExp(`\\b\\w*${moneyVar}\\w*\\s*\\*\\s*(?:\\w*${rateVar}\\w*\\b|0?\\.\\d+)`, 'i').test(line) ||
+        new RegExp(`\\b\\w*${rateVar}\\w*\\s*\\*\\s*\\w*${moneyVar}\\w*\\b`, 'i').test(line))
     ) {
       const nearby = lines.slice(Math.max(0, idx - 1), Math.min(lines.length, idx + 3)).join('\n')
       if (!/\b(?:Math\.(?:round|floor|ceil|trunc)|toFixed|Decimal|round\w*)\s*\(/i.test(nearby)) {
