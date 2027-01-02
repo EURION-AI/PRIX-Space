@@ -179,4 +179,46 @@ describe('static-analyzer', () => {
       'py-optional-str-missing-isinstance'
     )
   })
+
+  test('ignores Postgres double-dollar parameter placeholders like LIMIT $${params.length}', async () => {
+    const safeSql = 'const sql = `SELECT * FROM orders ORDER BY created_at DESC LIMIT $${params.length}`'
+    expect((await analyzeStatic(safeSql, 'src/orderSearch.js')).findings.map(f => f.rule)).not.toContain(
+      'sql-injection'
+    )
+    const unsafeSql = 'const sql = `SELECT * FROM orders LIMIT ${limit}`'
+    expect((await analyzeStatic(unsafeSql, 'src/orderSearch.js')).findings.map(f => f.rule)).toContain(
+      'sql-injection'
+    )
+  })
+
+  test('catches parenthesized currency rate math, ReDoS regexes, and nested O(n^2) loops', async () => {
+    const payoutTs = [
+      'export function calcNet(payoutAmount: number, feeRate: number) {',
+      '  const raw = payoutAmount * (1 - feeRate)',
+      '  return raw // caller might Math.round later',
+      '}'
+    ].join('\n')
+    expect((await analyzeStatic(payoutTs, 'src/r5_ledger_payout.ts')).findings.map(f => f.rule)).toContain(
+      'unrounded-currency-math'
+    )
+
+    const redosJs = 'const emailRegex = /^([a-zA-Z0-9._-]+)+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$/'
+    expect((await analyzeStatic(redosJs, 'src/r5_merge_profile.js')).findings.map(f => f.rule)).toContain(
+      'redos-regex'
+    )
+
+    const nestedGo = [
+      'func findDupes(items []string) []string {',
+      '  for _, a := range items {',
+      '    for _, b := range items {',
+      '      if a == b { _ = b }',
+      '    }',
+      '  }',
+      '  return nil',
+      '}'
+    ].join('\n')
+    expect((await analyzeStatic(nestedGo, 'go_r5/cache_index.go')).findings.map(f => f.rule)).toContain(
+      'quadratic-loop'
+    )
+  })
 })

@@ -35,6 +35,7 @@ $static_analysis
 - Report only issues supported by the diff or related PR context above.
 - Do NOT speculate about how an imported or unseen function behaves (especially in test files). If a function's implementation is not shown and contradicts nothing visible, do NOT report it as a bug.
 - Copy \`startLine\`/\`endLine\` verbatim from the numeric prefix on each diff line (e.g., \`+170:...\` -> \`startLine: 170\`). Never estimate or extrapolate line numbers.
+- In JS/TS SQL template literals, \`$\${params.length}\` (double dollar) produces a parameterized Postgres placeholder like \`$3\` — NOT SQL injection. Verify the exact character immediately before \`\${\` before flagging.
 
 ## Severity (enforce strictly — do NOT under-rate security bugs on large PRs):
 - **critical**: Security vulns (SQL injection in ANY language incl. Go \`fmt.Sprintf\` / Python f-strings / JS template literals, command injection / \`shell=True\`, SSRF, hardcoded secrets/keys, unsafe deserialization / \`yaml.load\` / \`eval\`, path traversal / Zip Slip, IDOR / missing auth/ownership check, destructive \`DROP TABLE\`, missing \`ENABLE ROW LEVEL SECURITY\` on new SQL tables, \`SECURITY DEFINER\` bypassing RLS, timing-unsafe secret/HMAC \`==\`), crashes / panics on untrusted input (e.g. Rust \`unwrap()\` / \`unsafe\`), data leaks, syntax errors — blocks production

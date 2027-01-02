@@ -236,7 +236,9 @@ function runLightHeuristics(content: string, ext: string, filename = ''): Static
           tool: 'heuristic'
         })
       }
-      if (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*\$\{/i.test(line)) {
+      // Ignore Postgres positional parameter placeholders like LIMIT $${params.length}
+      const lineWithoutParamPlaceholders = line.replace(/\$\$\{[^}]+\}/g, '$N')
+      if (/\b(?:SELECT|INSERT|UPDATE|DELETE)\b.*\$\{/i.test(lineWithoutParamPlaceholders)) {
         findings.push({
           line: lineNum,
           severity: 'error',
@@ -417,18 +419,84 @@ function runLightHeuristics(content: string, ext: string, filename = ''): Static
       }
     }
 
+      // ReDoS catastrophic backtracking risk in regex literals / new RegExp()
+      if (
+        isJsTs &&
+        !isTestOrSpec &&
+        (/(?:\/(?![/*])[^/\n]{3,}\/[gimsuy]*|new\s+RegExp\s*\()/.test(line)) &&
+        /\([^()\\]*[+*][^()\\]*\)\s*[+*{]/.test(line)
+      ) {
+        findings.push({
+          line: lineNum,
+          severity: 'warning',
+          message: 'Possible ReDoS (catastrophic backtracking) — nested quantifier detected in regex; simplify or bound input length',
+          rule: 'redos-regex',
+          tool: 'heuristic'
+        })
+      }
+
+    // ReDoS check for Python re.compile/match/search/fullmatch
+    if (
+      ext === 'py' &&
+      !isTestOrSpec &&
+      /\bre\.(?:compile|match|search|fullmatch|sub)\s*\(/.test(line) &&
+      /\([^()\\]*[+*][^()\\]*\)\s*[+*{]/.test(line)
+    ) {
+      findings.push({
+        line: lineNum,
+        severity: 'warning',
+        message: 'Possible ReDoS (catastrophic backtracking) — nested quantifier detected in regex; simplify or bound input length',
+        rule: 'redos-regex',
+        tool: 'heuristic'
+      })
+    }
+
+    // Nested O(n²) loop over the same collection (Go / JS / TS / Python)
+    if (!isTestOrSpec) {
+      const goRange = ext === 'go' ? line.match(/^\s*for\s+[^;]*\brange\s+([A-Za-z_][\w.]*)/) : null
+      const jsForOf = isJsTs ? line.match(/^\s*for\s*\([^)]*\bof\s+([A-Za-z_$][\w$.]*)/) : null
+      const pyForIn = ext === 'py' ? line.match(/^\s*for\s+\w+(?:\s*,\s*\w+)?\s+in\s+([A-Za-z_][\w.]*)/) : null
+      const outerColl = goRange?.[1] || jsForOf?.[1] || pyForIn?.[1]
+      if (outerColl) {
+        const outerIndent = (line.match(/^\s*/) || [''])[0].length
+        for (let j = idx + 1; j < Math.min(lines.length, idx + 14); j++) {
+          const inner = lines[j]
+          if (!inner.trim() || inner.trim().startsWith('//') || inner.trim().startsWith('#')) continue
+          const innerIndent = (inner.match(/^\s*/) || [''])[0].length
+          if (innerIndent <= outerIndent && !inner.trim().startsWith('}')) break
+          const innerSame =
+            (ext === 'go' && new RegExp(`\\bfor\\s+[^;]*\\brange\\s+${outerColl.replace(/\./g, '\\.')}\\b`).test(inner)) ||
+            (isJsTs && new RegExp(`\\bfor\\s*\\([^)]*\\bof\\s+${outerColl.replace(/\./g, '\\.')}\\b`).test(inner)) ||
+            (ext === 'py' && new RegExp(`\\bfor\\s+\\w+(?:\\s*,\\s*\\w+)?\\s+in\\s+${outerColl.replace(/\./g, '\\.')}\\b`).test(inner))
+          if (innerSame) {
+            findings.push({
+              line: j + 1,
+              severity: 'warning',
+              message: `Nested loop over \`${outerColl}\` causes O(n²) quadratic time — consider indexing with a map/set`,
+              rule: 'quadratic-loop',
+              tool: 'heuristic'
+            })
+            break
+          }
+        }
+      }
+    }
+
     // Floating-point currency/fee calculation without explicit rounding (JS/TS)
     const moneyVar =
-      '(?:fee|tax|discount|amount|price|total|subtotal|commission|payout|refund|charge|gross|net|usd|dollars|cents|eur|gbp|inr|salary|revenue|balance|cost)'
-    const rateVar = '(?:rate|pct|percent|fee|tax|ratio|multiplier|commission)'
+      '(?:fee|tax|discount|amount|price|total|subtotal|commission|payout|refund|charge|gross|net|usd|dollars|cents|eur|gbp|inr|salary|revenue|balance|cost|minor|major|principal|wage|invoice|bill|credit|debit|payment|order|settlement|disbursement|sum)'
+    const rateVar = '(?:rate|pct|percent|fee|tax|ratio|multiplier|commission|fx|factor|share|margin|markup|interest|bps)'
     if (
       isJsTs &&
       !isTestOrSpec &&
-      (new RegExp(`\\b\\w*${moneyVar}\\w*\\s*\\*\\s*(?:\\w*${rateVar}\\w*\\b|0?\\.\\d+)`, 'i').test(line) ||
+      (new RegExp(`\\b\\w*${moneyVar}\\w*\\s*\\*\\s*(?:\\(\\s*[^)]*\\b\\w*${rateVar}\\w*\\b[^)]*\\)|\\w*${rateVar}\\w*\\b|0?\\.\\d+)`, 'i').test(line) ||
         new RegExp(`\\b\\w*${rateVar}\\w*\\s*\\*\\s*\\w*${moneyVar}\\w*\\b`, 'i').test(line))
     ) {
-      const nearby = lines.slice(Math.max(0, idx - 1), Math.min(lines.length, idx + 3)).join('\n')
-      if (!/\b(?:Math\.(?:round|floor|ceil|trunc)|toFixed|Decimal|round\w*)\s*\(/i.test(nearby)) {
+      // Only honor rounding on the same code line or an enclosing line ending with '(' (strip comments!)
+      const prevLine = (lines[idx - 1] || '').replace(/\/\/.*$/, '').trim()
+      const currCode = line.replace(/\/\/.*$/, '')
+      const checkRegion = prevLine.endsWith('(') ? `${prevLine}\n${currCode}` : currCode
+      if (!/\b(?:Math\.(?:round|floor|ceil|trunc)|toFixed|Decimal|round\w*)\s*\(/i.test(checkRegion)) {
         findings.push({
           line: lineNum,
           severity: 'warning',

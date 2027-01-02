@@ -6,19 +6,54 @@ export interface CodeContext {
   pattern?: string
 }
 
+const PROSE_STOP_WORDS = new Set([
+  'original', 'into', 'also', 'this', 'that', 'from', 'with', 'rows', 'row',
+  'uid', 'string', 'check', 'on', 'in', 'at', 'to', 'for', 'of', 'by', 'is',
+  'are', 'was', 'be', 'it', 'its', 'the', 'and', 'or', 'not', 'no', 'all',
+  'any', 'new', 'old', 'true', 'false', 'null', 'none', 'nil', 'value',
+  'values', 'object', 'array', 'list', 'map', 'set', 'data', 'error', 'errors',
+  'input', 'output', 'services', 'service', 'builds', 'retrying', 'increase',
+  'request', 'response', 'result', 'param', 'params', 'field', 'key', 'keys',
+  'file', 'line', 'code', 'func', 'function', 'method', 'class', 'user',
+  'users', 'table', 'column', 'query', 'index', 'state', 'type', 'types',
+  'number', 'boolean', 'int', 'float', 'str', 'dict', 'bool', 'self', 'void',
+  'undefined', 'unknown', 'if', 'else', 'while', 'switch', 'case', 'return',
+  'await', 'async', 'typeof', 'catch', 'try', 'throw', 'const', 'let', 'var',
+  'mutated', 'mutating', 'directly', 'instead', 'before', 'after', 'inside'
+])
+
+function isPlausibleIdentifier(candidate?: string): candidate is string {
+  if (!candidate || candidate.length < 3) return false
+  const lower = candidate.toLowerCase()
+  if (PROSE_STOP_WORDS.has(lower)) return false
+  return /^[A-Za-z_$][\w$]*$/.test(candidate)
+}
+
 export function extractFunctionName(
   description: string,
   remedy?: string
 ): string {
-  const funcMatch = description.match(/function\s+(\w+)|(\w+)\s*\(|`(\w+)`/)
-  if (funcMatch) {
-    return funcMatch[1] || funcMatch[2] || funcMatch[3]
+  const explicitFn = description.match(/\bfunction\s+([A-Za-z_$][\w$]*)/)
+  if (explicitFn && isPlausibleIdentifier(explicitFn[1])) return explicitFn[1]
+
+  const callMatch = description.match(/\b([A-Za-z_$][\w$]*)\s*\(/)
+  if (callMatch && isPlausibleIdentifier(callMatch[1])) return callMatch[1]
+
+  // Prefer backticked identifier explicitly introduced as a function/method context
+  const contextualMatch = description.match(/\b(?:in|inside|function|method|fn)\s+`([A-Za-z_$][\w$]*)`/i)
+  if (contextualMatch && isPlausibleIdentifier(contextualMatch[1])) return contextualMatch[1]
+
+  // Only treat bare backticked tokens as function names when they look like code identifiers
+  for (const bm of description.matchAll(/`([A-Za-z_$][\w$]*)`/g)) {
+    const tok = bm[1]
+    if (isPlausibleIdentifier(tok) && /[A-Z_]/.test(tok)) return tok
   }
+
   if (remedy) {
-    const remedyMatch = remedy.match(/function\s+(\w+)|(\w+)\s*\(/)
-    if (remedyMatch) {
-      return remedyMatch[1] || remedyMatch[2]
-    }
+    const remExplicit = remedy.match(/\bfunction\s+([A-Za-z_$][\w$]*)/)
+    if (remExplicit && isPlausibleIdentifier(remExplicit[1])) return remExplicit[1]
+    const remCall = remedy.match(/\b([A-Za-z_$][\w$]*)\s*\(/)
+    if (remCall && isPlausibleIdentifier(remCall[1])) return remCall[1]
   }
   return ''
 }
@@ -29,16 +64,16 @@ export function extractCodeContext(
 ): CodeContext {
   const context: CodeContext = {}
   const varPatterns = [
-    /variable\s+`?(\w+)`?/i,
-    /`?(\w+)`?\s+is\s+undefined/i,
-    /mutat(?:ing|e)\s+(?:the\s+)?`?(\w+)`?/i,
-    /`?(\w+)`?\s+object/i,
-    /original\s+`?(\w+)`?/i
+    /\bvariable\s+`?([A-Za-z_$][\w$]*)`?/i,
+    /`?([A-Za-z_$][\w$]*)`?\s+is\s+undefined/i,
+    /\bmutat(?:ing|e)\s+(?:the\s+)?(?:original\s+)?`?([A-Za-z_$][\w$]*)`?/i,
+    /`?([A-Za-z_$][\w$]*)`?\s+object/i,
+    /\boriginal\s+`([A-Za-z_$][\w$]*)`/i
   ]
 
   for (const pattern of varPatterns) {
     const match = description.match(pattern)
-    if (match) {
+    if (match && isPlausibleIdentifier(match[1])) {
       context.variableName = match[1]
       break
     }
@@ -46,9 +81,10 @@ export function extractCodeContext(
 
   if (!context.variableName && remedy) {
     const remedyVars =
-      remedy.match(/(?:const|let|var)\s+(\w+)\s*=/) ||
-      remedy.match(/(\w+)\s*[=:]/)
-    if (remedyVars) context.variableName = remedyVars[1]
+      remedy.match(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/)
+    if (remedyVars && isPlausibleIdentifier(remedyVars[1])) {
+      context.variableName = remedyVars[1]
+    }
   }
 
   if (/mutat/i.test(description)) context.pattern = 'mutation'

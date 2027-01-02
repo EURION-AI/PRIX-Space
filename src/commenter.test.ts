@@ -5,7 +5,12 @@ import {
   getReviewDuration,
   Commenter
 } from './commenter'
-import {mapConfidence, generateEliteAIPrompt} from './commenter/formatting'
+import {
+  mapConfidence,
+  generateEliteAIPrompt,
+  extractFunctionName,
+  extractCodeContext
+} from './commenter/formatting'
 import {als} from './context'
 
 describe('commenter characterization helpers', () => {
@@ -184,5 +189,16 @@ describe('commenter characterization helpers', () => {
     expect(inlineComments.filter(c => c.body.includes('🔴 Critical'))).toHaveLength(4)
     expect(inlineComments.filter(c => c.body.includes('🟡 Minor'))).toHaveLength(1)
     expect(submittedBody).toContain('- Severity breakdown: 4 critical · 1 minor')
+  })
+
+  test('extractFunctionName and extractCodeContext ignore prose stop words', () => {
+    const desc =
+      'Check `rows`, `uid`, `string`, `services`, `builds`, `retrying`, `increase`, `it` and avoid mutating the original `into` inside `also`.'
+    expect(extractFunctionName(desc)).toBe('')
+    expect(extractCodeContext(desc).variableName).toBeUndefined()
+    const prompt = generateEliteAIPrompt('src/service.ts', extractFunctionName(desc), extractCodeContext(desc), 'security', desc)
+    expect(prompt).not.toContain('Return a new object instead of mutating input')
+    expect(prompt).not.toContain("in 'rows'")
+    expect(prompt).not.toContain("original 'into'")
   })
 })
