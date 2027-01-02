@@ -14,6 +14,7 @@ import {
   compareContracts,
   extractConsumerCallsFromPatches,
   extractImpactTargetsFromPrFiles,
+  extractRouteResponseChangesFromPatches,
   extractRoutesFromIndex
 } from './contracts'
 import {assessReleaseReadiness, formatReleaseReadinessMarkdown} from './release-readiness'
@@ -201,6 +202,13 @@ export async function runRoleAwareContractCheck(input: {
   }
 
   const report = compareContracts(localRoutes, consumerExpectations)
+  if (input.prFiles?.length) {
+    const shapeChanges = extractRouteResponseChangesFromPatches(input.prFiles)
+    if (shapeChanges.length > 0) {
+      report.mismatches.push(...shapeChanges)
+      report.status = 'breaking'
+    }
+  }
   return {
     mode: 'producer' as const,
     report,
@@ -215,11 +223,11 @@ export async function runRoleAwareContractCheck(input: {
 
 export async function resolvePrHeadContext(context: any, issueNumber: number): Promise<{
   headSha: string | null
-  files: Array<{filename: string; patch?: string}>
+  files: Array<{filename: string; patch?: string; status?: string}>
 }> {
   const repo = context.repo()
   let headSha: string | null = null
-  let files: Array<{filename: string; patch?: string}> = []
+  let files: Array<{filename: string; patch?: string; status?: string}> = []
   try {
     if (context.octokit?.pulls?.get) {
       const {data: pr} = await context.octokit.pulls.get({...repo, pull_number: issueNumber})
@@ -236,7 +244,8 @@ export async function resolvePrHeadContext(context: any, issueNumber: number): P
       if (Array.isArray(data)) {
         files = data.map((f: any) => ({
           filename: String(f.filename || ''),
-          patch: typeof f.patch === 'string' ? f.patch : undefined
+          patch: typeof f.patch === 'string' ? f.patch : undefined,
+          status: typeof f.status === 'string' ? f.status : undefined
         })).filter((f: any) => f.filename)
       }
     }

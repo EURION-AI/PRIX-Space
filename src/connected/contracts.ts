@@ -201,7 +201,7 @@ export function extractConsumerCallsFromPatches(
  * functions (`formatSection01..09`).
  */
 export function extractImpactTargetsFromPrFiles(
-  files: Array<{filename: string; patch?: string}>,
+  files: Array<{filename: string; patch?: string; status?: string}>,
   maxTargets = 20
 ): string[] {
   const stop = new Set([
@@ -211,6 +211,10 @@ export function extractImpactTargetsFromPrFiles(
     'import', 'default', 'async', 'await', 'string', 'number', 'boolean', 'null',
     'true', 'false', 'undefined', 'class', 'interface', 'data', 'item', 'items',
     'value', 'result', 'error', 'response', 'request', 'handler', 'module', 'exports',
+    // SQL prose words that can appear in comments or DDL clauses
+    'without', 'with', 'enabling', 'enabled', 'disabled', 'using', 'check',
+    'public', 'private', 'table', 'tables', 'column', 'columns', 'index',
+    'policy', 'policies', 'schema', 'exists', 'only', 'cascade', 'restrict',
     // Boilerplate stdlib / language tokens
     'future', 'typing', 'annotations', 'fmt', 'http', 'path', 'json', 'sys', 'os',
     'time', 'math', 'sync', 'context', 'errors', 'strings', 'bytes', 'io', 'net',
@@ -220,8 +224,11 @@ export function extractImpactTargetsFromPrFiles(
   const isNoisy = (raw: string): boolean => {
     if (!raw || raw.startsWith('__') || raw.length < 3) return true
     if (stop.has(raw)) return true
-    // Filter numbered decoy helpers like formatsection01, section_02, helper03
-    if (/(?:section|part|step|item|chunk|batch|helper|handler|mock|decoy|stub|fixture)[_-]?\d+$/i.test(raw)) {
+    // Filter numbered decoy/generated helpers like renderline01, policyrule07, matches_02, formatsection01
+    if (/(?:section|part|step|item|chunk|batch|helper|handler|mock|decoy|stub|fixture|line|rule|match|matches|row|entry|case|field|check|render|format)[a-z]*[_-]?\d{2,}$/i.test(raw)) {
+      return true
+    }
+    if (/[_-]\d{2,}$/.test(raw) || /^[a-z]{4,}\d{2,}$/i.test(raw)) {
       return true
     }
     return false
@@ -229,10 +236,13 @@ export function extractImpactTargetsFromPrFiles(
   const normalize = (raw: string): string =>
     raw.toLowerCase().replace(/[^a-z0-9_/-]/g, '').replace(/^_+|_+$/g, '').trim()
 
-  const tier1Routes = new Set<string>()
-  const tier2Tables = new Set<string>()
-  const tier3ApiStems = new Set<string>()
-  const tier4Symbols = new Set<string>()
+  const tier1ModifiedRoutes = new Set<string>()
+  const tier2AddedRoutes = new Set<string>()
+  const tier3Tables = new Set<string>()
+  const tier4ModifiedApiStems = new Set<string>()
+  const tier5AddedApiStems = new Set<string>()
+  const tier6ModifiedSymbols = new Set<string>()
+  const tier7AddedSymbols = new Set<string>()
 
   const add = (bucket: Set<string>, raw: string) => {
     const clean = normalize(raw)
@@ -240,51 +250,175 @@ export function extractImpactTargetsFromPrFiles(
   }
 
   for (const f of files) {
+    const isAdded = f.status === 'added'
     const lowerPath = f.filename.toLowerCase()
+    const isSqlFile = lowerPath.endsWith('.sql')
     const base = (f.filename.split('/').pop() || '').replace(/\.[^.]+$/, '')
     const isApiLikeFile =
       /(?:^|\/)(?:api|routes?|controllers?|endpoints?|clients?|contracts?|billing|orders?|refunds?|payments?|catalog|products?)/i.test(
         lowerPath
       )
     if (isApiLikeFile) {
-      if (/api/i.test(base)) tier3ApiStems.add('api')
-      for (const part of base.split(/[._-]+/)) add(tier3ApiStems, part)
+      const targetStemBucket = isAdded ? tier5AddedApiStems : tier4ModifiedApiStems
+      if (/api/i.test(base)) targetStemBucket.add('api')
+      for (const part of base.split(/[._-]+/)) add(targetStemBucket, part)
     }
 
     if (!f.patch) continue
+    let inSqlBlockComment = false
     for (const raw of f.patch.split(/\r?\n/)) {
       if (!raw.startsWith('+') && !raw.startsWith('-')) continue
       if (raw.startsWith('+++') || raw.startsWith('---')) continue
-      const line = raw.slice(1)
-      // Tier 1: Route path segments (inspect all string literals on route-like lines)
+      let line = raw.slice(1)
+      if (isSqlFile) {
+        if (inSqlBlockComment) {
+          const endIdx = line.indexOf('*/')
+          if (endIdx === -1) continue
+          line = line.slice(endIdx + 2)
+          inSqlBlockComment = false
+        }
+        line = line.replace(/\/\*[\s\S]*?\*\//g, '')
+        const openIdx = line.indexOf('/*')
+        if (openIdx !== -1) {
+          line = line.slice(0, openIdx)
+          inSqlBlockComment = true
+        }
+        line = line.replace(/--.*$/, '')
+        if (!line.trim()) continue
+      }
+      // Tier 1 / 2: Route path segments (modified existing files strictly beat added files)
       const routeMatches = line.matchAll(/['"`](\/[a-zA-Z0-9_/:{}-]{2,})['"`]/g)
       for (const rm of routeMatches) {
         const routePath = rm[1]
         if (/^\/(?:tmp|var|usr|etc|bin|dev|proc)\//i.test(routePath)) continue
         for (const seg of routePath.split('/')) {
           if (seg && !seg.startsWith(':') && !seg.startsWith('{') && seg !== 'api') {
-            add(tier1Routes, seg)
+            add(isAdded ? tier2AddedRoutes : tier1ModifiedRoutes, seg)
           }
         }
       }
-      // Tier 2: SQL tables
+      // Tier 3: SQL tables (comment-stripped)
       const tbl = line.match(
         /\b(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|FROM|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]{2,})/i
       )
-      if (tbl) add(tier2Tables, tbl[1])
-      // Tier 4: Declared functions / classes (never Python dunder / imports)
+      if (tbl) add(tier3Tables, tbl[1])
+      // Tier 6 / 7: Declared functions / classes (modified strictly beat newly added boilerplate)
       const fn = line.match(/\b(?:function|def|func|class|fn)\s+([A-Za-z_][A-Za-z0-9_]{2,})/)
-      if (fn && !fn[1].startsWith('__')) add(tier4Symbols, fn[1])
+      if (fn && !fn[1].startsWith('__')) {
+        add(isAdded ? tier7AddedSymbols : tier6ModifiedSymbols, fn[1])
+      }
     }
   }
 
-  // Merge strictly by priority so routes & tables ALWAYS survive the cap
+  // Merge strictly by priority so modified routes & tables ALWAYS survive the cap
   const merged = new Set<string>()
-  for (const bucket of [tier1Routes, tier2Tables, tier3ApiStems, tier4Symbols]) {
+  for (const bucket of [
+    tier1ModifiedRoutes,
+    tier4ModifiedApiStems,
+    tier2AddedRoutes,
+    tier3Tables,
+    tier5AddedApiStems,
+    tier6ModifiedSymbols,
+    tier7AddedSymbols
+  ]) {
     for (const tok of bucket) {
       merged.add(tok)
       if (merged.size >= maxTargets) return Array.from(merged)
     }
   }
   return Array.from(merged)
+}
+
+/**
+ * Diffs HTTP response status codes and top-level JSON object keys for matched
+ * routes inside PR diff patches (`send(STATUS, { key })` / `res.status(X).json({ key })`).
+ */
+export function extractRouteResponseChangesFromPatches(
+  files: Array<{filename: string; patch?: string}>
+): ContractMismatch[] {
+  const ROUTE_DECL = /\b(?:router|app)\.(get|post|put|patch|delete|head|options)\s*\(\s*['"`]([^'"`]+)['"`]/i
+  const SEND_JSON = /\b(?:send\s*\(\s*(\d{3})\s*,\s*\{([^}]*)\}|res\.status\s*\(\s*(\d{3})\s*\)\.json\s*\(\s*\{([^}]*)\})/i
+  const extractKeys = (objBody: string): string[] => {
+    const keys: string[] = []
+    for (const m of objBody.matchAll(/(?:^|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|,|$)/g)) {
+      if (m[1]) keys.push(m[1])
+    }
+    return Array.from(new Set(keys))
+  }
+
+  const mismatches: ContractMismatch[] = []
+  for (const f of files) {
+    if (!f.patch) continue
+    let currentMethod = ''
+    let currentPath = ''
+    const baseByRoute = new Map<string, {method: string; path: string; status: number; keys: string[]}>()
+    const headByRoute = new Map<string, {method: string; path: string; status: number; keys: string[]}>()
+
+    for (const raw of f.patch.split(/\r?\n/)) {
+      if (raw.startsWith('+++') || raw.startsWith('---')) continue
+      if (raw.startsWith('@@')) {
+        // Prefer any route hint present in the hunk header context
+        const hm = raw.match(ROUTE_DECL)
+        if (hm) {
+          currentMethod = hm[1].toUpperCase()
+          currentPath = normalizePath(hm[2])
+        }
+        continue
+      }
+      const prefix = raw[0]
+      const text = prefix === '+' || prefix === '-' || prefix === ' ' ? raw.slice(1) : raw
+      const rm = text.match(ROUTE_DECL)
+      if (rm) {
+        currentMethod = rm[1].toUpperCase()
+        currentPath = normalizePath(rm[2])
+      }
+      if (!currentMethod || !currentPath) continue
+      const sm = text.match(SEND_JSON)
+      if (!sm) continue
+      const status = Number(sm[1] || sm[3])
+      const keys = extractKeys(sm[2] || sm[4] || '')
+      const routeKey = `${currentMethod} ${currentPath}`
+      if (prefix === '-') {
+        baseByRoute.set(routeKey, {method: currentMethod, path: currentPath, status, keys})
+      } else if (prefix === '+') {
+        headByRoute.set(routeKey, {method: currentMethod, path: currentPath, status, keys})
+      }
+    }
+
+    for (const [routeKey, base] of baseByRoute.entries()) {
+      const head = headByRoute.get(routeKey)
+      if (!head) continue
+      if (base.status !== head.status) {
+        mismatches.push({
+          severity: 'breaking',
+          kind: 'field-change',
+          declared: false,
+          producerLocation: f.filename,
+          route: base.path,
+          method: base.method,
+          detail: `Route \`${base.method} ${base.path}\` changed HTTP status from \`${base.status}\` to \`${head.status}\`.`,
+          recommendation: `Confirm consumers handle status \`${head.status}\` or keep returning \`${base.status}\`.`
+        })
+      }
+      const removedKeys = base.keys.filter(k => !head.keys.includes(k))
+      const addedKeys = head.keys.filter(k => !base.keys.includes(k))
+      if (removedKeys.length > 0) {
+        const renameHint =
+          addedKeys.length > 0
+            ? ` (possible rename to ${addedKeys.map(k => `\`${k}\``).join(', ')})`
+            : ''
+        mismatches.push({
+          severity: 'breaking',
+          kind: 'field-change',
+          declared: false,
+          producerLocation: f.filename,
+          route: base.path,
+          method: base.method,
+          detail: `Route \`${base.method} ${base.path}\` removed response key(s) ${removedKeys.map(k => `\`${k}\``).join(', ')}${renameHint}.`,
+          recommendation: `Keep the previous key(s) alongside the new shape during consumer migration (expand-and-contract).`
+        })
+      }
+    }
+  }
+  return mismatches
 }

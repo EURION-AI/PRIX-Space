@@ -5,7 +5,11 @@ jest.mock('../mount', () => ({
 
 import {extractFileMetadata} from '../intelligence/indexer'
 import {analyzeImpact, formatImpactForPrComment} from './impact'
-import {compareContracts, extractImpactTargetsFromPrFiles} from './contracts'
+import {
+  compareContracts,
+  extractImpactTargetsFromPrFiles,
+  extractRouteResponseChangesFromPatches
+} from './contracts'
 import {reviewSqlMigrations} from './database-review'
 import {assessReleaseReadiness, formatReleaseReadinessMarkdown} from './release-readiness'
 
@@ -116,7 +120,8 @@ describe('Phase 4 — Connected Applications', () => {
         patch: '+CREATE TABLE r3_settlement_batches (id uuid);'
       }
     ])
-    expect(targets.slice(0, 3)).toEqual(expect.arrayContaining(['products', 'catalog', 'r3_settlement_batches']))
+    expect(targets.slice(0, 3)).toEqual(expect.arrayContaining(['products', 'catalog', 'api']))
+    expect(targets.slice(0, 4)).toContain('r3_settlement_batches')
     expect(targets).not.toContain('__future__')
     expect(targets).not.toContain('future')
     expect(targets).not.toContain('typing')
@@ -142,5 +147,48 @@ describe('Phase 4 — Connected Applications', () => {
     expect(report.affectedCrossRepo[0].reason).toContain('/health')
     expect(report.affectedCrossRepo[0].reason).toContain('/products')
     expect(report.affectedCrossRepo[0].reason).toContain('/orders')
+  })
+
+  test('extractImpactTargetsFromPrFiles strips SQL comments, ignores renderline01..14, and prioritizes modified routes', () => {
+    const targets = extractImpactTargetsFromPrFiles([
+      {
+        filename: 'go_r4/render.go',
+        status: 'added',
+        patch: Array.from({length: 14}, (_, i) => `+func renderLine${String(i + 1).padStart(2, '0')}() {}`).join('\n')
+      },
+      {
+        filename: 'supabase/migrations/20261231_r4.sql',
+        status: 'added',
+        patch: '+-- Created table without RLS enabled\n+/* drop table legacy_note */\n+CREATE TABLE public.r4_payouts (id uuid);'
+      },
+      {
+        filename: 'src/routes/api.js',
+        status: 'modified',
+        patch: "-router.post('/orders/:id/cancel', () => send(200, { order }))\n+router.post('/orders/:id/cancel', () => send(202, { canceledOrder }))"
+      }
+    ], 10)
+    expect(targets.slice(0, 3)).toEqual(expect.arrayContaining(['orders', 'cancel']))
+    expect(targets).not.toContain('without')
+    expect(targets).not.toContain('legacy_note')
+    expect(targets).not.toContain('renderline01')
+    expect(targets).not.toContain('renderline14')
+  })
+
+  test('extractRouteResponseChangesFromPatches catches status code and response key renames', () => {
+    const changes = extractRouteResponseChangesFromPatches([
+      {
+        filename: 'src/routes/api.js',
+        patch: [
+          '@@ -100,4 +100,4 @@',
+          " router.post('/orders/:id/cancel', async () => {",
+          '-  return send(200, { order: result });',
+          '+  return send(202, { canceledOrder: result });',
+          ' });'
+        ].join('\n')
+      }
+    ])
+    expect(changes).toHaveLength(2)
+    expect(changes.some(c => c.detail.includes('200') && c.detail.includes('202'))).toBe(true)
+    expect(changes.some(c => c.detail.includes('`order`') && c.detail.includes('canceledOrder'))).toBe(true)
   })
 })
