@@ -35,6 +35,7 @@ export interface ReviewIssue {
   confidence: number // 0-1
   startLine: number
   endLine: number
+  evidence?: string
   functionName?: string
   variableName?: string
   pattern?: string
@@ -353,6 +354,11 @@ export function parseStructuredResponse(raw: string): {
         ? String(item.fix ?? item.suggestion ?? item.recommendation ?? item.remedy)
         : undefined
 
+    const evidence =
+      typeof item.evidence === 'string' && item.evidence.trim()
+        ? item.evidence.trim().slice(0, 240)
+        : undefined
+
     return {
       ...item,
       severity,
@@ -363,7 +369,8 @@ export function parseStructuredResponse(raw: string): {
       fix,
       confidence,
       startLine,
-      endLine
+      endLine,
+      ...(evidence ? {evidence} : {})
     }
   }
 

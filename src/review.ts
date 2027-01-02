@@ -53,7 +53,7 @@ import {
   clearDedupCache,
   createDedupCache
 } from './dedup'
-import {annotateDiffWithLineNumbers, scoreFileRisk} from './diff-utils'
+import {annotateDiffWithLineNumbers, scoreFileRisk, snapLineToDiffEvidence} from './diff-utils'
 import {
   normalizeNewlines,
   smartTruncateCode,
@@ -1228,7 +1228,8 @@ ${preview}
             response,
             batch,
             options.debug,
-            filename
+            filename,
+            rawFileDiff
           )
           // Adaptive retry: if a multi-hunk batch yields unparseable/truncated JSON,
           // split it in half instead of retrying the exact same oversized prompt.
@@ -1257,7 +1258,8 @@ ${preview}
               retryResponse,
               batch,
               options.debug,
-              filename
+              filename,
+              rawFileDiff
             )
             if (parsed.parserFailed) {
               parserFailureCount++
@@ -2111,7 +2113,8 @@ function parseReview(
   response: string,
   patches: Array<[number, number, string]>,
   _debug = false,
-  filename = ''
+  filename = '',
+  rawPatch = ''
 ): { reviews: Review[]; parserFailed: boolean } {
   // CRITICAL: Add null check to prevent substring error
   if (!response) {
@@ -2183,9 +2186,25 @@ function parseReview(
         issue.confidence = filterResult.confidenceOverride
       }
 
-      // Map line numbers to patches
+      // Deterministic line-anchor snapper: eliminate LLM line-pin drift using verbatim evidence
       let startLine = issue.startLine
       let endLine = issue.endLine
+      if (rawPatch) {
+        const snapped = snapLineToDiffEvidence(
+          rawPatch,
+          startLine,
+          endLine,
+          issue.evidence,
+          `${issue.title || ''} ${issue.description || ''}`
+        )
+        if (snapped.snapped) {
+          debug(`Snapped line anchor in ${filename}: L${startLine} -> L${snapped.startLine}`)
+          startLine = snapped.startLine
+          endLine = snapped.endLine
+        } else if (snapped.evidenceMissing && typeof issue.confidence === 'number') {
+          issue.confidence = Math.min(issue.confidence, 0.45)
+        }
+      }
       let bestPatchStartLine = -1
       let bestPatchEndLine = -1
       let maxIntersection = 0

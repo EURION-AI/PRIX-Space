@@ -4,7 +4,8 @@ import {
   scoreFileRisk,
   packDiffsWithinBudget,
   isLineInDiffHunks,
-  estimateTokens
+  estimateTokens,
+  snapLineToDiffEvidence
 } from './diff-utils'
 
 describe('diff-utils', () => {
@@ -72,5 +73,52 @@ describe('diff-utils', () => {
   test('estimates tokens proportionally and handles empty input', () => {
     expect(estimateTokens('')).toBe(0)
     expect(estimateTokens('abcd'.repeat(10))).toBeGreaterThan(5)
+  })
+
+  test('snapLineToDiffEvidence corrects line-pin drift via verbatim evidence and flags missing evidence', () => {
+    const patch = [
+      '@@ -30,10 +30,12 @@',
+      ' export function settle(gross: number, rate: number) {',
+      '   const ok = gross > 0',
+      '   if (!ok) return 0',
+      '   const tag = "std"',
+      '   const fee = 0',
+      '+  const payout = gross * (1 - rate)',
+      '+  return payout',
+      ' }'
+    ].join('\n')
+
+    // Model drifted 5 lines up onto the function header
+    const snapped = snapLineToDiffEvidence(
+      patch,
+      30,
+      30,
+      'const payout = gross * (1 - rate)'
+    )
+    expect(snapped.snapped).toBe(true)
+    expect(snapped.startLine).toBe(35)
+    expect(snapped.endLine).toBe(35)
+    expect(snapped.evidenceMissing).toBe(false)
+
+    // Fallback using unique backticked expression when evidence is omitted
+    const fallback = snapLineToDiffEvidence(
+      patch,
+      30,
+      30,
+      undefined,
+      'Unrounded float math in `gross * (1 - rate)` causes drift.'
+    )
+    expect(fallback.snapped).toBe(true)
+    expect(fallback.startLine).toBe(35)
+
+    // Hallucinated snippet not present anywhere in diff -> evidenceMissing: true
+    const missing = snapLineToDiffEvidence(
+      patch,
+      35,
+      35,
+      'SELECT * FROM orders LIMIT ${limit}'
+    )
+    expect(missing.snapped).toBe(false)
+    expect(missing.evidenceMissing).toBe(true)
   })
 })

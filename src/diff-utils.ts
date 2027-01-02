@@ -140,6 +140,144 @@ export function parseHunks(patch: string): AnnotatedHunk[] {
   return hunks
 }
 
+export interface LineSnapResult {
+  startLine: number
+  endLine: number
+  snapped: boolean
+  evidenceMissing: boolean
+}
+
+/**
+ * Deterministically snaps an LLM-estimated line range to the exact matching
+ * `+`/context line inside a unified diff using the verbatim `evidence` snippet
+ * (or a distinctive backticked expression from title/description as fallback).
+ *
+ * When `evidence` is provided (>= 8 chars) and appears nowhere in the diff at
+ * all, marks `evidenceMissing: true` so callers can downgrade confidence.
+ */
+export function snapLineToDiffEvidence(
+  patch: string,
+  estimatedStart: number,
+  estimatedEnd: number,
+  evidence?: string,
+  fallbackText?: string,
+  maxDrift = 15
+): LineSnapResult {
+  const unchanged: LineSnapResult = {
+    startLine: estimatedStart,
+    endLine: estimatedEnd,
+    snapped: false,
+    evidenceMissing: false
+  }
+  if (!patch) return unchanged
+
+  const norm = (s: string) =>
+    s
+      .replace(/^[+-]?\s*\d+:\s*/, '')
+      .replace(/^[+ ]/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+
+  const entries: Array<{lineNum: number; text: string; isAdded: boolean}> = []
+  let newLine = 0
+  for (const raw of normalizeNewlines(patch).split('\n')) {
+    const hunkMatch = raw.match(/^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/)
+    if (hunkMatch) {
+      newLine = parseInt(hunkMatch[1], 10)
+      continue
+    }
+    if (raw.startsWith('+++') || raw.startsWith('---') || raw.startsWith('diff ') || raw.startsWith('\\')) {
+      continue
+    }
+    if (raw.startsWith('-')) continue
+    const isAdded = raw.startsWith('+')
+    const cleaned = norm(raw)
+    if (cleaned) entries.push({lineNum: newLine, text: cleaned, isAdded})
+    newLine++
+  }
+  if (entries.length === 0) return unchanged
+
+  const pickBest = (matches: Array<{lineNum: number; text: string; isAdded: boolean}>) => {
+    const nearby = matches.filter(m => Math.abs(m.lineNum - estimatedStart) <= maxDrift)
+    const pool = nearby
+    if (pool.length === 0) return null
+    pool.sort((a, b) => {
+      const da = Math.abs(a.lineNum - estimatedStart)
+      const db = Math.abs(b.lineNum - estimatedStart)
+      if (da !== db) return da - db
+      return Number(b.isAdded) - Number(a.isAdded)
+    })
+    return pool[0]
+  }
+
+  const rawEvidence = evidence ? norm(evidence) : ''
+  if (rawEvidence.length >= 6) {
+    const allMatches = entries.filter(
+      e => e.text === rawEvidence || e.text.includes(rawEvidence)
+    )
+    if (allMatches.length > 0) {
+      const best = pickBest(allMatches)
+      if (best) {
+        const span = Math.max(0, estimatedEnd - estimatedStart)
+        const snapped = best.lineNum !== estimatedStart
+        return {
+          startLine: best.lineNum,
+          endLine: span > 0 && span <= 4 ? best.lineNum + span : best.lineNum,
+          snapped,
+          evidenceMissing: false
+        }
+      }
+      // Match exists outside maxDrift: do not jump blindly across functions
+      return unchanged
+    }
+    // Check partial normalized match (ignore quotes/semicolons) before flagging missing
+    const loose = (s: string) => s.replace(/['"`;,]/g, '').trim()
+    const looseEv = loose(rawEvidence)
+    const looseMatches = looseEv.length >= 8 ? entries.filter(e => loose(e.text).includes(looseEv)) : []
+    if (looseMatches.length > 0) {
+      const best = pickBest(looseMatches)
+      if (best) {
+        return {
+          startLine: best.lineNum,
+          endLine: best.lineNum,
+          snapped: best.lineNum !== estimatedStart,
+          evidenceMissing: false
+        }
+      }
+      return unchanged
+    }
+    return {
+      startLine: estimatedStart,
+      endLine: estimatedEnd,
+      snapped: false,
+      evidenceMissing: rawEvidence.length >= 8
+    }
+  }
+
+  // Fallback: snap using distinctive backticked call/identifier inside fallbackText
+  if (fallbackText) {
+    const tokens = Array.from(fallbackText.matchAll(/`([^`\n]{6,80})`/g))
+      .map(m => norm(m[1]))
+      .filter(t => /[().=><:[\]]/.test(t) || /^[A-Za-z_][A-Za-z0-9_]{5,}$/.test(t))
+    for (const tok of tokens) {
+      const nearbyMatches = entries.filter(
+        e => Math.abs(e.lineNum - estimatedStart) <= maxDrift && e.text.includes(tok)
+      )
+      if (nearbyMatches.length === 1) {
+        const target = nearbyMatches[0]
+        return {
+          startLine: target.lineNum,
+          endLine: target.lineNum,
+          snapped: target.lineNum !== estimatedStart,
+          evidenceMissing: false
+        }
+      }
+    }
+  }
+
+  return unchanged
+}
+
 /**
  * Heuristic risk score for prioritizing which files receive LLM token budget first.
  */
