@@ -39,7 +39,8 @@ function normalizePath(raw: string): string {
 
 export function compareContracts(
   producerRoutes: Array<RouteDef & {filePath: string}>,
-  consumerExpectations: Array<{method: string; path: string; filePath: string; line: number; declared?: boolean}>
+  consumerExpectations: Array<{method: string; path: string; filePath: string; line: number; declared?: boolean; bodyKeys?: string[]}>,
+  producerBodyKeys?: Map<string, string[]>
 ): ContractReport {
   const producerMap = new Map<string, RouteDef & {filePath: string}>()
   const producerByPath = new Map<string, Array<RouteDef & {filePath: string}>>()
@@ -66,6 +67,24 @@ export function compareContracts(
         producer: `${exact.filePath}:${exact.line}`,
         consumer: `${exp.filePath}:${exp.line}`
       })
+      const expectedKeys = producerBodyKeys?.get(`${method} ${norm}`)
+      if (expectedKeys?.length && exp.bodyKeys?.length) {
+        const missing = expectedKeys.filter(k => !exp.bodyKeys!.includes(k))
+        const unexpected = exp.bodyKeys.filter(k => !expectedKeys.includes(k))
+        if (missing.length > 0 && unexpected.length > 0) {
+          mismatches.push({
+            severity: 'breaking',
+            kind: 'field-change',
+            declared: Boolean(exp.declared),
+            producerLocation: `${exact.filePath}:${exact.line}`,
+            consumerLocation: `${exp.filePath}:${exp.line}`,
+            route: norm,
+            method,
+            detail: `Request payload mismatch on \`${method} ${norm}\`: consumer sends ${unexpected.map(k => `\`${k}\``).join(', ')} while producer expects ${missing.map(k => `\`${k}\``).join(', ')}.`,
+            recommendation: `Align request body key(s) between consumer and producer or accept both during migration.`
+          })
+        }
+      }
       continue
     }
     const samePath = producerByPath.get(norm)
@@ -143,13 +162,27 @@ const HTTP_CALL_RE = /\b(?:fetch|axios(?:\.(get|post|put|patch|delete|head|optio
 export function extractConsumerCallsFromPatches(
   files: Array<{filename: string; patch?: string}>,
   repoLabel?: string
-): Array<{method: string; path: string; filePath: string; line: number; declared?: boolean}> {
-  const results: Array<{method: string; path: string; filePath: string; line: number; declared?: boolean}> = []
+): Array<{method: string; path: string; filePath: string; line: number; declared?: boolean; bodyKeys?: string[]}> {
+  const results: Array<{method: string; path: string; filePath: string; line: number; declared?: boolean; bodyKeys?: string[]}> = []
   const seen = new Set<string>()
+  const extractJsonBodyKeys = (snippet: string): string[] => {
+    const m = snippet.match(/(?:body\s*:\s*JSON\.stringify\s*\(\s*\{([^}]*)\}|(?:data|body)\s*:\s*\{([^}]*)\}|,\s*\{([^}]*)\}\s*\))/)
+    const rawBody = m ? (m[1] || m[2] || m[3] || '') : ''
+    if (!rawBody) return []
+    const keys: string[] = []
+    for (const km of rawBody.matchAll(/(?:^|,)\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?\s*(?::|,|$)/g)) {
+      if (km[1] && !['method', 'headers', 'credentials', 'signal', 'cache'].includes(km[1])) {
+        keys.push(km[1])
+      }
+    }
+    return Array.from(new Set(keys))
+  }
   for (const file of files) {
     if (!file.patch) continue
+    const lines = file.patch.split(/\r?\n/)
     let currentLine = 0
-    for (const raw of file.patch.split(/\r?\n/)) {
+    for (let li = 0; li < lines.length; li++) {
+      const raw = lines[li]
       const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
       if (hunk) {
         currentLine = Number(hunk[1]) - 1
@@ -162,9 +195,14 @@ export function extractConsumerCallsFromPatches(
       HTTP_CALL_RE.lastIndex = 0
       let m: RegExpExecArray | null
       while ((m = HTTP_CALL_RE.exec(lineText)) !== null) {
+        const windowText = lines
+          .slice(li, Math.min(lines.length, li + 8))
+          .filter(l => !l.startsWith('-') && !l.startsWith('@@'))
+          .map(l => (l.startsWith('+') || l.startsWith(' ') ? l.slice(1) : l))
+          .join(' ')
         let method = (m[1] || m[2] || m[3] || '').toUpperCase()
         if (!method) {
-          const methodHint = lineText.match(/method\s*:\s*['"`](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"`]/i)
+          const methodHint = windowText.match(/method\s*:\s*['"`](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"`]/i)
           method = methodHint ? methodHint[1].toUpperCase() : 'GET'
         }
         let targetPath = m[4]
@@ -177,6 +215,7 @@ export function extractConsumerCallsFromPatches(
           .replace(/\$\{[^}]+\}/g, ':param')
           .replace(/\?.*$/, '')
         if (!targetPath.startsWith('/') || targetPath === '/') continue
+        const bodyKeys = ['POST', 'PUT', 'PATCH'].includes(method) ? extractJsonBodyKeys(windowText) : []
         const label = repoLabel ? `${repoLabel}:${file.filename}` : file.filename
         const key = `${method} ${targetPath} ${label}:${currentLine}`
         if (seen.has(key)) continue
@@ -186,7 +225,8 @@ export function extractConsumerCallsFromPatches(
           path: targetPath,
           filePath: label,
           line: Math.max(1, currentLine),
-          declared: false
+          declared: false,
+          ...(bodyKeys.length ? {bodyKeys} : {})
         })
       }
     }
@@ -202,7 +242,7 @@ export function extractConsumerCallsFromPatches(
  */
 export function extractImpactTargetsFromPrFiles(
   files: Array<{filename: string; patch?: string; status?: string}>,
-  maxTargets = 20
+  maxTargets = 40
 ): string[] {
   const stop = new Set([
     'src', 'app', 'lib', 'dist', 'test', 'tests', 'index', 'main', 'server',
@@ -211,6 +251,12 @@ export function extractImpactTargetsFromPrFiles(
     'import', 'default', 'async', 'await', 'string', 'number', 'boolean', 'null',
     'true', 'false', 'undefined', 'class', 'interface', 'data', 'item', 'items',
     'value', 'result', 'error', 'response', 'request', 'handler', 'module', 'exports',
+    // Language keywords (prevent Go/Rust/Python/JS keywords from becoming impact targets)
+    'func', 'def', 'var', 'let', 'struct', 'impl', 'pub', 'mut', 'ref', 'self',
+    'this', 'else', 'elif', 'for', 'while', 'switch', 'case', 'break', 'continue',
+    'defer', 'chan', 'select', 'range', 'package', 'from', 'pass', 'none', 'nil',
+    'void', 'bool', 'int', 'int64', 'int32', 'uint', 'uint64', 'float', 'float64',
+    'byte', 'rune', 'make', 'new', 'len', 'cap', 'append', 'delete',
     // SQL prose words that can appear in comments or DDL clauses
     'without', 'with', 'enabling', 'enabled', 'disabled', 'using', 'check',
     'public', 'private', 'table', 'tables', 'column', 'columns', 'index',
@@ -297,6 +343,14 @@ export function extractImpactTargetsFromPrFiles(
           }
         }
       }
+      // Also capture changed JSON response keys on API/route lines
+      const jsonSend = line.match(/\b(?:send\s*\([^,]+,\s*\{([^}]*)\}|res\.status\s*\([^)]+\)\.json\s*\(\s*\{([^}]*)\})/)
+      if (jsonSend) {
+        const body = jsonSend[1] || jsonSend[2] || ''
+        for (const km of body.matchAll(/(?:^|,)\s*([A-Za-z_][A-Za-z0-9_]{4,})\s*(?::|,|$)/g)) {
+          add(isAdded ? tier2AddedRoutes : tier1ModifiedRoutes, km[1])
+        }
+      }
       // Tier 3: SQL tables (comment-stripped)
       const tbl = line.match(
         /\b(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE|FROM|INTO|UPDATE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:public\.)?([A-Za-z_][A-Za-z0-9_]{2,})/i
@@ -330,65 +384,141 @@ export function extractImpactTargetsFromPrFiles(
 }
 
 /**
- * Diffs HTTP response status codes and top-level JSON object keys for matched
- * routes inside PR diff patches (`send(STATUS, { key })` / `res.status(X).json({ key })`).
+ * Diffs HTTP response status codes (including ternary expressions like
+ * `cond ? 200 : 201`) and top-level JSON object keys (treating `key: undefined`
+ * as removed) for matched routes inside PR diff patches.
+ *
+ * When `indexedRoutes` is supplied, uses exact indexed line positions to
+ * attribute mid-handler hunks accurately instead of leaking a prior hunk's route.
  */
 export function extractRouteResponseChangesFromPatches(
-  files: Array<{filename: string; patch?: string}>
+  files: Array<{filename: string; patch?: string}>,
+  indexedRoutes?: Array<RouteDef & {filePath: string}>
 ): ContractMismatch[] {
   const ROUTE_DECL = /\b(?:router|app)\.(get|post|put|patch|delete|head|options)\s*\(\s*['"`]([^'"`]+)['"`]/i
-  const SEND_JSON = /\b(?:send\s*\(\s*(\d{3})\s*,\s*\{([^}]*)\}|res\.status\s*\(\s*(\d{3})\s*\)\.json\s*\(\s*\{([^}]*)\})/i
-  const extractKeys = (objBody: string): string[] => {
-    const keys: string[] = []
-    for (const m of objBody.matchAll(/(?:^|,)\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|,|$)/g)) {
-      if (m[1]) keys.push(m[1])
+  const SEND_EXPR = /\b(?:send\s*\(\s*([^,{]+?)\s*,\s*\{([^}]*)\}|res\.status\s*\(\s*([^)]+?)\s*\)\.json\s*\(\s*\{([^}]*)\})/i
+  const parseStatuses = (expr: string): number[] => {
+    const nums = Array.from(expr.matchAll(/\b([1-5]\d{2})\b/g)).map(m => Number(m[1]))
+    return Array.from(new Set(nums)).sort((a, b) => a - b)
+  }
+  const extractKeys = (objBody: string): {active: string[]; undefinedKeys: string[]} => {
+    const active: string[] = []
+    const undefinedKeys: string[] = []
+    for (const part of objBody.split(',')) {
+      const trimmed = part.trim()
+      if (!trimmed) continue
+      const km = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)(?:\s*:\s*(.*))?$/)
+      if (!km) continue
+      const key = km[1]
+      const val = (km[2] || '').trim()
+      if (/^undefined\b/.test(val)) {
+        undefinedKeys.push(key)
+      } else {
+        active.push(key)
+      }
     }
-    return Array.from(new Set(keys))
+    return {active: Array.from(new Set(active)), undefinedKeys: Array.from(new Set(undefinedKeys))}
+  }
+
+  const routesByFile = new Map<string, Array<RouteDef & {filePath: string}>>()
+  if (indexedRoutes?.length) {
+    for (const r of indexedRoutes) {
+      const normFile = r.filePath.replace(/\\/g, '/')
+      const list = routesByFile.get(normFile) ?? []
+      list.push(r)
+      routesByFile.set(normFile, list)
+    }
+    for (const list of routesByFile.values()) {
+      list.sort((a, b) => a.line - b.line)
+    }
+  }
+
+  const findIndexedRouteAtLine = (filename: string, lineNum: number) => {
+    const list = routesByFile.get(filename.replace(/\\/g, '/'))
+    if (!list || !list.length || lineNum <= 0) return null
+    let best: (RouteDef & {filePath: string}) | null = null
+    for (const r of list) {
+      if (r.line <= lineNum) best = r
+      else break
+    }
+    return best
   }
 
   const mismatches: ContractMismatch[] = []
   for (const f of files) {
     if (!f.patch) continue
+    const fileHasIndex = routesByFile.has(f.filename.replace(/\\/g, '/'))
     let currentMethod = ''
     let currentPath = ''
-    const baseByRoute = new Map<string, {method: string; path: string; status: number; keys: string[]}>()
-    const headByRoute = new Map<string, {method: string; path: string; status: number; keys: string[]}>()
+    let newLine = 0
+    let oldLine = 0
+    let hunkHeaderRoute: {method: string; path: string} | null = null
+    const baseByRoute = new Map<string, {method: string; path: string; statuses: number[]; keys: string[]}>()
+    const headByRoute = new Map<string, {method: string; path: string; statuses: number[]; keys: string[]; undefinedKeys: string[]}>()
 
     for (const raw of f.patch.split(/\r?\n/)) {
       if (raw.startsWith('+++') || raw.startsWith('---')) continue
       if (raw.startsWith('@@')) {
-        // Prefer any route hint present in the hunk header context
+        // NEVER carry route state across separate hunks (prevents wrong attribution)
+        currentMethod = ''
+        currentPath = ''
+        hunkHeaderRoute = null
+        const hunkPos = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
+        oldLine = hunkPos ? Number(hunkPos[1]) - 1 : 0
+        newLine = hunkPos ? Number(hunkPos[2]) - 1 : 0
         const hm = raw.match(ROUTE_DECL)
         if (hm) {
-          currentMethod = hm[1].toUpperCase()
-          currentPath = normalizePath(hm[2])
+          hunkHeaderRoute = {method: hm[1].toUpperCase(), path: normalizePath(hm[2])}
         }
         continue
       }
       const prefix = raw[0]
       const text = prefix === '+' || prefix === '-' || prefix === ' ' ? raw.slice(1) : raw
+      if (prefix === '-') oldLine++
+      else if (prefix === '+') newLine++
+      else {
+        oldLine++
+        newLine++
+      }
+
       const rm = text.match(ROUTE_DECL)
       if (rm) {
         currentMethod = rm[1].toUpperCase()
         currentPath = normalizePath(rm[2])
       }
+      if (!currentMethod || !currentPath) {
+        // Prefer indexed route positions over potentially stale git @@ context
+        const lookupLine = prefix === '-' ? oldLine : newLine
+        const indexedHit = fileHasIndex ? findIndexedRouteAtLine(f.filename, lookupLine) : null
+        if (indexedHit) {
+          currentMethod = indexedHit.method.toUpperCase()
+          currentPath = normalizePath(indexedHit.path)
+        } else if (hunkHeaderRoute) {
+          currentMethod = hunkHeaderRoute.method
+          currentPath = hunkHeaderRoute.path
+        }
+      }
       if (!currentMethod || !currentPath) continue
-      const sm = text.match(SEND_JSON)
+
+      const sm = text.match(SEND_EXPR)
       if (!sm) continue
-      const status = Number(sm[1] || sm[3])
-      const keys = extractKeys(sm[2] || sm[4] || '')
+      const statuses = parseStatuses(sm[1] || sm[3] || '')
+      if (statuses.length === 0) continue
+      const {active, undefinedKeys} = extractKeys(sm[2] || sm[4] || '')
       const routeKey = `${currentMethod} ${currentPath}`
       if (prefix === '-') {
-        baseByRoute.set(routeKey, {method: currentMethod, path: currentPath, status, keys})
+        baseByRoute.set(routeKey, {method: currentMethod, path: currentPath, statuses, keys: active})
       } else if (prefix === '+') {
-        headByRoute.set(routeKey, {method: currentMethod, path: currentPath, status, keys})
+        headByRoute.set(routeKey, {method: currentMethod, path: currentPath, statuses, keys: active, undefinedKeys})
       }
     }
 
     for (const [routeKey, base] of baseByRoute.entries()) {
       const head = headByRoute.get(routeKey)
       if (!head) continue
-      if (base.status !== head.status) {
+      const baseLabel = base.statuses.join('/')
+      const headLabel = head.statuses.join('/')
+      if (baseLabel !== headLabel) {
         mismatches.push({
           severity: 'breaking',
           kind: 'field-change',
@@ -396,17 +526,25 @@ export function extractRouteResponseChangesFromPatches(
           producerLocation: f.filename,
           route: base.path,
           method: base.method,
-          detail: `Route \`${base.method} ${base.path}\` changed HTTP status from \`${base.status}\` to \`${head.status}\`.`,
-          recommendation: `Confirm consumers handle status \`${head.status}\` or keep returning \`${base.status}\`.`
+          detail: `Route \`${base.method} ${base.path}\` changed HTTP status from \`${baseLabel}\` to \`${headLabel}\`.`,
+          recommendation: `Confirm consumers handle status \`${headLabel}\` or keep returning \`${baseLabel}\`.`
         })
       }
-      const removedKeys = base.keys.filter(k => !head.keys.includes(k))
+      const removedKeys = base.keys.filter(
+        k => !head.keys.includes(k) || head.undefinedKeys.includes(k)
+      )
       const addedKeys = head.keys.filter(k => !base.keys.includes(k))
       if (removedKeys.length > 0) {
-        const renameHint =
-          addedKeys.length > 0
-            ? ` (possible rename to ${addedKeys.map(k => `\`${k}\``).join(', ')})`
-            : ''
+        const undefSet = new Set(head.undefinedKeys)
+        const explicitlyUndef = removedKeys.filter(k => undefSet.has(k))
+        const hintParts: string[] = []
+        if (addedKeys.length > 0) {
+          hintParts.push(`possible rename to ${addedKeys.map(k => `\`${k}\``).join(', ')}`)
+        }
+        if (explicitlyUndef.length > 0) {
+          hintParts.push(`${explicitlyUndef.map(k => `\`${k}\``).join(', ')} set to \`undefined\``)
+        }
+        const renameHint = hintParts.length > 0 ? ` (${hintParts.join('; ')})` : ''
         mismatches.push({
           severity: 'breaking',
           kind: 'field-change',

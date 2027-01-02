@@ -191,4 +191,46 @@ describe('Phase 4 — Connected Applications', () => {
     expect(changes.some(c => c.detail.includes('200') && c.detail.includes('202'))).toBe(true)
     expect(changes.some(c => c.detail.includes('`order`') && c.detail.includes('canceledOrder'))).toBe(true)
   })
+
+  test('extractRouteResponseChangesFromPatches attributes mid-handler hunks accurately via indexedRoutes and handles ternary statuses + undefined keys', () => {
+    const indexedRoutes = [
+      {method: 'POST', path: '/auth/login', line: 40, filePath: 'src/routes/api.js'},
+      {method: 'POST', path: '/billing/subscribe', line: 150, filePath: 'src/routes/api.js'}
+    ]
+    const changes = extractRouteResponseChangesFromPatches(
+      [
+        {
+          filename: 'src/routes/api.js',
+          patch: [
+            "@@ -42,3 +42,3 @@ router.post('/auth/login', async () => {",
+            '   const ok = true;',
+            '@@ -155,4 +155,4 @@',
+            '-  return send(result.duplicate ? 200 : 201, { subscription, duplicate: result.duplicate });',
+            '+  return send(200, { activeSubscription: subscription, duplicate: undefined });'
+          ].join('\n')
+        }
+      ],
+      indexedRoutes
+    )
+    expect(changes.every(c => c.route === '/billing/subscribe')).toBe(true)
+    expect(changes.some(c => c.detail.includes('200/201') && c.detail.includes('`200`'))).toBe(true)
+    expect(changes.some(c => c.detail.includes('`subscription`') && c.detail.includes('activeSubscription'))).toBe(true)
+    expect(changes.some(c => c.detail.includes('`duplicate`') && c.detail.includes('undefined'))).toBe(true)
+  })
+
+  test('compareContracts flags request payload key mismatch and impact filters Go func keyword', () => {
+    const report = compareContracts(
+      [{method: 'POST', path: '/billing/subscribe', line: 10, filePath: 'src/routes/api.js'}],
+      [{method: 'POST', path: '/billing/subscribe', line: 20, filePath: 'src/client.js', bodyKeys: ['planTier']}],
+      new Map([['POST /billing/subscribe', ['plan']]])
+    )
+    expect(report.status).toBe('breaking')
+    expect(report.mismatches[0].detail).toContain('planTier')
+    expect(report.mismatches[0].detail).toContain('plan')
+
+    const targets = extractImpactTargetsFromPrFiles([
+      {filename: 'go/cache.go', status: 'added', patch: '+type Handler func(string) error\n+func buildCache() {}'}
+    ])
+    expect(targets).not.toContain('func')
+  })
 })

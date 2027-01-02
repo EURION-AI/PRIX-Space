@@ -203,7 +203,7 @@ export async function runRoleAwareContractCheck(input: {
 
   const report = compareContracts(localRoutes, consumerExpectations)
   if (input.prFiles?.length) {
-    const shapeChanges = extractRouteResponseChangesFromPatches(input.prFiles)
+    const shapeChanges = extractRouteResponseChangesFromPatches(input.prFiles, localRoutes)
     if (shapeChanges.length > 0) {
       report.mismatches.push(...shapeChanges)
       report.status = 'breaking'
