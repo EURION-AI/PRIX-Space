@@ -267,3 +267,20 @@ test('supports --file targeting and reports specific skip reasons', async () => 
   expect(f.createComment.mock.calls[0][0].body).toContain('missing.ts')
   expect(f.createComment.mock.calls[0][0].body).toContain('No quota used')
 })
+
+test('validProposal allows destructured node:assert helpers and safe comments mentioning fetch', () => {
+  const destructured = [
+    "import {test} from 'node:test'",
+    "import {strictEqual} from 'node:assert/strict'",
+    '// ensures helper does not call fetch or mutate process.env',
+    "test('adds', () => { strictEqual(add(1, 2), 3) })"
+  ].join('\n')
+  expect(validProposal(destructured, 'node:test')).toBe(true)
+
+  const realFetch = [
+    "import {test} from 'node:test'",
+    "import assert from 'node:assert/strict'",
+    "test('calls net', async () => { assert.ok(await fetch('https://x')) })"
+  ].join('\n')
+  expect(validProposal(realFetch, 'node:test')).toBe(false)
+})

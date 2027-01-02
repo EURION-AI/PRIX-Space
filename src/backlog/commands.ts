@@ -134,40 +134,44 @@ export function buildBacklogReport(
     }
 
     case 'split': {
+      const hasPrDiff = changedSet.size > 0
       const pool = changedEntries.length ? changedEntries : [...codeProd].sort((a, b) => b.lineCount - a.lineCount).slice(0, 12)
       const changedMigrations = migrations.filter(f => changedSet.has(f.filePath.toLowerCase()))
-      const schemaFiles = (changedMigrations.length ? changedMigrations : migrations)
+      const schemaEntries = hasPrDiff ? changedMigrations : migrations
+      const schemaFiles = schemaEntries
         .slice(0, 4)
         .map(f => `\`${f.filePath}\``)
       const uiCandidates = pool.filter(f => f.language === 'tsx' || f.language === 'jsx' || /component|page|ui/i.test(f.filePath))
       const uiSet = new Set(uiCandidates.map(f => f.filePath))
       const uiFiles = uiCandidates.slice(0, 4).map(f => `\`${f.filePath}\``)
-      const backendFiles = pool
+      const backendCandidates = pool
         .filter(f => !uiSet.has(f.filePath))
         .sort((a, b) => Number(b.routes.length > 0) - Number(a.routes.length) || b.lineCount - a.lineCount)
-        .slice(0, 8)
+      const backendFiles = backendCandidates
+        .slice(0, 10)
         .map(f => `\`${f.filePath}\``)
       const changedTests = tests.filter(f => changedSet.has(f.filePath.toLowerCase()))
-      const testFiles = (changedTests.length ? changedTests : tests).slice(0, 4).map(f => `\`${f.filePath}\``)
+      const testEntries = hasPrDiff ? changedTests : tests
+      const testFiles = testEntries.slice(0, 4).map(f => `\`${f.filePath}\``)
       const items = [
-        schemaFiles.length ? `1. **Schema & migrations:** ${schemaFiles.join(', ')}` : '1. **Schema & types:** Keep additive migrations/types in PR #1.',
-        backendFiles.length ? `2. **Backend logic & API:** ${backendFiles.join(', ')}` : '2. **Backend handlers:** Separate route/service logic from UI changes.',
-        uiFiles.length ? `3. **Frontend UI:** ${uiFiles.join(', ')}` : '',
-        testFiles.length ? `${uiFiles.length ? 4 : 3}. **Verification tests:** ${testFiles.join(', ')}` : ''
+        schemaFiles.length ? `1. **Schema & migrations:** ${schemaFiles.join(', ')}${schemaEntries.length > 4 ? ` (+${schemaEntries.length - 4} more)` : ''}` : '1. **Schema & types:** Keep additive migrations/types in PR #1.',
+        backendFiles.length ? `2. **Backend logic & API:** ${backendFiles.join(', ')}${backendCandidates.length > 10 ? ` (+${backendCandidates.length - 10} more)` : ''}` : '2. **Backend handlers:** Separate route/service logic from UI changes.',
+        uiFiles.length ? `3. **Frontend UI:** ${uiFiles.join(', ')}${uiCandidates.length > 4 ? ` (+${uiCandidates.length - 4} more)` : ''}` : '',
+        testFiles.length ? `${uiFiles.length ? 4 : 3}. **Verification tests:** ${testFiles.join(', ')}${testEntries.length > 4 ? ` (+${testEntries.length - 4} more)` : ''}` : ''
       ].filter(Boolean)
       const uniqueListedCount = new Set([
         ...schemaFiles,
         ...backendFiles,
-        ...uiFiles
+        ...uiFiles,
+        ...testFiles
       ]).size
-      const displayCount = Math.max(
-        uniqueListedCount,
-        changedEntries.length || entries.length
-      )
+      const displayCount = hasPrDiff
+        ? Math.max(uniqueListedCount, changedSet.size)
+        : Math.max(uniqueListedCount, entries.length)
       return {
         command,
         title: `PR Split Plan · \`${shortSha}\``,
-        summary: `Suggested layered PR breakdown across ${displayCount} ${changedEntries.length ? 'changed ' : 'indexed '}file(s) while leaving your original branch untouched.`,
+        summary: `Suggested layered PR breakdown across ${displayCount} ${hasPrDiff ? 'changed ' : 'indexed '}file(s) while leaving your original branch untouched.`,
         guardrails: ['Never delete or overwrite the original branch.', 'Order PRs: schema → backend → frontend → tests/cleanup.'],
         items,
         status: 'guidance_ready'
@@ -401,7 +405,9 @@ export function buildBacklogReport(
           entries.some(e => e.filePath.endsWith('.csproj')) ? '.NET: `dotnet test`' : '',
           entries.some(e => e.filePath.endsWith('Gemfile')) ? 'Ruby: `bundle exec rspec` or `bundle exec rake test`' : '',
           entries.some(e => e.filePath.endsWith('composer.json')) ? 'PHP: `composer install && vendor/bin/phpunit`' : '',
-          'Copy `.env.example` to local env without committing secrets.'
+          entries.some(e => /(?:^|\/)\.env\.(?:example|sample|template)$/i.test(e.filePath))
+            ? 'Copy `.env.example` to local env without committing secrets.'
+            : ''
         ].filter(Boolean),
         status: 'guidance_ready'
       }

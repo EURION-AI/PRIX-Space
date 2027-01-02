@@ -79,7 +79,20 @@ describe('Roadmap §5 Backlog Commands', () => {
     expect(joined).toContain('rs_r3/frame_decoder.rs')
     expect(joined).toContain('py_r3/loader.py')
     expect(joined).toContain('src/disbursementQueue.ts')
-    // Header count must reflect all unique displayed schema + backend + ui files
-    expect(split.summary).toContain('across 5 changed file(s)')
+    // Must exclude unchanged migrations/tests when PR diff file list is provided
+    expect(joined).not.toContain('supabase/migrations/001.sql')
+    expect(joined).not.toContain('src/routes/orders.test.ts')
+    expect(split.summary).toContain('across 4 changed file(s)')
+  })
+
+  test('onboarding omits .env.example instruction when repo has no env template file', () => {
+    const withoutEnv = buildBacklogReport('onboarding', [], 'owner/repo', '1234567890', entries)
+    expect(withoutEnv.items.join('\n')).not.toContain('.env.example')
+
+    const withEnv = buildBacklogReport('onboarding', [], 'owner/repo', '1234567890', [
+      ...entries,
+      extractFileMetadata('.env.example', '9', 'FOO=bar')
+    ])
+    expect(withEnv.items.join('\n')).toContain('.env.example')
   })
 })

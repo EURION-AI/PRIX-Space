@@ -93,10 +93,11 @@ export async function handleAutonomousCommand(context: any, parsed: ParsedComman
 
     const kind = parsed.command === 'heal' ? 'heal' : 'implement'
     const defaults = getAutonomousDefaults(kind)
+    const extraRef = parsed.args.join(' ').trim().slice(0, 60)
     const plan = {
       kind: kind as 'heal' | 'implement',
       baseSha: ctx.commitSha,
-      targetRef: `${kind}:${issueNumber}:${parsed.args.join(' ').slice(0, 60)}`,
+      targetRef: extraRef ? `${kind}:${issueNumber}:${extraRef}` : `${kind}:${issueNumber}`,
       summary:
         kind === 'heal'
           ? `Bounded self-healing plan for #${issueNumber} pinned to commit ${ctx.commitSha.slice(0, 8)}.`

@@ -51,6 +51,10 @@ function validateJsTsProposal(code: string, framework: string): boolean {
     framework === 'bun:test' ||
     framework.startsWith('custom:')
   const allowExpect = framework !== 'node:test' || /\bexpect\s*\(/.test(code)
+  const hasDestructuredAssert =
+    /(?:import\s*\{[^}]+\}\s*from\s*['"](?:node:)?assert(?:\/strict)?['"]|require\s*\(\s*['"](?:node:)?assert(?:\/strict)?['"]\s*\))/.test(
+      code
+    )
 
   let tests = 0
   let checked = 0
@@ -88,6 +92,23 @@ function validateJsTsProposal(code: string, framework: string): boolean {
                 return true
             }
           }
+        }
+        if (
+          allowAssert &&
+          hasDestructuredAssert &&
+          ts.isCallExpression(n) &&
+          ts.isIdentifier(n.expression) &&
+          JS_ASSERT_METHODS.includes(n.expression.text)
+        ) {
+          const firstArg = n.arguments[0]
+          const secondArg = n.arguments[1]
+          if (
+            firstArg &&
+            !isTrivialExpr(firstArg, source) &&
+            (!secondArg ||
+              firstArg.getText(source) !== secondArg.getText(source))
+          )
+            return true
         }
         if (
           allowAssert &&
@@ -264,7 +285,13 @@ function validateUniversalProposal(code: string, framework: string): boolean {
 }
 
 export function validProposal(code: string, framework: string): boolean {
-  if (sensitive.test(code) || UNIVERSAL_UNSAFE_RE.test(code)) return false
+  if (sensitive.test(code)) return false
+  // Strip single-line comments before unsafe-token checks so explanatory comments
+  // mentioning e.g. "does not call fetch" do not falsely reject clean test drafts.
+  const commentFree = code
+    .replace(/^\s*(?:\/\/|#).*$/gm, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+  if (UNIVERSAL_UNSAFE_RE.test(commentFree)) return false
 
   switch (framework) {
     case 'pytest':
