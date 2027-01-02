@@ -1392,6 +1392,25 @@ ${preview}
               review.startLine,
               review.endLine
             )
+            // Attach non-restrictive sibling findings in the same file so the
+            // inline patch generator keeps related issues in view without tunneling.
+            const siblingHints = filteredReviews
+              .filter(r => r !== review && meetsSeverity(config, r.severity))
+              .slice(0, 6)
+              .map(r => {
+                const snippet = (r.title || r.description || r.comment || '')
+                  .split('\n')[0]
+                  .trim()
+                  .slice(0, 140)
+                return `[${r.severity || 'minor'} L${r.startLine || 1}] ${snippet}`
+              })
+            if (siblingHints.length > 0) issue.relatedHints = siblingHints
+            if (
+              typeof (review as any).remedy === 'string' &&
+              (review as any).remedy.trim()
+            ) {
+              issue.remedyHint = (review as any).remedy.trim()
+            }
 
             // Only attempt autofix for high-confidence critical/major issues, max 3 per review
             const llmConfidence = extractLLMConfidence(review.comment)
