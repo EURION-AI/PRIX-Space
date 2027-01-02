@@ -16,11 +16,14 @@ import {
   detectBreakingOrIntentionalChange,
   detectPartialFollowupNote,
   detectTestRunner,
+  findUncalledAddedHelpers,
   parseFailingTests,
   renderLedgerMarkdown,
   runClassSpecificPostChecks,
   runSyntaxGate,
-  runTestGate
+  runTestGate,
+  runTypecheckGate,
+  verifyPatchTargetsLocation
 } from './safety-gate'
 import {runChunkedAutofix} from '../webhooks/fix-command'
 import type {ApiCheckout} from '../api-checkout'
@@ -451,5 +454,97 @@ describe('autofix safety-gate & ledger', () => {
       'sql'
     )
     expect(res.passed).toBe(true)
+  })
+
+  test('verifyPatchTargetsLocation rejects off-target edits and findUncalledAddedHelpers catches dead helpers', () => {
+    const orig = Array.from({length: 40}, (_, i) => `const line${i + 1} = ${i + 1}`).join('\n')
+    const offTarget = orig.replace('const line5 = 5', 'const line5 = 999')
+    const badLoc = verifyPatchTargetsLocation(orig, offTarget, 35, 35, {
+      containingFunction: {startLine: 30, endLine: 40, name: 'normalizeTag'}
+    })
+    expect(badLoc.passed).toBe(false)
+    expect(badLoc.reason).toContain('Off-target patch')
+
+    const onTarget = orig.replace('const line35 = 35', 'const line35 = 0')
+    expect(
+      verifyPatchTargetsLocation(orig, onTarget, 35, 35, {
+        containingFunction: {startLine: 30, endLine: 40, name: 'normalizeTag'}
+      }).passed
+    ).toBe(true)
+
+    const pyOrig = 'def export_csv(rows):\n    return [int(r.get("total", 0)) for r in rows]\n'
+    const pyDeadHelper =
+      'def export_csv(rows):\n    def _safe_int(v):\n        return int(v or 0)\n    return [int(r.get("total", 0)) for r in rows]\n'
+    const pyUsedHelper =
+      'def export_csv(rows):\n    def _safe_int(v):\n        return int(v or 0)\n    return [_safe_int(r.get("total", 0)) for r in rows]\n'
+    expect(findUncalledAddedHelpers(pyOrig, pyDeadHelper, 'python')).toEqual(['_safe_int'])
+    expect(findUncalledAddedHelpers(pyOrig, pyUsedHelper, 'python')).toEqual([])
+  })
+
+  test('runTypecheckGate catches newly introduced TS union errors without local tsconfig', () => {
+    const orig = [
+      "interface PayoutOutcome { status: 'settled' | 'duplicate' | 'invalid'; amount: number }",
+      'export function runPayout(ok: boolean): PayoutOutcome {',
+      "  return ok ? { status: 'settled', amount: 10 } : { status: 'invalid', amount: 0 }",
+      '}'
+    ].join('\n')
+    const bad = orig.replace("status: 'invalid'", "status: 'failed'")
+    const good = orig.replace(
+      "status: 'settled' | 'duplicate' | 'invalid'",
+      "status: 'settled' | 'duplicate' | 'invalid' | 'failed'"
+    ).replace("status: 'invalid'", "status: 'failed'")
+
+    const badRes = runTypecheckGate('src/ledger.ts', orig, bad, 'typescript')
+    expect(badRes.passed).toBe(false)
+    expect(badRes.tool).toBe('ts-typecheck')
+    expect(badRes.error).toContain('TS2322')
+    expect(runTypecheckGate('src/ledger.ts', orig, good, 'typescript').passed).toBe(true)
+  })
+
+  test('SQLi post-check accepts valid ORDER BY allowlists', () => {
+    const orig = 'const sql = `SELECT * FROM orders ORDER BY ${sortCol} ${dir}`'
+    const patched = [
+      "const ALLOWED_SORT = new Set(['created_at', 'total_minor'])",
+      "const safeCol = ALLOWED_SORT.has(sortCol) ? sortCol : 'created_at'",
+      "const safeDir = dir === 'ASC' ? 'ASC' : 'DESC'",
+      'const sql = `SELECT * FROM orders ORDER BY ${safeCol} ${safeDir}`'
+    ].join('\n')
+    const res = runClassSpecificPostChecks(
+      'SQL Injection in ORDER BY',
+      'User input interpolated into SQL ORDER BY clause',
+      orig,
+      patched,
+      'javascript'
+    )
+    expect(res.passed).toBe(true)
+  })
+
+  test('runChunkedAutofix preserves explicit suggestion.title containing colons', async () => {
+    const repoDir = initTempGitRepo({
+      'src/jwt.js': 'function verify(t) { return t }\nmodule.exports = {verify}\n'
+    })
+    try {
+      const {ledger} = await runChunkedAutofix({
+        workingDir: repoDir,
+        summaryContext: '',
+        mode: 'default',
+        llmClient: {chat: async () => ['', {}]},
+        baseCheckout: {} as ApiCheckout,
+        suggestions: [
+          {
+            filename: 'src/jwt.js',
+            startLine: 1,
+            endLine: 1,
+            title: "JWT 'alg: none' bypass",
+            description: "JWT 'alg: none' bypass: accepts unsigned tokens.",
+            severity: 'critical',
+            confidence: 0.95
+          }
+        ]
+      })
+      expect(ledger.entries[0].title).toBe("JWT 'alg: none' bypass")
+    } finally {
+      fs.rmSync(repoDir, {recursive: true, force: true})
+    }
   })
 })

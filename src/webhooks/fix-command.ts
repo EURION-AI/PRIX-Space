@@ -28,11 +28,13 @@ import {
   detectBreakingOrIntentionalChange,
   detectPartialFollowupNote,
   detectTestRunner,
+  findUncalledAddedHelpers,
   isLanguageRelevantForRunner,
   renderLedgerMarkdown,
   runClassSpecificPostChecks,
   runSyntaxGate,
   runTestGate,
+  verifyPatchTargetsLocation,
   type BaselineTestState,
   type LedgerEntry,
   type LedgerSummary
@@ -132,10 +134,13 @@ export async function runChunkedAutofix(params: {
   for (let idx = 0; idx < suggestions.length; idx++) {
     const suggestion = suggestions[idx]
     const rawDesc = suggestion.description || 'Fix this issue'
-    const colonIdx = rawDesc.indexOf(':')
-    const title = (colonIdx > 0 ? rawDesc.slice(0, colonIdx) : rawDesc)
-      .split('\n')[0]
-      .trim() || 'Fix needed'
+    let title = suggestion.title?.trim() || ''
+    if (!title) {
+      const colonIdx = rawDesc.indexOf(':')
+      title = (colonIdx > 0 ? rawDesc.slice(0, colonIdx) : rawDesc)
+        .split('\n')[0]
+        .trim() || 'Fix needed'
+    }
     const severity: LedgerEntry['severity'] =
       suggestion.severity === 'critical' ||
       suggestion.severity === 'major' ||
@@ -307,7 +312,10 @@ export async function runChunkedAutofix(params: {
       ) {
         lastErrorDetail = result.error || 'Patch generation failed'
         lastFailureReason = classifyFailureReason(lastErrorDetail)
-        retryFeedback = lastErrorDetail
+        retryFeedback =
+          lastFailureReason === 'duplicate_symbol'
+            ? `${lastErrorDetail}. Replace the existing function IN-PLACE using SEARCH/REPLACE — include the existing function signature line inside <<<<<<< SEARCH so it is not duplicated.`
+            : lastErrorDetail
         continue
       }
 
@@ -328,15 +336,44 @@ export async function runChunkedAutofix(params: {
         continue
       }
 
+      // Gate 1b: Target locality — reject patches that edited an unrelated function/region
+      const locality = verifyPatchTargetsLocation(
+        originalFileContent,
+        patchedCode,
+        suggestion.startLine,
+        suggestion.endLine,
+        {containingFunction: result.containingFunctionRange}
+      )
+      if (!locality.passed) {
+        lastErrorDetail = locality.reason || 'Off-target patch'
+        lastFailureReason = 'failed_validation'
+        retryFeedback = `${lastErrorDetail}. ONLY edit lines around L${suggestion.startLine}${result.containingFunctionRange?.name ? ` inside \`${result.containingFunctionRange.name}\`` : ''}.`
+        continue
+      }
+
+      // Gate 1c: Dead helper check — reject newly added helper functions that are never called
+      const uncalledHelpers = findUncalledAddedHelpers(
+        originalFileContent,
+        patchedCode,
+        language
+      )
+      if (uncalledHelpers.length > 0) {
+        lastErrorDetail = `Patch added helper(s) ${uncalledHelpers.map(h => `\`${h}\``).join(', ')} without calling them at the target site`
+        lastFailureReason = 'failed_validation'
+        retryFeedback = `${lastErrorDetail}. Either call the helper where the bug occurs or fix the buggy expression directly inline.`
+        continue
+      }
+
       // Write patched file to disk so native syntax/test gates validate real file
       writeFileSync(absFile, patchedCode, 'utf8')
 
-      // Gate 2: Syntax / AST / compiler check
+      // Gate 2: Syntax / AST / compiler / baseline-relative TS typecheck
       const syntaxGate = runSyntaxGate(
         workingDir,
         suggestion.filename,
         patchedCode,
-        language
+        language,
+        originalFileContent
       )
       if (!syntaxGate.passed) {
         restoreWorkingFile(absFile, originalFileContent)

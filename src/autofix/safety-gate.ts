@@ -213,7 +213,7 @@ export function runClassSpecificPostChecks(
     }
   }
 
-  // Rule 1: SQL injection -> parameterized placeholders OR explicit SECURITY comment
+  // Rule 1: SQL injection -> parameterized placeholders, ORDER BY allowlist, OR explicit SECURITY comment
   if (/\b(?:sql\s*injection|sqli|unparameterized\s+sql|interpolated\s+sql)\b/i.test(issueText)) {
     appliedRules.push('sqli-remediation')
     const hasParameterized =
@@ -225,10 +225,22 @@ export function runClassSpecificPostChecks(
       /\.prepare\s*\(/.test(addedText) ||
       /\?\s*[,)"'`]/.test(addedText) ||
       /sql\.Named\b|pg\.query\b|parametrized|parameterized/i.test(addedText)
+    const hasOrderByAllowlist =
+      /\b(?:order\s+by|sort(?:_?by|_?col|_?column|_?dir|_?direction)?|direction|column)\b/i.test(
+        `${issueText}\n${originalCode}\n${addedText}`
+      ) &&
+      (
+        /\b(?:allow(?:ed)?_?list|white_?list|allowed_?(?:sort|order|cols?|columns?|dirs?|directions?|fields?)|valid_?(?:sort|order|cols?|columns?|dirs?|directions?|fields?)|sort_?(?:map|columns?|allowlist|whitelist)|order_?(?:map|columns?))\b/i.test(
+          `${addedText}\n${patchedCode}`
+        ) ||
+        /\bnew\s+(?:Set|Map)\s*\(\s*\[[^\]]+\]\s*\)/.test(`${addedText}\n${patchedCode}`) ||
+        /\b(?:has|includes|get)\s*\(/.test(addedText) && /\b(?:ASC|DESC)\b/i.test(`${addedText}\n${patchedCode}`) ||
+        /\bswitch\s*\([^)]*\)\s*\{[\s\S]{0,400}\breturn\s+['"`][a-zA-Z0-9_.,\s]+['"`]/.test(addedText)
+      )
     const hasSecurityComment = /(?:\/\/|#|--|\/\*)\s*SECURITY:/i.test(addedText)
-    if (!hasParameterized && !hasSecurityComment) {
+    if (!hasParameterized && !hasOrderByAllowlist && !hasSecurityComment) {
       failures.push(
-        'SQLi post-check failed: diff must use parameterized placeholders ($1/?/%s) or include an explicit // SECURITY: comment explaining why escaping is required.'
+        'SQLi post-check failed: diff must use parameterized placeholders ($1/?/%s), an explicit ORDER BY allowlist, or a // SECURITY: comment explaining why escaping is required.'
       )
     }
   }
@@ -350,6 +362,324 @@ function hasExecutable(cmd: string, args: string[]): boolean {
   }
 }
 
+export interface TargetLocalityResult {
+  passed: boolean
+  changedOriginalLines: number[]
+  windowStart: number
+  windowEnd: number
+  reason?: string
+}
+
+/**
+ * Compute 1-based line numbers in originalCode that were modified, deleted,
+ * or adjacent to an insertion in patchedCode (handles multiple hunks).
+ */
+export function findChangedOriginalLines(
+  originalCode: string,
+  patchedCode: string
+): number[] {
+  const origLines = originalCode.replace(/\r\n/g, '\n').split('\n')
+  const patchLines = patchedCode.replace(/\r\n/g, '\n').split('\n')
+
+  // Trim shared prefix/suffix first to keep LCS small and fast
+  let p = 0
+  while (
+    p < origLines.length &&
+    p < patchLines.length &&
+    origLines[p] === patchLines[p]
+  ) {
+    p++
+  }
+  let origEnd = origLines.length - 1
+  let patchEnd = patchLines.length - 1
+  while (
+    origEnd >= p &&
+    patchEnd >= p &&
+    origLines[origEnd] === patchLines[patchEnd]
+  ) {
+    origEnd--
+    patchEnd--
+  }
+
+  if (p > origEnd && p > patchEnd) return []
+
+  const a = origLines.slice(p, origEnd + 1)
+  const b = patchLines.slice(p, patchEnd + 1)
+  const n = a.length
+  const m = b.length
+
+  // Pure insertion at line p
+  if (n === 0) return [Math.max(1, Math.min(origLines.length, p + 1))]
+  // Pure deletion of lines [p+1 .. origEnd+1]
+  if (m === 0) {
+    return a.map((_, i) => p + i + 1)
+  }
+
+  // Exact LCS diff when diff slice is reasonably sized
+  if (n * m <= 250_000) {
+    const dp = new Int32Array((n + 1) * (m + 1))
+    const stride = m + 1
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        if (a[i] === b[j]) {
+          dp[i * stride + j] = dp[(i + 1) * stride + j + 1] + 1
+        } else {
+          const down = dp[(i + 1) * stride + j]
+          const right = dp[i * stride + j + 1]
+          dp[i * stride + j] = down >= right ? down : right
+        }
+      }
+    }
+    const changed = new Set<number>()
+    let i = 0
+    let j = 0
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) {
+        i++
+        j++
+      } else if (i < n && (j === m || dp[(i + 1) * stride + j] >= dp[i * stride + j + 1])) {
+        changed.add(p + i + 1)
+        i++
+      } else {
+        // Insertion adjacent to original line p + i
+        changed.add(Math.max(1, Math.min(origLines.length, p + i + 1)))
+        j++
+      }
+    }
+    return Array.from(changed).sort((x, y) => x - y)
+  }
+
+  // Fallback for very large diffs: report changed span boundaries
+  const lines: number[] = []
+  for (let k = p; k <= origEnd; k++) lines.push(k + 1)
+  return lines
+}
+
+/**
+ * Verify that an autofix patch actually modified the flagged line or containing
+ * function region (never falsely marking an unrelated function edit as `fixed`).
+ */
+export function verifyPatchTargetsLocation(
+  originalCode: string,
+  patchedCode: string,
+  targetStartLine: number,
+  targetEndLine: number,
+  opts?: {
+    containingFunction?: {startLine: number; endLine: number; name?: string}
+    maxDriftLines?: number
+  }
+): TargetLocalityResult {
+  const changed = findChangedOriginalLines(originalCode, patchedCode)
+  const drift = opts?.maxDriftLines ?? 15
+  const fn = opts?.containingFunction
+  const windowStart = fn
+    ? Math.max(1, fn.startLine - 3)
+    : Math.max(1, targetStartLine - drift)
+  const windowEnd = fn
+    ? Math.max(windowStart, fn.endLine + 3)
+    : Math.max(windowStart, targetEndLine + drift)
+
+  if (changed.length === 0) {
+    return {
+      passed: false,
+      changedOriginalLines: [],
+      windowStart,
+      windowEnd,
+      reason: 'Patch produced no effective code change'
+    }
+  }
+
+  const hitsTarget = changed.some(ln => ln >= windowStart && ln <= windowEnd)
+  if (!hitsTarget) {
+    const minEdited = changed[0]
+    const maxEdited = changed[changed.length - 1]
+    const editedRange = minEdited === maxEdited ? `L${minEdited}` : `L${minEdited}-L${maxEdited}`
+    const targetDesc = fn?.name
+      ? `${fn.name} (L${fn.startLine}-L${fn.endLine})`
+      : `L${targetStartLine}-L${targetEndLine}`
+    return {
+      passed: false,
+      changedOriginalLines: changed,
+      windowStart,
+      windowEnd,
+      reason: `Off-target patch: edited ${editedRange} instead of flagged region ${targetDesc}`
+    }
+  }
+
+  return {passed: true, changedOriginalLines: changed, windowStart, windowEnd}
+}
+
+/**
+ * Detect newly added helper functions that are defined inside the patch but
+ * never called/referenced anywhere else in the patched file.
+ */
+export function findUncalledAddedHelpers(
+  originalCode: string,
+  patchedCode: string,
+  language: string
+): string[] {
+  const addedLines = extractAddedDiffLines(originalCode, patchedCode)
+  if (addedLines.length === 0) return []
+
+  const uncalled: string[] = []
+  const seen = new Set<string>()
+  const defPatterns: RegExp[] = []
+  if (language === 'python') {
+    defPatterns.push(/^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/)
+  } else if (language === 'typescript' || language === 'javascript') {
+    defPatterns.push(
+      /^(?!\s*export\b)\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*[<(]/,
+      /^(?!\s*export\b)\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/
+    )
+  } else if (language === 'go') {
+    // Only unexported lowercase Go helpers
+    defPatterns.push(/^func\s+([a-z]\w*)\s*\(/)
+  } else if (language === 'rust') {
+    // Only non-pub Rust helpers
+    defPatterns.push(/^\s*(?:async\s+)?fn\s+([a-z_]\w*)\s*[<(]/)
+  }
+
+  if (defPatterns.length === 0) return []
+
+  const fullPatched = patchedCode.replace(/\r\n/g, '\n')
+  const origNorm = originalCode.replace(/\r\n/g, '\n')
+  for (const line of addedLines) {
+    for (const re of defPatterns) {
+      const m = line.match(re)
+      if (!m) continue
+      const name = m[1]
+      if (!name || name.length < 3 || seen.has(name)) continue
+      // Skip dunder methods / test functions / functions that already existed
+      if (/^__\w+__$|^test_/i.test(name)) continue
+      if (new RegExp(`\\b${name}\\b`).test(origNorm)) continue
+      seen.add(name)
+
+      // Strip comment lines before counting references so a comment mentioning the helper doesn't count
+      const codeOnly = fullPatched
+        .split('\n')
+        .filter(l => {
+          const t = l.trim()
+          return !t.startsWith('//') && !t.startsWith('#') && !t.startsWith('*')
+        })
+        .join('\n')
+      const matches = codeOnly.match(new RegExp(`\\b${name}\\b`, 'g')) || []
+      if (matches.length <= 1) {
+        uncalled.push(name)
+      }
+    }
+  }
+  return uncalled
+}
+
+const IGNORED_TS_SEMANTIC_CODES = new Set([
+  2307, // Cannot find module (no node_modules in temp checkout)
+  2580, // Cannot find name 'process' / 'require' / 'Buffer'
+  2584, // Cannot find name 'document' / 'console'
+  2591, // Cannot find name 'node' global
+  2503, // Cannot find namespace
+  2688, // Cannot find type definition file
+  2792, // Cannot find module (node16)
+  7016, // Could not find declaration file
+  2304, // Cannot find name (unresolved global/ambient)
+  2318  // Cannot find global type
+])
+
+function collectTsSemanticDiagnostics(
+  ts: typeof import('typescript'),
+  filename: string,
+  code: string
+): Array<{code: number; message: string; line: number}> {
+  const lower = filename.toLowerCase()
+  const virtualName = lower.endsWith('.tsx')
+    ? '__prix_check__.tsx'
+    : '__prix_check__.ts'
+  const compilerOptions: import('typescript').CompilerOptions = {
+    noEmit: true,
+    strict: false,
+    skipLibCheck: true,
+    allowJs: false,
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.CommonJS,
+    moduleResolution: ts.ModuleResolutionKind.Node10,
+    jsx: lower.endsWith('.tsx') ? ts.JsxEmit.ReactJSX : undefined,
+    noLib: false
+  }
+  const defaultHost = ts.createCompilerHost(compilerOptions, true)
+  const host: import('typescript').CompilerHost = {
+    ...defaultHost,
+    getSourceFile: (name, langVersion) => {
+      if (name === virtualName) {
+        return ts.createSourceFile(name, code, langVersion, true)
+      }
+      return defaultHost.getSourceFile(name, langVersion)
+    },
+    fileExists: name => name === virtualName || defaultHost.fileExists(name),
+    readFile: name => (name === virtualName ? code : defaultHost.readFile(name)),
+    writeFile: () => {}
+  }
+  const program = ts.createProgram([virtualName], compilerOptions, host)
+  const sf = program.getSourceFile(virtualName)
+  if (!sf) return []
+  const diags = program.getSemanticDiagnostics(sf)
+  const out: Array<{code: number; message: string; line: number}> = []
+  for (const d of diags) {
+    if (IGNORED_TS_SEMANTIC_CODES.has(d.code)) continue
+    const msg = ts.flattenDiagnosticMessageText(d.messageText, ' ')
+    const line =
+      typeof d.start === 'number'
+        ? sf.getLineAndCharacterOfPosition(d.start).line + 1
+        : 1
+    out.push({code: d.code, message: msg, line})
+  }
+  return out
+}
+
+/**
+ * Baseline-relative in-process TypeScript semantic check using the bundled
+ * `typescript` API so union/type errors are caught even when the target repo
+ * has no local node_modules/.bin/tsc.
+ */
+export function runTypecheckGate(
+  filename: string,
+  originalCode: string,
+  patchedCode: string,
+  language: string
+): GateCheckResult {
+  const lower = filename.toLowerCase()
+  const isTs = language === 'typescript' && /\.(?:ts|tsx|mts|cts)$/i.test(lower)
+  if (!isTs) return {passed: true, ran: false, tool: 'none'}
+  try {
+    const ts = require('typescript') as typeof import('typescript')
+    const baseDiags = collectTsSemanticDiagnostics(ts, filename, originalCode)
+    const patchDiags = collectTsSemanticDiagnostics(ts, filename, patchedCode)
+    const baseKeyCounts = new Map<string, number>()
+    for (const d of baseDiags) {
+      const k = `${d.code}:${d.message}`
+      baseKeyCounts.set(k, (baseKeyCounts.get(k) || 0) + 1)
+    }
+    const newErrors: Array<{code: number; message: string; line: number}> = []
+    for (const d of patchDiags) {
+      const k = `${d.code}:${d.message}`
+      const left = baseKeyCounts.get(k) || 0
+      if (left > 0) {
+        baseKeyCounts.set(k, left - 1)
+      } else {
+        newErrors.push(d)
+      }
+    }
+    if (newErrors.length > 0) {
+      const summary = newErrors
+        .slice(0, 3)
+        .map(e => `L${e.line} TS${e.code}: ${e.message}`)
+        .join('; ')
+      return {passed: false, ran: true, tool: 'ts-typecheck', error: summary}
+    }
+    return {passed: true, ran: true, tool: 'ts-typecheck'}
+  } catch {
+    return {passed: true, ran: false, tool: 'ts-typecheck (unavailable)'}
+  }
+}
+
 /**
  * Run syntax/AST gate using in-process parser plus native toolchain when available.
  */
@@ -357,7 +687,8 @@ export function runSyntaxGate(
   workingDir: string,
   filename: string,
   content: string,
-  language: string
+  language: string,
+  originalCode?: string
 ): GateCheckResult {
   const inProc = validatePatchedSyntax(content, language, filename)
   if (!inProc.astValid || inProc.confidence === 'failed') {
@@ -374,6 +705,9 @@ export function runSyntaxGate(
 
   const absFile = path.resolve(workingDir, filename)
   if (!fs.existsSync(absFile)) {
+    if (originalCode !== undefined && language === 'typescript') {
+      return runTypecheckGate(filename, originalCode, content, language)
+    }
     return {passed: true, tool: `ast-${language}`}
   }
 
@@ -438,6 +772,11 @@ export function runSyntaxGate(
       }
     }
     return {passed: true, tool: 'tsc'}
+  }
+
+  if (originalCode !== undefined && language === 'typescript') {
+    const tc = runTypecheckGate(filename, originalCode, content, language)
+    if (!tc.passed || tc.ran) return tc
   }
 
   return {passed: true, tool: `ast-${language}`}

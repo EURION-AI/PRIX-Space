@@ -19,6 +19,7 @@ export interface VerifiedSuggestion {
   filename: string
   startLine: number
   endLine: number
+  title?: string
   description?: string
   suggestion?: string
   remedy?: string

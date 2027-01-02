@@ -49,6 +49,7 @@ export interface AutofixResult {
   issue: IssueDetails
   location: IssueLocation
   patchResult?: PatchResult
+  containingFunctionRange?: {startLine: number; endLine: number; name?: string}
   llmPrompt?: string
   llmResponse?: string
   error?: string
@@ -184,7 +185,16 @@ export async function processIssueForAutofix(
     category: issue.category,
     llmPrompt: prompt.userPrompt,
     llmResponse: generatedCode,
-    patchResult
+    patchResult,
+    ...(context.containingFunction
+      ? {
+          containingFunctionRange: {
+            startLine: context.containingFunction.startLine,
+            endLine: context.containingFunction.endLine,
+            name: context.containingFunction.name
+          }
+        }
+      : {})
   }
 }
 
