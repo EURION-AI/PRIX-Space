@@ -1,3 +1,4 @@
+import {AsyncResource} from 'async_hooks'
 import pLimit from 'p-limit'
 
 /**
@@ -5,7 +6,24 @@ import pLimit from 'p-limit'
  *
  * Separate limiters for outer PR jobs and inner LLM calls to prevent
  * re-entrant p-limit deadlocks when concurrent PRs hit max capacity.
+ *
+ * Each limiter binds queued callbacks to the caller's AsyncResource so
+ * p-limit's internal FIFO dequeue never leaks one PR's AsyncLocalStorage
+ * context (and billing meter) into a concurrently queued PR.
  */
+
+function wrapWithAsyncContext(
+  raw: ReturnType<typeof pLimit>
+): ReturnType<typeof pLimit> {
+  const bound = ((fn: (...args: any[]) => unknown, ...args: any[]) =>
+    raw(AsyncResource.bind(() => fn(...args)))) as ReturnType<typeof pLimit>
+  Object.defineProperties(bound, {
+    activeCount: {get: () => raw.activeCount},
+    pendingCount: {get: () => raw.pendingCount},
+    clearQueue: {value: () => raw.clearQueue()}
+  })
+  return bound
+}
 
 let prLimitInstance: ReturnType<typeof pLimit> | null = null
 let aiLimitInstance: ReturnType<typeof pLimit> | null = null
@@ -22,7 +40,7 @@ export function getPrLimit(
   limit: number = DEFAULT_PR_LIMIT
 ): ReturnType<typeof pLimit> {
   if (!prLimitInstance) {
-    prLimitInstance = pLimit(limit)
+    prLimitInstance = wrapWithAsyncContext(pLimit(limit))
     console.log(
       `[CONCURRENCY] Initialized global PR queue with limit: ${limit}`
     )
@@ -37,7 +55,7 @@ export function getAiLimit(
   limit: number = DEFAULT_AI_LIMIT
 ): ReturnType<typeof pLimit> {
   if (!aiLimitInstance) {
-    aiLimitInstance = pLimit(limit)
+    aiLimitInstance = wrapWithAsyncContext(pLimit(limit))
     console.log(
       `[CONCURRENCY] Initialized global AI queue with limit: ${limit}`
     )
@@ -59,7 +77,7 @@ export function incrementAiLimitHit(): void {
  */
 export function getGithubLimit(limit: number = 20): ReturnType<typeof pLimit> {
   if (!githubLimitInstance) {
-    githubLimitInstance = pLimit(limit)
+    githubLimitInstance = wrapWithAsyncContext(pLimit(limit))
     console.log(
       `[CONCURRENCY] Initialized global GitHub queue with limit: ${limit}`
     )

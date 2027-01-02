@@ -92,6 +92,38 @@ describe('concurrency queues', () => {
     resetConcurrencyLimits()
     expect(getAiLimitHits()).toBe(0)
   })
+
+  test('isolates AsyncLocalStorage meter context across concurrently queued tasks', async () => {
+    const {AsyncLocalStorage} = await import('async_hooks')
+    const store = new AsyncLocalStorage<{repo: string; tokens: number}>()
+    // Concurrency = 1 forces task B to be dequeued inside task A's continuation.
+    const ai = getAiLimit(1)
+    const meterA = {repo: 'owner/pr-a', tokens: 0}
+    const meterB = {repo: 'owner/pr-b', tokens: 0}
+    const seen: Record<string, string | undefined> = {}
+
+    await Promise.all([
+      store.run(meterA, () =>
+        ai(async () => {
+          await new Promise(r => setTimeout(r, 15))
+          const current = store.getStore()
+          seen.a = current?.repo
+          if (current) current.tokens += 100
+        })
+      ),
+      store.run(meterB, () =>
+        ai(async () => {
+          const current = store.getStore()
+          seen.b = current?.repo
+          if (current) current.tokens += 25
+        })
+      )
+    ])
+
+    expect(seen).toEqual({a: 'owner/pr-a', b: 'owner/pr-b'})
+    expect(meterA.tokens).toBe(100)
+    expect(meterB.tokens).toBe(25)
+  })
 })
 
 describe('text-normalizer', () => {
