@@ -79,5 +79,7 @@ describe('Roadmap §5 Backlog Commands', () => {
     expect(joined).toContain('rs_r3/frame_decoder.rs')
     expect(joined).toContain('py_r3/loader.py')
     expect(joined).toContain('src/disbursementQueue.ts')
+    // Header count must reflect all unique displayed schema + backend + ui files
+    expect(split.summary).toContain('across 5 changed file(s)')
   })
 })

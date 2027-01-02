@@ -155,10 +155,19 @@ export function buildBacklogReport(
         uiFiles.length ? `3. **Frontend UI:** ${uiFiles.join(', ')}` : '',
         testFiles.length ? `${uiFiles.length ? 4 : 3}. **Verification tests:** ${testFiles.join(', ')}` : ''
       ].filter(Boolean)
+      const uniqueListedCount = new Set([
+        ...schemaFiles,
+        ...backendFiles,
+        ...uiFiles
+      ]).size
+      const displayCount = Math.max(
+        uniqueListedCount,
+        changedEntries.length || entries.length
+      )
       return {
         command,
         title: `PR Split Plan · \`${shortSha}\``,
-        summary: `Suggested layered PR breakdown across ${changedEntries.length || entries.length} ${changedEntries.length ? 'changed ' : 'indexed '}file(s) while leaving your original branch untouched.`,
+        summary: `Suggested layered PR breakdown across ${displayCount} ${changedEntries.length ? 'changed ' : 'indexed '}file(s) while leaving your original branch untouched.`,
         guardrails: ['Never delete or overwrite the original branch.', 'Order PRs: schema → backend → frontend → tests/cleanup.'],
         items,
         status: 'guidance_ready'
